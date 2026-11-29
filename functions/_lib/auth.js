@@ -25,13 +25,19 @@ export async function verifyPassword(password, stored) {
   if (algorithm !== "pbkdf2" || !/^\d+$/.test(iterationsText || "") || !saltText || !expectedText) return false;
   const iterations = Number(iterationsText);
   if (iterations < 100_000 || iterations > 1_000_000) return false;
-  const salt = fromBase64Url(saltText), expected = fromBase64Url(expectedText);
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, key, expected.length * 8));
-  if (bits.length !== expected.length) return false;
-  let diff = 0;
-  for (let i = 0; i < bits.length; i++) diff |= bits[i] ^ expected[i];
-  return diff === 0;
+  try {
+    const salt = fromBase64Url(saltText), expected = fromBase64Url(expectedText);
+    // Password hashes created by this application use a 16-byte salt and 32-byte SHA-256 output.
+    if (salt.length !== 16 || expected.length !== 32) return false;
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, key, 256));
+    let diff = 0;
+    for (let i = 0; i < expected.length; i++) diff |= bits[i] ^ expected[i];
+    return diff === 0;
+  } catch {
+    // Corrupt or malformed stored hashes must fail authentication, not break the login endpoint.
+    return false;
+  }
 }
 export function newSessionToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
