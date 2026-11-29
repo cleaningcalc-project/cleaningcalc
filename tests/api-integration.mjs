@@ -276,6 +276,16 @@ const savedSettings = await request("/api/settings", {
   method: "PUT", cookie: ownerCookie, body: { settings }
 });
 await expectStatus(savedSettings, 200, "save company settings");
+for (const [label, invalidSettings] of [
+  ["rates array", { ...settings, rates: [] }],
+  ["extras array", { ...settings, extras: [] }],
+  ["profile array", { ...settings, profile: [] }]
+]) {
+  const invalidSettingsResult = await request("/api/settings", {
+    method: "PUT", cookie: ownerCookie, body: { settings: invalidSettings }
+  });
+  await expectStatus(invalidSettingsResult, 400, "reject " + label);
+}
 const loadedSettings = await request("/api/settings", { cookie: ownerCookie });
 await expectStatus(loadedSettings, 200, "load company settings");
 assert.deepEqual(loadedSettings.data.settings, settings, "Company settings round-trip");
