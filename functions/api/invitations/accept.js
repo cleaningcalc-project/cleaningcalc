@@ -1,5 +1,5 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
-import { getSession, hashPassword, newSessionToken, sha256, sessionCookie } from "../../_lib/auth.js";
+import { getSession, hashPassword, newSessionToken, sha256, sessionCookie, enforceRateLimit } from "../../_lib/auth.js";
 
 const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -7,6 +7,7 @@ export async function onRequestPost({request,env}) {
   if (!env.DB) return json({error:"Database is not configured"},503);
   if (!requireSameOrigin(request)) return json({error:"Invalid request origin"},403);
   try {
+    if (!await enforceRateLimit(request,env,"invitation_accept",10)) return json({error:"Too many attempts. Try again later."},429);
     const body=await readJson(request);
     const token=typeof body.token==="string"?body.token:"";
     if (token.length<32 || token.length>200) return json({error:"Invalid invitation"},400);
