@@ -492,15 +492,18 @@ $('extra-'+k).textContent=k==='windows'
 
 function renderHistory(){
 let box=$('historyList');
+const visibleHistory=history.filter(r=>authState
+  ?(!r.companyId||r.companyId===authState.company.id)
+  :!r.companyId);
 
-if(!history.length){
+if(!visibleHistory.length){
 box.innerHTML='<div class="empty">Пока нет сохранённых расчётов. Создайте расчёт и нажмите «Сохранить расчёт».</div>';
 return;
 }
 
 box.innerHTML='';
 
-history.slice().reverse().forEach(r=>{
+visibleHistory.slice().reverse().forEach(r=>{
 let el=document.createElement('div');
 el.className='record';
 
@@ -776,9 +779,9 @@ async function syncCloudHistory(){
       windowsCount:Number(calculation.windowsCount)||1
     };
   });
-  const cloudIds=new Set(cloudRecords.map(record=>record.cloudId));
-  const localOnly=history.filter(record=>!record.cloudId && record.companyId===authState.company.id);
-  history=[...cloudRecords.reverse(),...localOnly];
+  const localOnly=history.filter(record=>!record.cloudId && (!record.companyId || record.companyId===authState.company.id));
+  const otherCompanyLocal=history.filter(record=>!record.cloudId && record.companyId && record.companyId!==authState.company.id);
+  history=[...cloudRecords.reverse(),...localOnly,...otherCompanyLocal];
   store('ck_history',history);
   if($('history').classList.contains('active'))renderHistory();
 }
@@ -819,7 +822,9 @@ async function refreshAuth(){
     settings={rates:{...defaults.rates},extras:{...defaults.extras},profile:{...defaults.profile}};
     store('ck_settings',settings);fillSettings();updateRateLabels();calc();
     $('brandTitle').textContent='КлинингКальк';
-    history=history.filter(record=>!record.cloudId && !record.companyId);
+    // Keep company-scoped local-only records in storage; renderHistory hides them
+    // until the matching company is active again.
+    history=history.filter(record=>!record.cloudId);
     store('ck_history',history);
     if($('history').classList.contains('active'))renderHistory();
     $('authForms').style.display='grid';$('accountPanel').style.display='none';
