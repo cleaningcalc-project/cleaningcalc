@@ -17,7 +17,9 @@ export async function onRequestPost({request,env}) {
     if (!invitation) return json({error:"Invitation is invalid or expired"},410);
 
     const session=await getSession(request,env);
-    let userId, userEmail, fullName, cookie=null;
+    let userId,userEmail,fullName,cookie=null;
+    const acceptedAt=new Date().toISOString();
+
     if (session) {
       if (session.email.toLowerCase()!==invitation.email.toLowerCase()) return json({error:"Sign in with the email address this invitation was sent to"},403);
       userId=session.user_id;
@@ -25,6 +27,13 @@ export async function onRequestPost({request,env}) {
       fullName=session.full_name;
       const active=await env.DB.prepare("SELECT id FROM company_members WHERE company_id=? AND user_id=? AND status='active'").bind(invitation.company_id,userId).first();
       if (active) return json({error:"You are already a member of this company"},409);
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE invitations SET accepted_at=? WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(acceptedAt,invitation.id,tokenHash),
+        env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role,status) SELECT ?,company_id,?,role,'active' FROM invitations WHERE id=? AND token_hash=? AND accepted_at=? ON CONFLICT(company_id,user_id) DO UPDATE SET role=excluded.role,status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),userId,invitation.id,tokenHash,acceptedAt),
+        env.DB.prepare("UPDATE sessions SET active_company_id=? WHERE id=? AND user_id=? AND EXISTS (SELECT 1 FROM invitations WHERE id=? AND accepted_at=?)").bind(invitation.company_id,session.session_id,userId,invitation.id,acceptedAt),
+        env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,?, 'invitation.accepted','invitation',? WHERE EXISTS (SELECT 1 FROM company_members WHERE company_id=? AND user_id=? AND status='active')").bind(crypto.randomUUID(),invitation.company_id,userId,invitation.id,invitation.company_id,userId)
+      ]);
+      if (Number(results[0]?.meta?.changes||0)!==1 || Number(results[1]?.meta?.changes||0)!==1 || Number(results[2]?.meta?.changes||0)!==1) return json({error:"Invitation was already used or expired"},410);
     } else {
       const existing=await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE LIMIT 1").bind(invitation.email).first();
       if (existing) return json({error:"This email already has an account. Sign in first, then accept the invitation."},401);
@@ -37,25 +46,15 @@ export async function onRequestPost({request,env}) {
       const passwordHash=await hashPassword(password);
       const newToken=newSessionToken(), tokenDigest=await sha256(newToken);
       const sessionId=crypto.randomUUID();
-      const acceptedAt=new Date().toISOString();
       const results=await env.DB.batch([
-        env.DB.prepare("INSERT INTO users (id,email,password_hash,full_name) VALUES (?,?,?,?)").bind(userId,userEmail,passwordHash,fullName),
+        env.DB.prepare("INSERT INTO users (id,email,password_hash,full_name) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM invitations WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(userId,userEmail,passwordHash,fullName,invitation.id,tokenHash),
         env.DB.prepare("UPDATE invitations SET accepted_at=? WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(acceptedAt,invitation.id,tokenHash),
         env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role,status) SELECT ?,company_id,?,role,'active' FROM invitations WHERE id=? AND token_hash=? AND accepted_at=?").bind(crypto.randomUUID(),userId,invitation.id,tokenHash,acceptedAt),
-        env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(sessionId,userId,tokenDigest),
-        env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,'invitation.accepted','invitation',?)").bind(crypto.randomUUID(),invitation.company_id,userId,invitation.id)
+        env.DB.prepare("INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) SELECT ?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days') WHERE EXISTS (SELECT 1 FROM company_members WHERE company_id=? AND user_id=? AND status='active')").bind(sessionId,userId,invitation.company_id,tokenDigest,invitation.company_id,userId),
+        env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,?, 'invitation.accepted','invitation',? WHERE EXISTS (SELECT 1 FROM company_members WHERE company_id=? AND user_id=? AND status='active')").bind(crypto.randomUUID(),invitation.company_id,userId,invitation.id,invitation.company_id,userId)
       ]);
-      if (Number(results[1]?.meta?.changes||0)!==1 || Number(results[2]?.meta?.changes||0)!==1) return json({error:"Invitation was already used or expired"},410);
+      if (Number(results[0]?.meta?.changes||0)!==1 || Number(results[1]?.meta?.changes||0)!==1 || Number(results[2]?.meta?.changes||0)!==1 || Number(results[3]?.meta?.changes||0)!==1) return json({error:"Invitation was already used or expired"},410);
       cookie=sessionCookie(newToken);
-    }
-    if (session) {
-      const acceptedAt=new Date().toISOString();
-      const results=await env.DB.batch([
-        env.DB.prepare("UPDATE invitations SET accepted_at=? WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(acceptedAt,invitation.id,tokenHash),
-        env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role,status) SELECT ?,company_id,?,role,'active' FROM invitations WHERE id=? AND token_hash=? AND accepted_at=? ON CONFLICT(company_id,user_id) DO UPDATE SET role=excluded.role,status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),userId,invitation.id,tokenHash,acceptedAt),
-        env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,'invitation.accepted','invitation',?)").bind(crypto.randomUUID(),invitation.company_id,userId,invitation.id)
-      ]);
-      if (Number(results[0]?.meta?.changes||0)!==1 || Number(results[1]?.meta?.changes||0)!==1) return json({error:"Invitation was already used or expired"},410);
     }
     return json({ok:true,company:{id:invitation.company_id,name:invitation.company_name},role:invitation.role,user:{id:userId,email:userEmail,fullName}},200,cookie?{"set-cookie":cookie}:{});
   } catch (error) {
