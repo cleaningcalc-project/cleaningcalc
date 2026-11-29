@@ -23,7 +23,7 @@ export async function hashPassword(password) {
 }
 export async function verifyPassword(password, stored) {
   const [algorithm, iterationsText, saltText, expectedText] = String(stored || "").split("$");
-  if (algorithm !== "pbkdf2" || !/^\\d+$/.test(iterationsText || "") || !saltText || !expectedText) return false;
+  if (algorithm !== "pbkdf2" || !/^\d+$/.test(iterationsText || "") || !saltText || !expectedText) return false;
   const iterations = Number(iterationsText);
   // Reject hashes outside the supported Worker runtime range instead of triggering WebCrypto errors.
   if (iterations < 100_000 || iterations > 100_000) return false;
