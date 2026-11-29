@@ -143,7 +143,7 @@ await expectStatus(updatedCustomer, 200, "update customer");
 
 const quote = await request("/api/quotes", {
   method: "POST", cookie: ownerCookie,
-  body: { customerId: customer.data.customer.id, cleaningType: "general", areaM2: 85, amountRub: 12500, calculation: { rooms: 3 } }
+  body: { customerId: customer.data.customer.id, cleaningType: "general", areaM2: 85, amountRub: 12500, validUntil: "2027-03-01", calculation: { rooms: 3 } }
 });
 await expectStatus(quote, 201, "save quote");
 const invalidQuoteDate = await request("/api/quotes", {
