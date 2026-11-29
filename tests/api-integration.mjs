@@ -212,6 +212,27 @@ const crossTenantCustomerUpdate = await request("/api/customers/" + customer.dat
 });
 await expectStatus(crossTenantCustomerUpdate, 404, "tenant cannot update another company's customer");
 
+ 
+const crossTenantQuoteRead = await request("/api/quotes", { cookie: otherCookie });
+await expectStatus(crossTenantQuoteRead, 200, "second company quote history");
+assert.equal(crossTenantQuoteRead.data.quotes.length, 0, "Tenant must not see another company's quotes");
+const crossTenantQuoteCreate = await request("/api/quotes", {
+  method: "POST", cookie: otherCookie,
+  body: { customerId: null, cleaningType: "general", areaM2: 50, amountRub: 7000, calculation: { rooms: 2 } }
+});
+await expectStatus(crossTenantQuoteCreate, 201, "create quote in second company");
+const crossTenantOrderRead = await request("/api/orders", { cookie: otherCookie });
+await expectStatus(crossTenantOrderRead, 200, "second company order list");
+assert.equal(crossTenantOrderRead.data.orders.length, 0, "Tenant must not see another company's orders");
+const crossTenantOrderUpdate = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: otherCookie, body: { status: "cancelled" }
+});
+await expectStatus(crossTenantOrderUpdate, 404, "tenant cannot update another company's order");
+const crossTenantQuoteReference = await request("/api/orders", {
+  method: "POST", cookie: otherCookie,
+  body: { quoteId: quote.data.quote.id, amountRub: 1000 }
+});
+await expectStatus(crossTenantQuoteReference, 404, "tenant cannot create an order from another company's quote");
 const inviteExistingOwner = await request("/api/invitations", {
   method: "POST", cookie: otherCookie,
   body: { email: `owner-${suffix}@example.test`, role: "manager" }
