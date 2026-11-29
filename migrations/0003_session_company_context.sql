@@ -1,6 +1,8 @@
 -- Pin each authenticated session to one active company membership.
--- This supports users who work for more than one cleaning company.
-ALTER TABLE sessions ADD COLUMN active_company_id TEXT REFERENCES companies(id) ON DELETE SET NULL;
+-- The current baseline migration (migrations/0001_initial.sql) already creates
+-- sessions.active_company_id. Do not ALTER TABLE here: older setup paths may
+-- have already created the column, and SQLite has no portable
+-- ADD COLUMN IF NOT EXISTS syntax.
 
 UPDATE sessions
 SET active_company_id = (
