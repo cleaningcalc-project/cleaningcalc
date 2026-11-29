@@ -61,6 +61,14 @@ const invite = await request("/api/invitations", {
 });
 await expectStatus(invite, 201, "create cleaner invitation");
 assert.ok(invite.data.invitation?.token, "Invitation token must be returned once");
+const invitationList = await request("/api/invitations/list", { cookie: ownerCookie });
+await expectStatus(invitationList, 200, "owner can list company invitations");
+const listedInvite = invitationList.data.invitations.find(item => item.id === invite.data.invitation.id);
+assert.ok(listedInvite, "New invitation must appear in company invitation list");
+assert.equal(listedInvite.status, "pending", "New invitation status must be pending");
+assert.equal(listedInvite.email, `cleaner-${suffix}@example.test`);
+assert.equal("token" in listedInvite, false, "Invitation list must not expose raw tokens");
+assert.equal("token_hash" in listedInvite, false, "Invitation list must not expose token hashes");
 
 const accepted = await request("/api/invitations/accept", {
   method: "POST",
@@ -133,6 +141,10 @@ const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCook
 await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
 const managerTeam = await request("/api/team", { cookie: managerCookie });
 await expectStatus(managerTeam, 403, "manager cannot access team directory");
+const managerInvitationList = await request("/api/invitations/list", { cookie: managerCookie });
+await expectStatus(managerInvitationList, 403, "manager cannot list invitations");
+const cleanerInvitationList = await request("/api/invitations/list", { cookie: cleanerCookie });
+await expectStatus(cleanerInvitationList, 403, "cleaner cannot list invitations");
 const managerRoleChangeDenied = await request("/api/team/" + cleaner.membership_id, {
   method: "PATCH", cookie: managerCookie, body: { role: "manager" }
 });
