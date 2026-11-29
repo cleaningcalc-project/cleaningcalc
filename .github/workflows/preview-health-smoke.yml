@@ -12,14 +12,15 @@ permissions:
 jobs:
   preview-health:
     runs-on: ubuntu-latest
+    timeout-minutes: 4
     steps:
       - name: Wait for Preview deployment and verify live D1 health
         shell: bash
         run: |
           set -euo pipefail
           url="https://saas-preview-d1-config.cleaningcalc.pages.dev/api/health"
-          for attempt in $(seq 1 36); do
-            if body="$(curl --silent --show-error --fail "$url" 2>/dev/null)"; then
+          for attempt in $(seq 1 24); do
+            if body="$(curl --connect-timeout 4 --max-time 8 --silent --show-error --fail "$url" 2>/dev/null)"; then
               printf '%s\n' "$body"
               BODY="$body" node <<'NODE'
           const data = JSON.parse(process.env.BODY);
@@ -33,7 +34,7 @@ jobs:
           NODE
               exit 0
             fi
-            echo "Preview is not ready yet (attempt $attempt/36)."
+            echo "Preview is not ready yet (attempt $attempt/24)."
             sleep 5
           done
           echo "Preview health endpoint did not become ready."
