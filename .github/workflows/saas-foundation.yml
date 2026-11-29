@@ -21,3 +21,6 @@ jobs:
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0002_auth_rate_limits.sql
           table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');")
           test "$table_count" = "10"
+          sqlite3 /tmp/cleaningcalc-combined.db < docs/SQL_SETUP_ALL.sql
+          combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');")
+          test "$combined_count" = "10"
