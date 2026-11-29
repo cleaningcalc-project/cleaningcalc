@@ -4,8 +4,9 @@ const base = process.env.BASE_URL || "http://127.0.0.1:8788";
 const origin = base;
 const password = "Test-password-2026!";
 
-async function request(path, { method = "GET", body, cookie } = {}) {
+async function request(path, { method = "GET", body, cookie, ip } = {}) {
   const headers = { origin };
+  if (ip) headers["CF-Connecting-IP"] = ip;
   if (body !== undefined) headers["content-type"] = "application/json";
   if (cookie) headers.cookie = cookie;
   const response = await fetch(base + path, {
@@ -187,11 +188,12 @@ const loadedSettings = await request("/api/settings", { cookie: ownerCookie });
 await expectStatus(loadedSettings, 200, "load company settings");
 assert.deepEqual(loadedSettings.data.settings, settings, "Company settings round-trip");
 
-for (let attempt = 0; attempt < 9; attempt++) {
+for (let attempt = 0; attempt < 11; attempt++) {
   const invalid = await request("/api/invitations/accept", {
-    method: "POST", body: { token: "invalid-invitation-token-value-0000000000000000" }
+    method: "POST", ip: "203.0.113.42",
+    body: { token: "invalid-invitation-token-value-0000000000000000" }
   });
-  if (attempt < 8) await expectStatus(invalid, 410, "invalid invitation rejected");
+  if (attempt < 10) await expectStatus(invalid, 410, "invalid invitation rejected");
   else await expectStatus(invalid, 429, "invitation acceptance rate limited");
 }
 
