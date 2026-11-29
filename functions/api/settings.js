@@ -6,15 +6,15 @@ function validSettings(value) {
   const rates=value.rates, extras=value.extras, profile=value.profile;
   if (!rates || !extras || !profile || typeof rates!=="object" || Array.isArray(rates) || typeof extras!=="object" || Array.isArray(extras) || typeof profile!=="object" || Array.isArray(profile)) return false;
   for (const key of ["regular","general","after"]) {
-    if (!Number.isFinite(Number(rates[key])) || Number(rates[key])<=0 || Number(rates[key])>100000) return false;
+    if (typeof rates[key]!=="number" || !Number.isFinite(rates[key]) || rates[key]<=0 || rates[key]>100000) return false;
   }
   for (const key of ["windows","fridge","oven","balcony","ironing","supplies"]) {
-    if (!Number.isFinite(Number(extras[key])) || Number(extras[key])<0 || Number(extras[key])>100000) return false;
+    if (typeof extras[key]!=="number" || !Number.isFinite(extras[key]) || extras[key]<0 || extras[key]>100000) return false;
   }
   if (typeof profile.company!=="string" || profile.company.length>80) return false;
   if (typeof profile.phone!=="string" || profile.phone.length>40) return false;
   if (typeof profile.city!=="string" || profile.city.length>50) return false;
-  if (!Number.isInteger(Number(profile.validDays)) || Number(profile.validDays)<1 || Number(profile.validDays)>90) return false;
+  if (typeof profile.validDays!=="number" || !Number.isInteger(profile.validDays) || profile.validDays<1 || profile.validDays>90) return false;
   return true;
 }
 export async function onRequestGet({request,env}) {
