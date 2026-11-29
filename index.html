@@ -939,7 +939,7 @@ async function loadOrders(){
       box.append(row);
     });
     if(canManage){
-      const assignees=await apiRequest('/api/team');teamCache=(assignees.members||[]).filter(m=>m.role==='cleaner'&&m.status==='active');
+      const assignees=await apiRequest('/api/team/assignees');teamCache=assignees.assignees||[];
       const select=$('orderAssignee');const previous=select.value;select.replaceChildren();
       const none=document.createElement('option');none.value='';none.textContent='Пока не назначен';select.append(none);
       teamCache.forEach(m=>{const o=document.createElement('option');o.value=m.membership_id;o.textContent=m.full_name+' ('+m.email+')';select.append(o);});select.value=previous;
