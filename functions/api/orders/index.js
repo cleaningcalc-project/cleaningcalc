@@ -28,7 +28,7 @@ export async function onRequestPost({request,env}) {
     const assignedTo=body.assignedTo?String(body.assignedTo):null;
     if (customerId && !await env.DB.prepare("SELECT id FROM customers WHERE id=? AND company_id=?").bind(customerId,auth.session.company_id).first()) return json({error:"Customer not found"},404);
     if (quoteId && !await env.DB.prepare("SELECT id FROM quotes WHERE id=? AND company_id=?").bind(quoteId,auth.session.company_id).first()) return json({error:"Quote not found"},404);
-    if (assignedTo && !await env.DB.prepare("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active'").bind(assignedTo,auth.session.company_id).first()) return json({error:"Assignee not found"},404);
+    if (assignedTo && !await env.DB.prepare("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active' AND role='cleaner'").bind(assignedTo,auth.session.company_id).first()) return json({error:"Assignee not found"},404);
     const id=crypto.randomUUID();
     await env.DB.prepare("INSERT INTO orders (id,company_id,quote_id,customer_id,assigned_to,created_by,scheduled_at,address,notes,amount_rub) VALUES (?,?,?,?,?,?,?,?,?,?)")
       .bind(id,auth.session.company_id,quoteId,customerId,assignedTo,auth.session.user_id,body.scheduledAt||null,cleanText(body.address,300)||null,cleanText(body.notes,2000)||null,amount).run();
