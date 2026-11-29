@@ -22,6 +22,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The D1 migration workflow runs in parallel on the same branch push.
+          # Give it time to finish before checking the live Preview.
+          sleep 25
           url="https://saas-preview-d1-config.cleaningcalc.pages.dev/api/health"
           for attempt in $(seq 1 6); do
             echo "Request $attempt/6: $url"
