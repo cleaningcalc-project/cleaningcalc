@@ -69,9 +69,21 @@ assert.ok(cleaner, "New cleaner must appear in the team");
 const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCookie });
 await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
 
+const updatedCustomer = await request("/api/customers/" + customer.data.customer.id, {
+  method: "PATCH", cookie: ownerCookie,
+  body: { name: "Integration Customer Updated", phone: "+79991112233" }
+});
+await expectStatus(updatedCustomer, 200, "update customer");
+
+const quote = await request("/api/quotes", {
+  method: "POST", cookie: ownerCookie,
+  body: { customerId: customer.data.customer.id, cleaningType: "general", areaM2: 85, amountRub: 12500, calculation: { rooms: 3 } }
+});
+await expectStatus(quote, 201, "save quote");
+
 const createdOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
-  body: { customerId: customer.data.customer.id, assignedTo: cleaner.membership_id, amountRub: 12500, address: "Test address" }
+  body: { customerId: customer.data.customer.id, quoteId: quote.data.quote.id, assignedTo: cleaner.membership_id, amountRub: 12500, address: "Test address" }
 });
 await expectStatus(createdOrder, 201, "create assigned order");
 const orderId = createdOrder.data.order.id;
@@ -110,6 +122,26 @@ const isolatedCustomers = await request("/api/customers", { cookie: otherCookie 
 await expectStatus(isolatedCustomers, 200, "second company CRM");
 assert.equal(isolatedCustomers.data.customers.length, 0, "Tenant must not see another company's customers");
 
+const inviteExistingOwner = await request("/api/invitations", {
+  method: "POST", cookie: otherCookie,
+  body: { email: `owner-${suffix}@example.test`, role: "manager" }
+});
+await expectStatus(inviteExistingOwner, 201, "invite existing account to second company");
+const switchInvite = await request("/api/invitations/accept", {
+  method: "POST", cookie: ownerCookie,
+  body: { token: inviteExistingOwner.data.invitation.token }
+});
+await expectStatus(switchInvite, 200, "existing user accepts second-company invitation");
+const switchedMe = await request("/api/auth/me", { cookie: ownerCookie });
+await expectStatus(switchedMe, 200, "session uses newly joined company");
+assert.equal(switchedMe.data.company.id, secondOwner.data.company.id);
+const switchBack = await request("/api/auth/company", {
+  method: "POST", cookie: ownerCookie, body: { companyId: owner.data.company.id }
+});
+await expectStatus(switchBack, 200, "switch active company");
+const backMe = await request("/api/auth/me", { cookie: ownerCookie });
+assert.equal(backMe.data.company.id, owner.data.company.id, "active company can be switched back");
+
 const settings = {
   rates: { regular: 100, general: 150, after: 180 },
   extras: { windows: 100, fridge: 200, oven: 200, balcony: 100, ironing: 100, supplies: 150 },
@@ -123,8 +155,16 @@ const loadedSettings = await request("/api/settings", { cookie: ownerCookie });
 await expectStatus(loadedSettings, 200, "load company settings");
 assert.deepEqual(loadedSettings.data.settings, settings, "Company settings round-trip");
 
+for (let attempt = 0; attempt < 9; attempt++) {
+  const invalid = await request("/api/invitations/accept", {
+    method: "POST", body: { token: "invalid-invitation-token-value-0000000000000000" }
+  });
+  if (attempt < 8) await expectStatus(invalid, 410, "invalid invitation rejected");
+  else await expectStatus(invalid, 429, "invitation acceptance rate limited");
+}
+
 const health = await request("/api/health");
 await expectStatus(health, 200, "D1 health");
 assert.equal(health.data.schema, "ready");
 
-console.log("PASS: registration, sessions, invitations, team, role isolation, order lifecycle, tenant isolation, company settings and D1 health");
+console.log("PASS: registration, sessions, invitations, team, role isolation, customer and quote APIs, order lifecycle, tenant isolation, company switching, company settings, rate limits and D1 health");
