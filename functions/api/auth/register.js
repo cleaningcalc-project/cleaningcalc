@@ -32,6 +32,7 @@ export async function onRequestPost({ request, env }) {
     ]);
     return json({ ok:true, user:{id:userId,email,fullName}, company:{id:companyId,name:companyName}, role:"owner" },201,{"set-cookie":sessionCookie(token)});
   } catch (error) {
+    console.error("Registration error:", error);
     const message = String(error?.message || "");
     if (/UNIQUE constraint failed: users.email/i.test(message)) return json({ error:"An account with this email already exists" },409);
     if (message.includes("Request body") || message.includes("Invalid JSON")) return json({ error:message },400);
