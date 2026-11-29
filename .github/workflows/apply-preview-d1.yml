@@ -7,7 +7,6 @@ on:
 
 jobs:
   migrate:
-    if: contains(github.event.head_commit.message, '[apply-preview-d1]')
     runs-on: ubuntu-latest
     permissions:
       contents: read
