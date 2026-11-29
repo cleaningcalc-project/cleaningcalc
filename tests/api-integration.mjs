@@ -146,6 +146,11 @@ const quote = await request("/api/quotes", {
   body: { customerId: customer.data.customer.id, cleaningType: "general", areaM2: 85, amountRub: 12500, calculation: { rooms: 3 } }
 });
 await expectStatus(quote, 201, "save quote");
+const invalidQuoteDate = await request("/api/quotes", {
+  method: "POST", cookie: ownerCookie,
+  body: { cleaningType: "general", areaM2: 40, amountRub: 6000, validUntil: "2026-02-30" }
+});
+await expectStatus(invalidQuoteDate, 400, "reject invalid quote expiry date");
 const quoteHistory = await request("/api/quotes", { cookie: ownerCookie });
 await expectStatus(quoteHistory, 200, "load quote history");
 assert.ok(quoteHistory.data.quotes.some(item => item.id === quote.data.quote.id), "Saved quote must appear in company history");
@@ -154,7 +159,16 @@ const createdOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
   body: { customerId: customer.data.customer.id, quoteId: quote.data.quote.id, assignedTo: cleaner.membership_id, amountRub: 12500, address: "Test address" }
 });
+const invalidScheduledOrder = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { amountRub: 1000, scheduledAt: "2026-02-30T10:00" }
+});
+await expectStatus(invalidScheduledOrder, 400, "reject invalid scheduled order date");
 await expectStatus(createdOrder, 201, "create assigned order");
+const invalidReschedule = await request("/api/orders/" + createdOrder.data.order.id, {
+  method: "PATCH", cookie: ownerCookie, body: { scheduledAt: "2026-02-30T10:00" }
+});
+await expectStatus(invalidReschedule, 400, "reject invalid rescheduled date");
 const orderId = createdOrder.data.order.id;
 
 const ownerSchedules = await request("/api/orders/" + orderId, {
