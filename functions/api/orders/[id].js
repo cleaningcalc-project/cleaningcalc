@@ -21,7 +21,7 @@ export async function onRequestPatch({request,env,params}) {
       if (!hasRole(auth.session,["owner","admin","manager"])) return forbidden();
       if (body.status!==undefined && !STATUSES.includes(body.status)) return json({error:"Invalid order status"},400);
       const assignedTo=body.assignedTo===undefined?order.assigned_to:(body.assignedTo||null);
-      if (assignedTo && !await env.DB.prepare("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active'").bind(assignedTo,auth.session.company_id).first()) return json({error:"Assignee not found"},404);
+      if (assignedTo && !await env.DB.prepare("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active' AND role='cleaner'").bind(assignedTo,auth.session.company_id).first()) return json({error:"Assignee not found"},404);
       await env.DB.prepare("UPDATE orders SET status=?,assigned_to=?,scheduled_at=COALESCE(?,scheduled_at),address=COALESCE(?,address),notes=COALESCE(?,notes),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND company_id=?")
         .bind(body.status||order.status,assignedTo,body.scheduledAt||null,body.address===undefined?null:cleanText(body.address,300),body.notes===undefined?null:cleanText(body.notes,2000),params.id,auth.session.company_id).run();
     }
