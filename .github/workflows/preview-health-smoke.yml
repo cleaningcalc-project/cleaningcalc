@@ -1,0 +1,40 @@
+name: Preview live health smoke test
+
+on:
+  push:
+    branches:
+      - saas-preview-d1-config
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Preview deployment and verify live D1 health
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://saas-preview-d1-config.cleaningcalc.pages.dev/api/health"
+          for attempt in $(seq 1 36); do
+            if body="$(curl --silent --show-error --fail "$url" 2>/dev/null)"; then
+              printf '%s\n' "$body"
+              BODY="$body" node <<'NODE'
+          const data = JSON.parse(process.env.BODY);
+          if (data.ok !== true ||
+              data.database !== "connected" ||
+              data.schema !== "ready") {
+            console.error("Preview health check returned an unexpected state:", data);
+            process.exit(1);
+          }
+          console.log("Preview API and isolated D1 schema are ready.");
+          NODE
+              exit 0
+            fi
+            echo "Preview is not ready yet (attempt $attempt/36)."
+            sleep 5
+          done
+          echo "Preview health endpoint did not become ready."
+          exit 1
