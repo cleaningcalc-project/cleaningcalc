@@ -19,6 +19,12 @@ jobs:
         run: |
           node -e "const fs=require('fs'); const html=fs.readFileSync('index.html','utf8'); const scripts=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]; if(!scripts.length) throw new Error('No inline scripts found'); scripts.forEach((s,i)=>fs.writeFileSync('/tmp/cleaningcalc-inline-'+i+'.js',s[1]));"
           for file in /tmp/cleaningcalc-inline-*.js; do node --check "$file"; done
+      - name: Bundle Cloudflare Pages Functions with Wrangler
+        run: npx --yes wrangler@4 pages functions build functions --outdir=/tmp/cleaningcalc-pages-functions --compatibility-date=2026-11-29
+      - name: Verify static Pages output files
+        run: |
+          test -f index.html
+          test -d functions
       - name: Apply D1 migrations and smoke-test schema in SQLite
         run: |
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
