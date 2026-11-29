@@ -42,10 +42,11 @@ jobs:
           EOF
           state_dir=/tmp/cleaningcalc-wrangler-state
           mkdir -p "$state_dir"
-          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0001_initial_saas_schema.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0001_initial.sql
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0002_auth_rate_limits.sql
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0003_session_company_context.sql
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0004_company_settings.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0005_legacy_schema_compatibility.sql
           npx --yes wrangler@4 pages dev . --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
           echo $! > /tmp/cleaningcalc-pages-dev.pid
           trap 'kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" 2>/dev/null || true; rm -f wrangler.jsonc' EXIT
@@ -65,10 +66,11 @@ jobs:
           node tests/api-integration.mjs
       - name: Apply D1 migrations and smoke-test schema in SQLite
         run: |
-          sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0002_auth_rate_limits.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0003_session_company_context.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0004_company_settings.sql
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0005_legacy_schema_compatibility.sql
           table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
           test "$table_count" = "11"
           sqlite3 /tmp/cleaningcalc-test.db < tests/schema-smoke.sql
