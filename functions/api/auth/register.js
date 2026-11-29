@@ -1,6 +1,6 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
 import { hashPassword, newSessionToken, sha256, sessionCookie, enforceRateLimit } from "../../_lib/auth.js";
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
 function makeSlug(name) {
   const base = name.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 36) || "company";
   return base + "-" + crypto.randomUUID().slice(0, 8);
@@ -35,6 +35,8 @@ export async function onRequestPost({ request, env }) {
     const message = String(error?.message || "");
     if (/UNIQUE constraint failed: users.email/i.test(message)) return json({ error:"An account with this email already exists" },409);
     if (message.includes("Request body") || message.includes("Invalid JSON")) return json({ error:message },400);
+    console.error("Registration failed", { message });
+    if (env.APP_ENV === "preview") return json({ error:"Registration failed: " + (message || "unknown database error") },500);
     return json({ error:"Registration failed" },500);
   }
 }
