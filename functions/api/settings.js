@@ -4,7 +4,7 @@ import { requireSession, hasRole, forbidden, audit } from "../_lib/permissions.j
 function validSettings(value) {
   if (!value || typeof value!=="object" || Array.isArray(value)) return false;
   const rates=value.rates, extras=value.extras, profile=value.profile;
-  if (!rates || !extras || !profile || typeof rates!=="object" || typeof extras!=="object" || typeof profile!=="object") return false;
+  if (!rates || !extras || !profile || typeof rates!=="object" || Array.isArray(rates) || typeof extras!=="object" || Array.isArray(extras) || typeof profile!=="object" || Array.isArray(profile)) return false;
   for (const key of ["regular","general","after"]) {
     if (!Number.isFinite(Number(rates[key])) || Number(rates[key])<=0 || Number(rates[key])>100000) return false;
   }
