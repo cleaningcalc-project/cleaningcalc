@@ -15,12 +15,21 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           find functions -type f -name '*.js' -print0 | xargs -0 -n1 node --check
-      - name: Apply D1 migrations to local SQLite
+      - name: Apply D1 migrations and smoke-test schema in SQLite
         run: |
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0002_auth_rate_limits.sql
           table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');")
           test "$table_count" = "10"
+          sqlite3 /tmp/cleaningcalc-test.db < tests/schema-smoke.sql
+          if sqlite3 /tmp/cleaningcalc-test.db "INSERT INTO company_members (id,company_id,user_id,role) VALUES ('bad-role','test-company-a','test-user-a','superuser');" 2>/dev/null; then
+            echo "Invalid membership role was accepted"
+            exit 1
+          fi
+          if sqlite3 /tmp/cleaningcalc-test.db "INSERT INTO users (id,email,password_hash,full_name) VALUES ('duplicate-user','A@EXAMPLE.TEST','test-hash','Duplicate');" 2>/dev/null; then
+            echo "Case-insensitive duplicate email was accepted"
+            exit 1
+          fi
           sqlite3 /tmp/cleaningcalc-combined.db < docs/SQL_SETUP_ALL.sql
           combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');")
           test "$combined_count" = "10"
