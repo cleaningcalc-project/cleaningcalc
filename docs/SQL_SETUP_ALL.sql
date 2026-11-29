@@ -3,7 +3,7 @@
 -- For automated deployments use the numbered migrations in /migrations instead.
 
 -- КлинингКальк SaaS: initial multi-tenant schema
--- Apply with: npx wrangler d1 migrations apply cleaningcalc-main-db-2026 --remote
+-- Apply only to a separate test D1 database until runtime validation is complete.
 
 PRAGMA foreign_keys = ON;
 
@@ -138,3 +138,18 @@ CREATE TABLE IF NOT EXISTS auth_rate_limits (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_auth_rate_limits_updated ON auth_rate_limits(updated_at);
+
+
+-- Migration 0003: pin sessions to an active company context.
+ALTER TABLE sessions ADD COLUMN active_company_id TEXT REFERENCES companies(id) ON DELETE SET NULL;
+UPDATE sessions
+SET active_company_id = (
+  SELECT cm.company_id
+  FROM company_members cm
+  JOIN companies c ON c.id=cm.company_id
+  WHERE cm.user_id=sessions.user_id AND cm.status='active' AND c.status='active'
+  ORDER BY cm.created_at ASC
+  LIMIT 1
+)
+WHERE active_company_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sessions_active_company ON sessions(active_company_id);
