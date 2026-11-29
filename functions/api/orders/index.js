@@ -1,0 +1,38 @@
+import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
+import { requireSession, hasRole, forbidden, audit } from "../../_lib/permissions.js";
+const STAFF=["owner","admin","manager"];
+export async function onRequestGet({request,env}) {
+  if (!env.DB) return json({error:"Database is not configured"},503);
+  const auth=await requireSession(request,env);
+  if (auth.response) return auth.response;
+  let sql="SELECT o.id,o.quote_id,o.customer_id,o.assigned_to,o.status,o.scheduled_at,o.address,o.notes,o.amount_rub,o.created_at,c.name AS customer_name FROM orders o LEFT JOIN customers c ON c.id=o.customer_id AND c.company_id=o.company_id WHERE o.company_id=?";
+  const args=[auth.session.company_id];
+  if (auth.session.role==="cleaner") { sql+=" AND o.assigned_to=?"; args.push(auth.session.membership_id); }
+  else if (!hasRole(auth.session,STAFF)) return forbidden();
+  sql+=" ORDER BY o.created_at DESC LIMIT 500";
+  const result=await env.DB.prepare(sql).bind(...args).all();
+  return json({orders:result.results||[]});
+}
+export async function onRequestPost({request,env}) {
+  if (!env.DB) return json({error:"Database is not configured"},503);
+  if (!requireSameOrigin(request)) return json({error:"Invalid request origin"},403);
+  const auth=await requireSession(request,env);
+  if (auth.response) return auth.response;
+  if (!hasRole(auth.session,STAFF)) return forbidden();
+  try {
+    const body=await readJson(request);
+    const amount=Number(body.amountRub??0);
+    if (!Number.isSafeInteger(amount)||amount<0||amount>100000000) return json({error:"Invalid amount"},400);
+    const customerId=body.customerId?String(body.customerId):null;
+    const quoteId=body.quoteId?String(body.quoteId):null;
+    const assignedTo=body.assignedTo?String(body.assignedTo):null;
+    if (customerId && !await env.DB.prepare("SELECT id FROM customers WHERE id=? AND company_id=?").bind(customerId,auth.session.company_id).first()) return json({error:"Customer not found"},404);
+    if (quoteId && !await env.DB.prepare("SELECT id FROM quotes WHERE id=? AND company_id=?").bind(quoteId,auth.session.company_id).first()) return json({error:"Quote not found"},404);
+    if (assignedTo && !await env.DB.prepare("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active'").bind(assignedTo,auth.session.company_id).first()) return json({error:"Assignee not found"},404);
+    const id=crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO orders (id,company_id,quote_id,customer_id,assigned_to,created_by,scheduled_at,address,notes,amount_rub) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .bind(id,auth.session.company_id,quoteId,customerId,assignedTo,auth.session.user_id,body.scheduledAt||null,cleanText(body.address,300)||null,cleanText(body.notes,2000)||null,amount).run();
+    await audit(env,auth.session,"order.created","order",id);
+    return json({ok:true,order:{id,customerId,quoteId,assignedTo,amountRub:amount,status:"new"}},201);
+  } catch { return json({error:"Unable to create order"},400); }
+}
