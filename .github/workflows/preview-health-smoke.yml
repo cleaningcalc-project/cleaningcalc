@@ -12,17 +12,22 @@ permissions:
 jobs:
   preview-health:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 3
     steps:
-      - name: Wait for Preview deployment and verify live D1 health
+      - name: Diagnose Preview API and verify live D1 health
         shell: bash
         run: |
           set -euo pipefail
           url="https://saas-preview-d1-config.cleaningcalc.pages.dev/api/health"
-          for attempt in $(seq 1 24); do
-            if body="$(curl --connect-timeout 4 --max-time 8 --silent --show-error --fail "$url" 2>/dev/null)"; then
-              printf '%s\n' "$body"
-              BODY="$body" node <<'NODE'
+          for attempt in $(seq 1 6); do
+            echo "Request $attempt/6: $url"
+            if code="$(curl --connect-timeout 5 --max-time 10 --silent --show-error --output /tmp/health-body.json --write-out '%{http_code}' "$url")"; then
+              echo "HTTP status: $code"
+              echo "Response body:"
+              cat /tmp/health-body.json || true
+              echo
+              if [ "$code" = "200" ]; then
+                BODY="$(cat /tmp/health-body.json)" node <<'NODE'
           const data = JSON.parse(process.env.BODY);
           if (data.ok !== true ||
               data.database !== "connected" ||
@@ -32,10 +37,12 @@ jobs:
           }
           console.log("Preview API and isolated D1 schema are ready.");
           NODE
-              exit 0
+                exit 0
+              fi
+            else
+              echo "Request failed at the network/transport layer."
             fi
-            echo "Preview is not ready yet (attempt $attempt/24)."
             sleep 5
           done
-          echo "Preview health endpoint did not become ready."
+          echo "Preview API did not return HTTP 200 with a ready D1 schema."
           exit 1
