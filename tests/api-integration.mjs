@@ -146,6 +146,13 @@ const quote = await request("/api/quotes", {
   body: { customerId: customer.data.customer.id, cleaningType: "general", areaM2: 85, amountRub: 12500, validUntil: "2027-03-01", calculation: { rooms: 3 } }
 });
 await expectStatus(quote, 201, "save quote");
+for (const invalidCalculation of [[], "not-an-object", 42]) {
+  const invalidQuote = await request("/api/quotes", {
+    method: "POST", cookie: ownerCookie,
+    body: { cleaningType: "general", areaM2: 40, amountRub: 6000, calculation: invalidCalculation }
+  });
+  await expectStatus(invalidQuote, 400, "reject non-object quote calculation data");
+}
 const invalidQuoteDate = await request("/api/quotes", {
   method: "POST", cookie: ownerCookie,
   body: { cleaningType: "general", areaM2: 40, amountRub: 6000, validUntil: "2026-02-30" }
