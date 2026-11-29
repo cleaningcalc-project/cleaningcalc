@@ -1,24 +1,45 @@
+const REQUIRED_TABLES = [
+  "companies",
+  "users",
+  "company_members",
+  "customers",
+  "quotes",
+  "orders",
+  "sessions",
+  "audit_logs"
+];
+
 export async function onRequestGet({ env }) {
   if (!env.DB) {
     return Response.json(
-      { ok: false, error: "D1 binding DB is not configured" },
+      { ok: false, database: "disconnected", error: "D1 binding DB is not configured" },
       { status: 503 }
     );
   }
 
   try {
     const result = await env.DB
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all();
+
+    const existing = new Set((result.results || []).map((row) => row.name));
+    const schemaReady = REQUIRED_TABLES.every((table) => existing.has(table));
+
+    if (!schemaReady) {
+      return Response.json(
+        { ok: false, database: "connected", schema: "pending" },
+        { status: 503 }
+      );
+    }
 
     return Response.json({
       ok: true,
       database: "connected",
-      tables: (result.results || []).map((row) => row.name)
+      schema: "ready"
     });
-  } catch (error) {
+  } catch {
     return Response.json(
-      { ok: false, error: "D1 query failed" },
+      { ok: false, database: "connected", error: "D1 health check failed" },
       { status: 500 }
     );
   }
