@@ -1,6 +1,20 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
 import { requireSession, hasRole, forbidden, audit } from "../../_lib/permissions.js";
 const STAFF=["owner","admin","manager"];
+function validDateOnly(value) {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const [year,month,day]=value.split("-").map(Number);
+  const date=new Date(Date.UTC(year,month-1,day));
+  return date.getUTCFullYear()===year && date.getUTCMonth()===month-1 && date.getUTCDate()===day;
+}
+function validDateTimeLocal(value) {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(value)) return false;
+  const [datePart,timePart]=value.split("T");
+  if (!validDateOnly(datePart)) return false;
+  const [hour,minute,second=0]=timePart.split(":").map(Number);
+  return hour>=0 && hour<=23 && minute>=0 && minute<=59 && second>=0 && second<=59;
+}
+
 export async function onRequestGet({request,env}) {
   if (!env.DB) return json({error:"Database is not configured"},503);
   const auth=await requireSession(request,env);
@@ -23,6 +37,7 @@ export async function onRequestPost({request,env}) {
     const body=await readJson(request);
     const amount=Number(body.amountRub??0);
     if (!Number.isSafeInteger(amount)||amount<0||amount>100000000) return json({error:"Invalid amount"},400);
+    if (body.scheduledAt!==undefined && body.scheduledAt!==null && body.scheduledAt!=="" && !validDateTimeLocal(body.scheduledAt)) return json({error:"Invalid scheduled date"},400);
     const customerId=body.customerId?String(body.customerId):null;
     const quoteId=body.quoteId?String(body.quoteId):null;
     const assignedTo=body.assignedTo?String(body.assignedTo):null;
