@@ -144,6 +144,9 @@ const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCook
 await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
 const managerTeam = await request("/api/team", { cookie: managerCookie });
 await expectStatus(managerTeam, 403, "manager cannot access team directory");
+const managerAssignees = await request("/api/team/assignees", { cookie: managerCookie });
+await expectStatus(managerAssignees, 200, "manager can load limited cleaner assignees");
+assert.ok(managerAssignees.data.assignees.some(member => member.membership_id === cleaner.membership_id), "Manager must see active cleaner assignees without full team access");
 const managerInvitationList = await request("/api/invitations/list", { cookie: managerCookie });
 await expectStatus(managerInvitationList, 403, "manager cannot list invitations");
 const cleanerInvitationList = await request("/api/invitations/list", { cookie: cleanerCookie });
