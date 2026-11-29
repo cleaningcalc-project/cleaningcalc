@@ -80,6 +80,9 @@ const quote = await request("/api/quotes", {
   body: { customerId: customer.data.customer.id, cleaningType: "general", areaM2: 85, amountRub: 12500, calculation: { rooms: 3 } }
 });
 await expectStatus(quote, 201, "save quote");
+const quoteHistory = await request("/api/quotes", { cookie: ownerCookie });
+await expectStatus(quoteHistory, 200, "load quote history");
+assert.ok(quoteHistory.data.quotes.some(item => item.id === quote.data.quote.id), "Saved quote must appear in company history");
 
 const createdOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
