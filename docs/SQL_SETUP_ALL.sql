@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  active_company_id TEXT REFERENCES companies(id) ON DELETE SET NULL,
   token_hash TEXT NOT NULL UNIQUE,
   expires_at TEXT NOT NULL,
   last_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -128,6 +129,7 @@ CREATE INDEX IF NOT EXISTS idx_quotes_company_created ON quotes(company_id, crea
 CREATE INDEX IF NOT EXISTS idx_orders_company_status_date ON orders(company_id, status, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_orders_assigned ON orders(assigned_to, status);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_expiry ON sessions(user_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_active_company ON sessions(active_company_id);
 CREATE INDEX IF NOT EXISTS idx_audit_company_created ON audit_logs(company_id, created_at DESC);
 
 -- Authentication abuse protection: per-IP, per-endpoint rolling windows.
@@ -139,17 +141,3 @@ CREATE TABLE IF NOT EXISTS auth_rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_auth_rate_limits_updated ON auth_rate_limits(updated_at);
 
-
--- Migration 0003: pin sessions to an active company context.
-ALTER TABLE sessions ADD COLUMN active_company_id TEXT REFERENCES companies(id) ON DELETE SET NULL;
-UPDATE sessions
-SET active_company_id = (
-  SELECT cm.company_id
-  FROM company_members cm
-  JOIN companies c ON c.id=cm.company_id
-  WHERE cm.user_id=sessions.user_id AND cm.status='active' AND c.status='active'
-  ORDER BY cm.created_at ASC
-  LIMIT 1
-)
-WHERE active_company_id IS NULL;
-CREATE INDEX IF NOT EXISTS idx_sessions_active_company ON sessions(active_company_id);
