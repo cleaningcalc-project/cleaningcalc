@@ -1,6 +1,6 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
 import { hashPassword, newSessionToken, sha256, sessionCookie, enforceRateLimit } from "../../_lib/auth.js";
-const EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function makeSlug(name) {
   const base = name.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 36) || "company";
   return base + "-" + crypto.randomUUID().slice(0, 8);
