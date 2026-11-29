@@ -1,6 +1,20 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
 import { requireSession, hasRole, forbidden, audit } from "../../_lib/permissions.js";
 const STATUSES=["new","scheduled","in_progress","completed","cancelled"];
+function validDateOnly(value) {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const [year,month,day]=value.split("-").map(Number);
+  const date=new Date(Date.UTC(year,month-1,day));
+  return date.getUTCFullYear()===year && date.getUTCMonth()===month-1 && date.getUTCDate()===day;
+}
+function validDateTimeLocal(value) {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(value)) return false;
+  const [datePart,timePart]=value.split("T");
+  if (!validDateOnly(datePart)) return false;
+  const [hour,minute,second=0]=timePart.split(":").map(Number);
+  return hour>=0 && hour<=23 && minute>=0 && minute<=59 && second>=0 && second<=59;
+}
+
 export async function onRequestPatch({request,env,params}) {
   if (!env.DB) return json({error:"Database is not configured"},503);
   if (!requireSameOrigin(request)) return json({error:"Invalid request origin"},403);
@@ -20,6 +34,7 @@ export async function onRequestPatch({request,env,params}) {
     } else {
       if (!hasRole(auth.session,["owner","admin","manager"])) return forbidden();
       if (body.status!==undefined && !STATUSES.includes(body.status)) return json({error:"Invalid order status"},400);
+      if (body.scheduledAt!==undefined && body.scheduledAt!==null && body.scheduledAt!=="" && !validDateTimeLocal(body.scheduledAt)) return json({error:"Invalid scheduled date"},400);
       const assignedTo=body.assignedTo===undefined?order.assigned_to:(body.assignedTo||null);
       if (assignedTo && !await env.DB.prepare("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active' AND role='cleaner'").bind(assignedTo,auth.session.company_id).first()) return json({error:"Assignee not found"},404);
       await env.DB.prepare("UPDATE orders SET status=?,assigned_to=?,scheduled_at=COALESCE(?,scheduled_at),address=COALESCE(?,address),notes=COALESCE(?,notes),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND company_id=?")
