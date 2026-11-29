@@ -83,6 +83,14 @@ const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCook
 await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
 const managerTeam = await request("/api/team", { cookie: managerCookie });
 await expectStatus(managerTeam, 403, "manager cannot access team directory");
+const managerRoleChangeDenied = await request("/api/team/" + cleaner.membership_id, {
+  method: "PATCH", cookie: managerCookie, body: { role: "manager" }
+});
+await expectStatus(managerRoleChangeDenied, 403, "manager cannot change team roles");
+const managerRemovalDenied = await request("/api/team/" + cleaner.membership_id, {
+  method: "DELETE", cookie: managerCookie
+});
+await expectStatus(managerRemovalDenied, 403, "manager cannot remove team members");
 const managerInviteDenied = await request("/api/invitations", {
   method: "POST", cookie: managerCookie,
   body: { email: `unauthorized-${suffix}@example.test`, role: "cleaner" }
