@@ -785,6 +785,9 @@ async function refreshAuth(){
     await loadTeam();
   }catch(e){
     authState=null;
+    settings={rates:{...defaults.rates},extras:{...defaults.extras},profile:{...defaults.profile}};
+    store('ck_settings',settings);fillSettings();updateRateLabels();calc();
+    $('brandTitle').textContent='КлинингКальк';
     history=history.filter(record=>!record.cloudId && !record.companyId);
     store('ck_history',history);
     if($('history').classList.contains('active'))renderHistory();
