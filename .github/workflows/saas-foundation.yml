@@ -26,7 +26,7 @@ jobs:
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0003_session_company_context.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0004_company_settings.sql
           table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
-          test "$table_count" = "10"
+          test "$table_count" = "11"
           sqlite3 /tmp/cleaningcalc-test.db < tests/schema-smoke.sql
           if sqlite3 /tmp/cleaningcalc-test.db "INSERT INTO company_members (id,company_id,user_id,role) VALUES ('bad-role','test-company-a','test-user-a','superuser');" 2>/dev/null; then
             echo "Invalid membership role was accepted"
@@ -37,7 +37,7 @@ jobs:
             exit 1
           fi
           sqlite3 /tmp/cleaningcalc-combined.db < docs/SQL_SETUP_ALL.sql
-          combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');")
-          test "$combined_count" = "10"
+          combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
+          test "$combined_count" = "11"
           active_company_column=$(sqlite3 /tmp/cleaningcalc-combined.db "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -c '^active_company_id$')
           test "$active_company_column" = "1"
