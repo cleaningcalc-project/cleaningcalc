@@ -1,6 +1,7 @@
 const SESSION_COOKIE = "ck_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
-const PBKDF2_ITERATIONS = 210_000;
+// Cloudflare Workers WebCrypto rejects PBKDF2 iteration counts above 100,000.
+const PBKDF2_ITERATIONS = 100_000;
 function toBase64Url(bytes) {
   let binary = "";
   for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
@@ -22,12 +23,12 @@ export async function hashPassword(password) {
 }
 export async function verifyPassword(password, stored) {
   const [algorithm, iterationsText, saltText, expectedText] = String(stored || "").split("$");
-  if (algorithm !== "pbkdf2" || !/^\d+$/.test(iterationsText || "") || !saltText || !expectedText) return false;
+  if (algorithm !== "pbkdf2" || !/^\\d+$/.test(iterationsText || "") || !saltText || !expectedText) return false;
   const iterations = Number(iterationsText);
-  if (iterations < 100_000 || iterations > 1_000_000) return false;
+  // Reject hashes outside the supported Worker runtime range instead of triggering WebCrypto errors.
+  if (iterations < 100_000 || iterations > 100_000) return false;
   try {
     const salt = fromBase64Url(saltText), expected = fromBase64Url(expectedText);
-    // Password hashes created by this application use a 16-byte salt and 32-byte SHA-256 output.
     if (salt.length !== 16 || expected.length !== 32) return false;
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
     const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, key, 256));
@@ -35,7 +36,6 @@ export async function verifyPassword(password, stored) {
     for (let i = 0; i < expected.length; i++) diff |= bits[i] ^ expected[i];
     return diff === 0;
   } catch {
-    // Corrupt or malformed stored hashes must fail authentication, not break the login endpoint.
     return false;
   }
 }
