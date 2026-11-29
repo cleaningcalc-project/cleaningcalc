@@ -238,6 +238,25 @@ const cleanerOrders = await request("/api/orders", { cookie: cleanerCookie });
 await expectStatus(cleanerOrders, 200, "cleaner order list");
 assert.equal(cleanerOrders.data.orders.length, 1, "Cleaner sees only their assigned order");
 assert.equal(cleanerOrders.data.orders[0].id, orderId);
+const cleanerCannotCancel = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "cancelled" }
+});
+await expectStatus(cleanerCannotCancel, 409, "cleaner cannot cancel an assigned order");
+const cleanerCannotEditOrderFields = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: cleanerCookie, body: { address: "Unauthorized address change" }
+});
+await expectStatus(cleanerCannotEditOrderFields, 409, "cleaner cannot edit order details");
+const verifyUnchangedOrder = await request("/api/orders", { cookie: ownerCookie });
+assert.equal(verifyUnchangedOrder.data.orders.find(item => item.id === orderId).address, "Test address", "Rejected cleaner edit must not change order data");
+const unassignedOrder = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { amountRub: 700, address: "Unassigned test order" }
+});
+await expectStatus(unassignedOrder, 201, "create unassigned order");
+const cleanerCannotAccessUnassigned = await request("/api/orders/" + unassignedOrder.data.order.id, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "in_progress" }
+});
+await expectStatus(cleanerCannotAccessUnassigned, 403, "cleaner cannot update an unassigned order");
 
 const invalidSkip = await request("/api/orders/" + orderId, {
   method: "PATCH", cookie: cleanerCookie, body: { status: "completed" }
