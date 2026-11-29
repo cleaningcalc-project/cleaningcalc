@@ -33,8 +33,10 @@ export async function onRequestPost({request,env}) {
     if (!Number.isFinite(area)||area<=0||area>100000) return json({error:"Invalid area"},400);
     if (!Number.isSafeInteger(amount)||amount<0||amount>100000000) return json({error:"Invalid amount"},400);
     if (body.validUntil!==undefined && body.validUntil!==null && body.validUntil!=="" && !validDateOnly(body.validUntil)) return json({error:"Invalid quote expiry date"},400);
+    const calculationData=body.calculation===undefined||body.calculation===null?{}:body.calculation;
+    if (typeof calculationData!=="object" || Array.isArray(calculationData)) return json({error:"Calculation data must be an object"},400);
     let calculation;
-    try { calculation=JSON.stringify(body.calculation||{}); } catch { return json({error:"Invalid calculation data"},400); }
+    try { calculation=JSON.stringify(calculationData); } catch { return json({error:"Invalid calculation data"},400); }
     if (calculation.length>12000) return json({error:"Calculation data is too large"},400);
     const customerId=body.customerId?String(body.customerId):null;
     if (customerId) {
