@@ -68,6 +68,16 @@ const accepted = await request("/api/invitations/accept", {
 });
 await expectStatus(accepted, 200, "accept cleaner invitation");
 const cleanerCookie = cookieFrom(accepted);
+const reusedInvitation = await request("/api/invitations/accept", {
+  method: "POST",
+  body: { token: invite.data.invitation.token, fullName: "Second Cleaner", password }
+});
+await expectStatus(reusedInvitation, 410, "invitation token cannot be reused");
+const duplicateCleanerInvite = await request("/api/invitations", {
+  method: "POST", cookie: ownerCookie,
+  body: { email: `cleaner-${suffix}@example.test`, role: "cleaner" }
+});
+await expectStatus(duplicateCleanerInvite, 409, "cannot invite an active member again");
 
 const managerInvite = await request("/api/invitations", {
   method: "POST", cookie: ownerCookie,
