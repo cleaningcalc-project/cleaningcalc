@@ -16,7 +16,7 @@ button{cursor:pointer}
 .top{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
 .nav{min-height:68px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:850}
-.logo{width:38px;height:38px;border-radius:12px;background:var(--green);color:white;display:grid;place-items:center;font-weight:900}
+.logo{width:38px;height:38px;border-radius:12px;background:var(--green);color:#fff;display:grid;place-items:center;font-weight:900}
 .tabs{display:flex;gap:6px;overflow:auto;padding:8px 0}
 .tab{border:1px solid transparent;background:transparent;color:var(--muted);padding:10px 13px;border-radius:10px;font-weight:750;white-space:nowrap}
 .tab.active{background:var(--mint);border-color:#d8e9df;color:var(--green)}
@@ -37,17 +37,20 @@ main{padding:24px 0 50px}
 .section-title{font-weight:850;margin-bottom:12px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .field label{display:block;font-size:12px;color:var(--muted);font-weight:750;margin-bottom:6px}
-.field input{width:100%;border:1px solid #dbe5df;border-radius:11px;padding:12px;background:white;color:var(--ink);min-width:0}
+.field input{width:100%;border:1px solid #dbe5df;border-radius:11px;padding:12px;background:#fff;color:var(--ink);min-width:0}
 .field input:focus{outline:2px solid #13795b30;border-color:var(--green)}
 .types{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.type{border:1px solid var(--line);border-radius:11px;padding:12px 8px;background:white;text-align:left;color:var(--ink)}
+.type{border:1px solid var(--line);border-radius:11px;padding:12px 8px;background:#fff;text-align:left;color:var(--ink)}
 .type b,.type small{display:block}
 .type small{color:var(--muted);font-size:11px}
 .type.active{border-color:var(--green);background:var(--mint)}
-.checks{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.check{display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer}
-.check input{accent-color:var(--green);margin-top:4px;width:17px;height:17px;flex-shrink:0}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.check input{accent-color:var(--green);margin-top:4px}
 .check em{display:block;color:var(--muted);font-style:normal;font-size:11px}
+.window-count{display:none;margin-top:14px;max-width:260px}
+.window-count.visible{display:block}
+.window-count .field input{max-width:100%}
 .summary{overflow:hidden;padding:0}
 .sumhead{padding:22px;background:var(--green);color:white}
 .sumhead small{opacity:.85}
@@ -56,37 +59,25 @@ main{padding:24px 0 50px}
 .line{display:flex;justify-content:space-between;gap:12px;margin:10px 0}
 .line span{color:var(--muted)}
 .total{border-top:1px solid var(--line);padding-top:13px;font-weight:850;font-size:17px}
-.btn{border:0;border-radius:11px;background:var(--green);color:white;padding:13px 16px;font-weight:850;width:100%;margin-top:9px}
+.btn{border:0;border-radius:11px;background:var(--green);color:#fff;padding:13px 16px;font-weight:850;width:100%;margin-top:9px}
 .btn.secondary{background:var(--mint);color:var(--green);border:1px solid #d8e9df}
-.btn.ghost{background:white;color:var(--green);border:1px solid var(--line)}
+.btn.ghost{background:#fff;color:var(--green);border:1px solid var(--line)}
 .note{font-size:11px;color:var(--muted);margin-top:12px}
 .list{display:grid;gap:10px}
 .record{border:1px solid var(--line);border-radius:12px;padding:13px;display:flex;justify-content:space-between;gap:12px;align-items:center}
 .record strong{display:block}
 .record small{color:var(--muted)}
-.record button{border:1px solid var(--line);background:white;border-radius:9px;padding:8px;color:var(--green)}
+.record button{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px;color:var(--green)}
 .empty{padding:24px;text-align:center;color:var(--muted);border:1px dashed #cbd9d1;border-radius:12px}
 .notice{background:#fff8e9;border:1px solid #f0dfb8;color:#70551c;border-radius:12px;padding:12px;font-size:13px;margin-bottom:16px}
 .success{color:var(--green);font-size:13px;font-weight:700}
 .footer{padding:20px 0 35px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
-.toast{display:none;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#183b30;color:white;padding:11px 16px;border-radius:11px;z-index:8;max-width:90%;text-align:center}
+.toast{display:none;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#183b30;color:#fff;padding:11px 16px;border-radius:11px;z-index:8;max-width:90%;text-align:center}
 .toast.show{display:block}
 .print-only{display:none}
-@media(max-width:800px){.layout{grid-template-columns:1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
 @media(max-width:480px){.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}}
-@media print{
-body{background:white}
-.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}
-.page{display:none!important}
-#calculator.page{display:block!important}
-.layout{display:block}
-.summary{box-shadow:none;border:0}
-.sumhead{background:white;color:var(--ink);border-bottom:2px solid var(--green)}
-.sumhead small{color:var(--muted)}
-.sumbody{padding:18px 0}
-.print-only{display:block}
-.card{box-shadow:none}
-}
+@media print{body{background:#fff}.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}.page{display:none!important}#calculator.page{display:block!important}.layout{display:block}.summary{box-shadow:none;border:0}.sumhead{background:#fff;color:var(--ink);border-bottom:2px solid var(--green)}.sumhead small{color:var(--muted)}.sumbody{padding:18px 0}.print-only{display:block}.card{box-shadow:none}}
 </style>
 </head>
 <body>
@@ -94,7 +85,7 @@ body{background:white}
 <header class="top">
 <div class="wrap nav">
 <div class="brand"><div class="logo">К</div><span id="brandTitle">КлинингКальк</span></div>
-<nav class="tabs" aria-label="Разделы">
+<nav class="tabs">
 <button class="tab active" data-page="calculator">Калькулятор</button>
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="history">История расчётов</button>
@@ -138,12 +129,19 @@ body{background:white}
 <div class="section">
 <div class="section-title">3. Дополнительные услуги</div>
 <div class="checks">
-<label class="check"><input type="checkbox" data-extra="windows"><span>Мытьё окон<em id="extra-windows">350 ₽ за окно</em></span></label>
+<label class="check"><input type="checkbox" data-extra="windows" id="windowsCheck"><span>Мытьё окон<em id="extra-windows">350 ₽ за окно</em></span></label>
 <label class="check"><input type="checkbox" data-extra="fridge"><span>Мытьё холодильника<em id="extra-fridge">700 ₽</em></span></label>
 <label class="check"><input type="checkbox" data-extra="oven"><span>Мытьё духовки<em id="extra-oven">800 ₽</em></span></label>
 <label class="check"><input type="checkbox" data-extra="balcony"><span>Уборка балкона<em id="extra-balcony">900 ₽</em></span></label>
 <label class="check"><input type="checkbox" data-extra="ironing"><span>Глажка белья<em id="extra-ironing">600 ₽</em></span></label>
 <label class="check"><input type="checkbox" data-extra="supplies"><span>Профессиональная химия<em id="extra-supplies">400 ₽</em></span></label>
+</div>
+
+<div class="window-count" id="windowsCountWrap">
+<div class="field">
+<label for="windowsCount">Количество окон</label>
+<input id="windowsCount" type="number" min="1" max="100" value="1">
+</div>
 </div>
 </div>
 
@@ -162,6 +160,7 @@ body{background:white}
 <div class="price" id="price">4 950 ₽</div>
 <small id="companyLine">Ориентировочная цена</small>
 </div>
+
 <div class="sumbody">
 <div class="print-only">
 <h2>Коммерческое предложение на уборку</h2>
@@ -185,7 +184,7 @@ body{background:white}
 </section>
 
 <section class="page" id="cabinet">
-<div class="notice">Это локальная версия кабинета. Данные сохраняются в браузере на этом устройстве. Регистрация и облачное хранение пока не подключены.</div>
+<div class="notice">Это локальная демонстрационная версия кабинета. Данные сохраняются только в этом браузере на этом устройстве. Регистрация и облачное хранение пока не подключены.</div>
 
 <div class="card">
 <h2>Профиль исполнителя</h2>
@@ -200,7 +199,7 @@ body{background:white}
 
 <div class="card">
 <h2>Мои цены</h2>
-<p class="sub">Укажите свои ставки. Изменения применяются в калькуляторе после сохранения.</p>
+<p class="sub">Укажите свои ставки. Изменения применяются в калькуляторе.</p>
 
 <div class="section">
 <div class="section-title">Стоимость уборки за м²</div>
@@ -232,7 +231,9 @@ body{background:white}
 <div class="card">
 <h2>История расчётов</h2>
 <p class="sub">Сохранённые расчёты на этом устройстве.</p>
-<div id="historyList" class="list"><div class="empty">Пока нет сохранённых расчётов.</div></div>
+<div id="historyList" class="list">
+<div class="empty">Пока нет сохранённых расчётов.</div>
+</div>
 <button class="btn ghost" id="clearHistory">Очистить историю</button>
 </div>
 </section>
@@ -244,386 +245,320 @@ body{background:white}
 <div class="toast" id="toast"></div>
 
 <script>
-'use strict';
-
-const defaults = {
- rates:{regular:90,general:160,after:220},
- extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},
- profile:{company:'',phone:'',city:'',validDays:7}
+const defaults={
+rates:{regular:90,general:160,after:220},
+extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},
+profile:{company:'',phone:'',city:'',validDays:7}
 };
-
-function load(key,fallback){
- try{
-  const saved=JSON.parse(localStorage.getItem(key));
-  if(!saved)return JSON.parse(JSON.stringify(fallback));
-  return {
-   ...fallback,
-   ...saved,
-   rates:{...fallback.rates,...(saved.rates||{})},
-   extras:{...fallback.extras,...(saved.extras||{})},
-   profile:{...fallback.profile,...(saved.profile||{})}
-  };
- }catch(e){return JSON.parse(JSON.stringify(fallback));}
-}
-
-function store(key,value){
- try{localStorage.setItem(key,JSON.stringify(value));}
- catch(e){toast('Не удалось сохранить данные в браузере');}
-}
 
 let settings=load('ck_settings',defaults);
 let history=load('ck_history',[]);
-if(!Array.isArray(history))history=[];
 let type='regular';
 
-const labels={
- regular:'Поддерживающая',
- general:'Генеральная',
- after:'После ремонта'
-};
-
-const extraLabels={
- windows:'Мытьё окон',
- fridge:'Мытьё холодильника',
- oven:'Мытьё духовки',
- balcony:'Уборка балкона',
- ironing:'Глажка белья',
- supplies:'Профессиональная химия'
-};
-
+const labels={regular:'Поддерживающая',general:'Генеральная',after:'После ремонта'};
+const extraLabels={windows:'Мытьё окон',fridge:'Мытьё холодильника',oven:'Мытьё духовки',balcony:'Уборка балкона',ironing:'Глажка белья',supplies:'Профессиональная химия'};
 const $=id=>document.getElementById(id);
 const rub=n=>Math.round(n).toLocaleString('ru-RU')+' ₽';
 
-function toast(message){
- $('toast').textContent=message;
- $('toast').classList.add('show');
- setTimeout(()=>$('toast').classList.remove('show'),2500);
+function load(k,f){
+try{return JSON.parse(localStorage.getItem(k))||JSON.parse(JSON.stringify(f))}
+catch(e){return JSON.parse(JSON.stringify(f))}
+}
+function store(k,v){localStorage.setItem(k,JSON.stringify(v))}
+function toast(t){
+$('toast').textContent=t;
+$('toast').classList.add('show');
+setTimeout(()=>$('toast').classList.remove('show'),2000);
 }
 
-function number(id,min,max,fallback){
- let value=Number($(id).value);
- if(!Number.isFinite(value))value=fallback;
- return Math.max(min,Math.min(max,value));
+function syncWindowsField(){
+const checked=$('windowsCheck').checked;
+$('windowsCountWrap').classList.toggle('visible',checked);
 }
 
 function calc(){
- const area=number('area',10,2000,10);
- const rooms=number('rooms',0,30,0);
- const baths=number('baths',0,10,0);
+let area=Math.max(10,Math.min(2000,Number($('area').value)||10));
+let rooms=Math.max(0,Math.min(30,Number($('rooms').value)||0));
+let baths=Math.max(0,Math.min(10,Number($('baths').value)||0));
 
- const base=area*Number(settings.rates[type]);
- let extra=0;
- const selected=[];
+let windowsCount=Math.max(1,Math.min(100,Math.floor(Number($('windowsCount').value)||1)));
 
- document.querySelectorAll('[data-extra]').forEach(el=>{
-  if(!el.checked)return;
+let base=area*settings.rates[type];
+let extra=0;
+let selected=[];
 
-  const key=el.dataset.extra;
-  let amount=Number(settings.extras[key])||0;
+document.querySelectorAll('[data-extra]:checked').forEach(el=>{
+let k=el.dataset.extra;
+let amount=settings.extras[k];
 
-  // Мытьё окон: одно окно на комнату плюс одно дополнительное.
-  // Для двух комнат получается три окна.
-  if(key==='windows'){
-   const windowCount=Math.max(1,rooms+1);
-   amount*=windowCount;
-  }
-
-  extra+=amount;
-  selected.push({key,label:extraLabels[key],amount});
- });
-
- const adjust=Math.max(0,rooms-2)*250+
-              Math.max(0,baths-1)*350;
-
- const total=base+extra+adjust;
-
- $('price').textContent=rub(total);
- $('s-type').textContent=labels[type];
- $('s-area').textContent=area+' м²';
- $('s-base').textContent=rub(base);
- $('s-extra').textContent=rub(extra);
- $('s-adjust').textContent=rub(adjust);
- $('s-total').textContent=rub(total);
-
- const company=settings.profile.company.trim();
- const phone=$('phone').value.trim();
- const client=$('client').value.trim();
- const city=$('city').value.trim();
-
- $('companyLine').textContent=company||'Ориентировочная цена';
-
- const details=[
-  company?'Исполнитель: '+company:'',
-  settings.profile.phone?'Телефон исполнителя: '+settings.profile.phone:'',
-  client?'Клиент: '+client:'',
-  phone?'Контакт клиента: '+phone:'',
-  city?'Город объекта: '+city:'',
-  selected.length?'Дополнительно: '+selected.map(x=>x.label+' ('+rub(x.amount)+')').join(', '):''
- ].filter(Boolean).join(' · ');
-
- $('client-details').textContent=details;
-
- $('print-company').textContent=[
-  company,settings.profile.phone,settings.profile.city
- ].filter(Boolean).join(' · ');
-
- const now=new Date();
- const expires=new Date(now);
- expires.setDate(expires.getDate()+Number(settings.profile.validDays||7));
-
- $('print-date').textContent=
-  'Дата: '+now.toLocaleDateString('ru-RU')+
-  ' · Предложение действительно до: '+
-  expires.toLocaleDateString('ru-RU');
-
- return {
-  area,rooms,baths,base,extra,adjust,total,
-  selected,client,phone,city,type,
-  extraKeys:selected.map(x=>x.key)
- };
+if(k==='windows'){
+amount=amount*windowsCount;
+selected.push({
+label:extraLabels[k]+' — '+windowsCount+' шт.',
+amount
+});
+}else{
+selected.push({label:extraLabels[k],amount});
 }
+extra+=amount;
+});
 
-function updateRateLabels(){
- for(const key in settings.rates){
-  $('rate-'+key).textContent=
-   Number(settings.rates[key]).toLocaleString('ru-RU')+' ₽/м²';
- }
+let adjust=Math.max(0,rooms-2)*250+Math.max(0,baths-1)*350;
+let total=base+extra+adjust;
 
- for(const key in settings.extras){
-  $('extra-'+key).textContent=
-   key==='windows'
-    ?settings.extras[key]+' ₽ за окно'
-    :settings.extras[key]+' ₽';
- }
+$('price').textContent=rub(total);
+$('s-type').textContent=labels[type];
+$('s-area').textContent=area+' м²';
+$('s-base').textContent=rub(base);
+$('s-extra').textContent=rub(extra);
+$('s-adjust').textContent=rub(adjust);
+$('s-total').textContent=rub(total);
+
+let company=settings.profile.company.trim();
+let phone=$('phone').value.trim();
+let client=$('client').value.trim();
+let city=$('city').value.trim();
+
+$('companyLine').textContent=company||'Ориентировочная цена';
+
+$('client-details').textContent=[
+company?'Исполнитель: '+company:'',
+settings.profile.phone?'Телефон исполнителя: '+settings.profile.phone:'',
+client?'Клиент: '+client:'',
+phone?'Контакт клиента: '+phone:'',
+city?'Город объекта: '+city:'',
+selected.length?'Дополнительно: '+selected.map(x=>x.label+' ('+rub(x.amount)+')').join(', '):''
+].filter(Boolean).join(' · ');
+
+$('print-company').textContent=[company,settings.profile.phone,settings.profile.city].filter(Boolean).join(' · ');
+
+let now=new Date();
+let expires=new Date(now);
+expires.setDate(expires.getDate()+Number(settings.profile.validDays||7));
+
+$('print-date').textContent='Дата: '+now.toLocaleDateString('ru-RU')+' · Предложение действительно до: '+expires.toLocaleDateString('ru-RU');
+
+return {
+area,rooms,baths,base,extra,adjust,total,selected,
+client,phone,city,type,windowsCount
+};
 }
 
 function fillSettings(){
- $('company').value=settings.profile.company||'';
- $('ownerPhone').value=settings.profile.phone||'';
- $('ownerCity').value=settings.profile.city||'';
- $('validDays').value=settings.profile.validDays||7;
+$('company').value=settings.profile.company||'';
+$('ownerPhone').value=settings.profile.phone||'';
+$('ownerCity').value=settings.profile.city||'';
+$('validDays').value=settings.profile.validDays||7;
 
- $('rateRegularInput').value=settings.rates.regular;
- $('rateGeneralInput').value=settings.rates.general;
- $('rateAfterInput').value=settings.rates.after;
+$('rateRegularInput').value=settings.rates.regular;
+$('rateGeneralInput').value=settings.rates.general;
+$('rateAfterInput').value=settings.rates.after;
 
- for(const key in settings.extras){
-  const id='price'+key.charAt(0).toUpperCase()+key.slice(1);
-  $(id).value=settings.extras[key];
- }
+for(let k in settings.extras){
+$('price'+k[0].toUpperCase()+k.slice(1)).value=settings.extras[k];
+}
+}
+
+function updateRateLabels(){
+for(let k in settings.rates){
+$('rate-'+k).textContent=settings.rates[k].toLocaleString('ru-RU')+' ₽/м²';
+}
+for(let k in settings.extras){
+$('extra-'+k).textContent=k==='windows'
+?settings.extras[k]+' ₽ за окно'
+:settings.extras[k]+' ₽';
+}
 }
 
 function renderHistory(){
- const box=$('historyList');
- box.replaceChildren();
+let box=$('historyList');
 
- if(!history.length){
-  const empty=document.createElement('div');
-  empty.className='empty';
-  empty.textContent='Пока нет сохранённых расчётов. Создайте расчёт и нажмите «Сохранить расчёт».';
-  box.append(empty);
-  return;
- }
+if(!history.length){
+box.innerHTML='<div class="empty">Пока нет сохранённых расчётов. Создайте расчёт и нажмите «Сохранить расчёт».</div>';
+return;
+}
 
- history.slice().reverse().forEach((record,index)=>{
-  const el=document.createElement('div');
-  el.className='record';
+box.innerHTML='';
 
-  const left=document.createElement('div');
-  const strong=document.createElement('strong');
-  strong.textContent=(record.client||'Без имени')+' — '+rub(record.total);
+history.slice().reverse().forEach(r=>{
+let el=document.createElement('div');
+el.className='record';
 
-  const small=document.createElement('small');
-  small.textContent=record.date+' · '+labels[record.type]+' · '+record.area+' м²';
+let left=document.createElement('div');
+let strong=document.createElement('strong');
+strong.textContent=(r.client||'Без имени')+' — '+rub(r.total);
 
-  left.append(strong,small);
+let small=document.createElement('small');
+small.textContent=r.date+' · '+labels[r.type]+' · '+r.area+' м²'+
+(r.extraKeys.includes('windows')?' · Окон: '+(r.windowsCount||1):'');
 
-  const btn=document.createElement('button');
-  btn.textContent='Повторить';
+left.append(strong,small);
 
-  btn.addEventListener('click',()=>{
-   $('area').value=record.area;
-   $('rooms').value=record.rooms;
-   $('baths').value=record.baths;
-   $('client').value=record.client||'';
-   $('phone').value=record.phone||'';
-   $('city').value=record.city||'';
+let btn=document.createElement('button');
+btn.textContent='Повторить';
 
-   type=record.type||'regular';
+btn.addEventListener('click',()=>{
+$('area').value=r.area;
+$('rooms').value=r.rooms;
+$('baths').value=r.baths;
+$('client').value=r.client||'';
+$('phone').value=r.phone||'';
+$('city').value=r.city||'';
+$('windowsCount').value=r.windowsCount||1;
 
-   document.querySelectorAll('.type').forEach(button=>{
-    button.classList.toggle('active',button.dataset.type===type);
-   });
+type=r.type;
 
-   document.querySelectorAll('[data-extra]').forEach(input=>{
-    input.checked=(record.extraKeys||[]).includes(input.dataset.extra);
-   });
+document.querySelectorAll('.type').forEach(x=>{
+x.classList.toggle('active',x.dataset.type===type);
+});
 
-   showPage('calculator');
-   calc();
-   toast('Расчёт восстановлен');
-  });
+document.querySelectorAll('[data-extra]').forEach(x=>{
+x.checked=(r.extraKeys||[]).includes(x.dataset.extra);
+});
 
-  el.append(left,btn);
-  box.append(el);
- });
+syncWindowsField();
+showPage('calculator');
+calc();
+toast('Расчёт восстановлен');
+});
+
+el.append(left,btn);
+box.append(el);
+});
 }
 
 function showPage(name){
- document.querySelectorAll('.page').forEach(page=>{
-  page.classList.toggle('active',page.id===name);
- });
-
- document.querySelectorAll('.tab').forEach(tab=>{
-  tab.classList.toggle('active',tab.dataset.page===name);
- });
-
- if(name==='history')renderHistory();
-
- window.scrollTo({top:0,behavior:'smooth'});
+document.querySelectorAll('.page').forEach(p=>{
+p.classList.toggle('active',p.id===name);
+});
+document.querySelectorAll('.tab').forEach(t=>{
+t.classList.toggle('active',t.dataset.page===name);
+});
+if(name==='history')renderHistory();
+window.scrollTo({top:0,behavior:'smooth'});
 }
 
-// Переключение разделов
-document.querySelectorAll('.tab').forEach(tab=>{
- tab.addEventListener('click',()=>showPage(tab.dataset.page));
+document.querySelectorAll('.tab').forEach(t=>{
+t.addEventListener('click',()=>showPage(t.dataset.page));
 });
 
-// Выбор типа уборки
-document.querySelectorAll('.type').forEach(button=>{
- button.addEventListener('click',()=>{
-  type=button.dataset.type;
-
-  document.querySelectorAll('.type').forEach(item=>{
-   item.classList.toggle('active',item===button);
-  });
-
-  calc();
- });
+document.querySelectorAll('.type').forEach(b=>{
+b.addEventListener('click',()=>{
+type=b.dataset.type;
+document.querySelectorAll('.type').forEach(x=>{
+x.classList.toggle('active',x===b);
+});
+calc();
+});
 });
 
-// ГЛАВНОЕ ИСПРАВЛЕНИЕ:
-// Обрабатываем изменение всех полей калькулятора.
-// Событие change обязательно обрабатывает чекбоксы.
-// input дополнительно обрабатывает ввод чисел и текста.
-$('calculator').addEventListener('input',event=>{
- if(event.target.matches('input'))calc();
+document.querySelectorAll('#calculator input').forEach(i=>{
+i.addEventListener('input',calc);
 });
 
-$('calculator').addEventListener('change',event=>{
- if(event.target.matches('input'))calc();
+document.querySelectorAll('[data-extra]').forEach(i=>{
+i.addEventListener('change',()=>{
+syncWindowsField();
+calc();
+});
 });
 
-// Дополнительная обработка нажатия чекбоксов
-document.querySelectorAll('[data-extra]').forEach(checkbox=>{
- checkbox.addEventListener('click',()=>{
-  requestAnimationFrame(calc);
- });
-});
-
-// Сохранение расчёта
 $('save').addEventListener('click',()=>{
- const result=calc();
- history.push({
-  ...result,
-  date:new Date().toLocaleString('ru-RU')
- });
- store('ck_history',history);
- toast('Расчёт сохранён в истории');
+let c=calc();
+let extraKeys=[...document.querySelectorAll('[data-extra]:checked')].map(x=>x.dataset.extra);
+
+history.push({
+...c,
+type,
+date:new Date().toLocaleString('ru-RU'),
+extraKeys
 });
 
-// PDF
+store('ck_history',history);
+toast('Расчёт сохранён в истории');
+});
+
 $('pdf').addEventListener('click',()=>{
- calc();
- window.print();
+calc();
+window.print();
 });
 
-// Сброс
 $('reset').addEventListener('click',()=>{
- type='regular';
- $('area').value=55;
- $('rooms').value=2;
- $('baths').value=1;
- $('city').value='';
- $('client').value='';
- $('phone').value='';
+type='regular';
+$('area').value=55;
+$('rooms').value=2;
+$('baths').value=1;
+$('city').value='';
+$('client').value='';
+$('phone').value='';
+$('windowsCount').value=1;
 
- document.querySelectorAll('[data-extra]').forEach(input=>{
-  input.checked=false;
- });
-
- document.querySelectorAll('.type').forEach(button=>{
-  button.classList.toggle('active',button.dataset.type==='regular');
- });
-
- calc();
- toast('Параметры сброшены');
+document.querySelectorAll('[data-extra]').forEach(x=>{
+x.checked=false;
 });
 
-// Сохранение настроек кабинета
+document.querySelectorAll('.type').forEach(x=>{
+x.classList.toggle('active',x.dataset.type==='regular');
+});
+
+syncWindowsField();
+calc();
+toast('Параметры сброшены');
+});
+
 $('saveSettings').addEventListener('click',()=>{
- const val=id=>Number($(id).value);
+let val=id=>Math.max(0,Number($(id).value)||0);
 
- const rates={
-  regular:val('rateRegularInput'),
-  general:val('rateGeneralInput'),
-  after:val('rateAfterInput')
- };
+settings={
+rates:{
+regular:val('rateRegularInput'),
+general:val('rateGeneralInput'),
+after:val('rateAfterInput')
+},
+extras:{
+windows:val('priceWindows'),
+fridge:val('priceFridge'),
+oven:val('priceOven'),
+balcony:val('priceBalcony'),
+ironing:val('priceIroning'),
+supplies:val('priceSupplies')
+},
+profile:{
+company:$('company').value.trim(),
+phone:$('ownerPhone').value.trim(),
+city:$('ownerCity').value.trim(),
+validDays:Math.max(1,Math.min(90,val('validDays')||7))
+}
+};
 
- if(Object.values(rates).some(v=>!Number.isFinite(v)||v<=0)){
-  toast('Ставки за м² должны быть больше нуля');
-  return;
- }
+if(Object.values(settings.rates).some(x=>x<=0)){
+toast('Ставки за м² должны быть больше нуля');
+return;
+}
 
- const extras={
-  windows:val('priceWindows'),
-  fridge:val('priceFridge'),
-  oven:val('priceOven'),
-  balcony:val('priceBalcony'),
-  ironing:val('priceIroning'),
-  supplies:val('priceSupplies')
- };
+store('ck_settings',settings);
+updateRateLabels();
+calc();
 
- if(Object.values(extras).some(v=>!Number.isFinite(v)||v<0)){
-  toast('Проверьте цены дополнительных услуг');
-  return;
- }
-
- settings={
-  rates,
-  extras,
-  profile:{
-   company:$('company').value.trim(),
-   phone:$('ownerPhone').value.trim(),
-   city:$('ownerCity').value.trim(),
-   validDays:Math.max(1,Math.min(90,Number($('validDays').value)||7))
-  }
- };
-
- store('ck_settings',settings);
- updateRateLabels();
- calc();
-
- $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
- $('settingsStatus').textContent='Настройки сохранены на этом устройстве.';
- toast('Настройки сохранены');
+$('brandTitle').textContent=settings.profile.company||'КлинингКальк';
+$('settingsStatus').textContent='Настройки сохранены на этом устройстве.';
+toast('Настройки сохранены');
 });
 
-// Очистка истории
 $('clearHistory').addEventListener('click',()=>{
- if(confirm('Удалить всю историю расчётов на этом устройстве?')){
-  history=[];
-  store('ck_history',history);
-  renderHistory();
-  toast('История очищена');
- }
+if(confirm('Удалить всю историю расчётов на этом устройстве?')){
+history=[];
+store('ck_history',history);
+renderHistory();
+toast('История очищена');
+}
 });
 
-// Запуск приложения
 fillSettings();
 updateRateLabels();
 $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
+syncWindowsField();
 calc();
-
 </script>
 </body>
 </html>
