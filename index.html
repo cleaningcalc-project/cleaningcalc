@@ -75,7 +75,7 @@ main{padding:24px 0 50px}
 .toast{display:none;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#183b30;color:#fff;padding:11px 16px;border-radius:11px;z-index:8;max-width:90%;text-align:center}
 .toast.show{display:block}
 .print-only{display:none}
-.auth-form{display:grid;gap:11px}.auth-form .field input,.auth-form select,.auth-form textarea{width:100%;border:1px solid #dbe5df;border-radius:11px;padding:12px;background:#fff;color:var(--ink)}.auth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.token-output{min-height:100px;resize:vertical}.team-member{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}.team-member small{display:block;color:var(--muted)}.team-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.team-actions select{border:1px solid var(--line);border-radius:8px;padding:8px;background:white}.team-actions button{border:1px solid var(--line);background:white;border-radius:8px;padding:8px;color:var(--green)}.account-company{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.account-company select{border:1px solid var(--line);border-radius:9px;padding:9px;background:#fff}@media(max-width:800px){.auth-grid{grid-template-columns:1fr}.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
+.auth-form{display:grid;gap:11px}.auth-form .field input,.auth-form select,.auth-form textarea{width:100%;border:1px solid #dbe5df;border-radius:11px;padding:12px;background:#fff;color:var(--ink)}.auth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.token-output{min-height:100px;resize:vertical}.team-member{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}.team-member small{display:block;color:var(--muted)}.team-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.team-actions select{border:1px solid var(--line);border-radius:8px;padding:8px;background:white}.team-actions button{border:1px solid var(--line);background:white;border-radius:8px;padding:8px;color:var(--green)}.invite-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.invite-actions .btn{width:auto;margin:0}.invite-meta{font-size:12px;color:var(--muted);margin-top:6px}.invite-status{font-weight:750}.invite-status.pending{color:#8a6415}.invite-status.accepted{color:var(--green)}.invite-status.expired{color:#9b3b32}.account-company{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.account-company select{border:1px solid var(--line);border-radius:9px;padding:9px;background:#fff}@media(max-width:800px){.auth-grid{grid-template-columns:1fr}.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
 @media(max-width:480px){.team-member{align-items:flex-start;flex-direction:column}.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}}
 @media print{body{background:#fff}.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}.page{display:none!important}#calculator.page{display:block!important}.layout{display:block}.summary{box-shadow:none;border:0}.sumhead{background:#fff;color:var(--ink);border-bottom:2px solid var(--green)}.sumhead small{color:var(--muted)}.sumbody{padding:18px 0}.print-only{display:block}.card{box-shadow:none}}
 </style>
@@ -297,7 +297,13 @@ main{padding:24px 0 50px}
 </div>
 <button class="btn" type="submit">Создать приглашение</button>
 </form>
-<div class="field" style="margin-top:14px"><label for="inviteTokenOutput">Одноразовый код приглашения — передайте сотруднику безопасным способом</label><textarea class="token-output" id="inviteTokenOutput" readonly placeholder="Здесь появится код после создания приглашения"></textarea></div>
+<div class="field" style="margin-top:14px"><label for="inviteTokenOutput">Одноразовый код приглашения — передайте сотруднику безопасным способом</label><textarea class="token-output" id="inviteTokenOutput" readonly placeholder="Здесь появится код после создания приглашения"></textarea><div class="invite-meta" id="inviteExpiry">Код действует 7 дней и может быть использован только один раз.</div><div class="invite-actions"><button class="btn secondary" type="button" id="copyInviteToken">Скопировать код</button></div></div>
+<div class="section">
+<div class="section-title">Приглашения</div>
+<p class="sub">Состояние приглашений активной компании. Сами коды здесь не хранятся и повторно не показываются.</p>
+<div id="invitationList" class="list"><div class="empty">Загрузка приглашений…</div></div>
+<button class="btn ghost" type="button" id="refreshInvitations">Обновить список приглашений</button>
+</div>
 <div class="section">
 <div class="section-title">Сотрудники</div>
 <div id="teamList" class="list"><div class="empty">Загрузка команды…</div></div>
@@ -719,6 +725,25 @@ function renderTeam(members){
     box.append(row);
   });
 }
+function renderInvitations(invitations){
+  const box=$('invitationList');box.replaceChildren();
+  if(!invitations.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Приглашений пока нет.';box.append(empty);return;}
+  const labels={pending:'Ожидает принятия',accepted:'Принято',expired:'Истекло'};
+  invitations.forEach(invite=>{
+    const row=document.createElement('div');row.className='team-member';
+    const info=document.createElement('div');
+    const title=document.createElement('strong');title.textContent=invite.email;
+    const meta=document.createElement('small');meta.textContent=(invite.role==='admin'?'Администратор':invite.role==='manager'?'Менеджер':'Исполнитель')+' · создано '+new Date(invite.created_at).toLocaleString('ru-RU');
+    const status=document.createElement('div');status.className='invite-meta invite-status '+invite.status;status.textContent=labels[invite.status]||invite.status;
+    const expiry=document.createElement('div');expiry.className='invite-meta';expiry.textContent='Действует до: '+new Date(invite.expires_at).toLocaleString('ru-RU');
+    info.append(title,meta,status,expiry);row.append(info);box.append(row);
+  });
+}
+async function loadInvitations(){
+  if(!authState||!['owner','admin'].includes(authState.role))return;
+  try{const data=await apiRequest('/api/invitations/list');renderInvitations(data.invitations||[]);}
+  catch(e){$('invitationList').textContent='Не удалось загрузить приглашения: '+e.message;}
+}
 async function loadTeam(){
   if(!authState||!['owner','admin'].includes(authState.role))return;
   try{const data=await apiRequest('/api/team');renderTeam(data.members||[]);}catch(e){$('teamList').textContent=e.message;}
@@ -782,7 +807,7 @@ async function refreshAuth(){
     select.value=authState.company.id;
     $('teamPanel').style.display=['owner','admin'].includes(authState.role)?'block':'none';
     accountMessage('Облачный аккаунт подключён.');
-    await loadTeam();
+    await Promise.all([loadTeam(),loadInvitations()]);
   }catch(e){
     authState=null;
     settings={rates:{...defaults.rates},extras:{...defaults.extras},profile:{...defaults.profile}};
@@ -820,11 +845,26 @@ $('inviteForm').addEventListener('submit',async e=>{
   try{
     const data=await apiRequest('/api/invitations','POST',{email:$('teamInviteEmail').value,role:$('teamInviteRole').value});
     $('inviteTokenOutput').value=data.invitation.token;
+    $('inviteExpiry').textContent='Код действует до '+new Date(data.invitation.expiresAt).toLocaleString('ru-RU')+'. Использовать его можно только один раз.';
     $('teamInviteEmail').value='';
-    accountMessage('Приглашение создано. Передайте сотруднику одноразовый код из поля ниже.');
+    await loadInvitations();
+    accountMessage('Приглашение создано. Скопируйте код и передайте сотруднику безопасным способом.');
     toast('Приглашение создано');
   }catch(err){accountMessage(err.message,true);}
 });
+$('copyInviteToken').addEventListener('click',async()=>{
+  const token=$('inviteTokenOutput').value;
+  if(!token){toast('Сначала создайте приглашение');return;}
+  try{
+    if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(token);
+    else{
+      $('inviteTokenOutput').focus();$('inviteTokenOutput').select();
+      if(!document.execCommand('copy'))throw new Error('copy failed');
+    }
+    toast('Код приглашения скопирован');
+  }catch(e){toast('Не удалось скопировать автоматически. Выделите код и скопируйте вручную.');}
+});
+$('refreshInvitations').addEventListener('click',loadInvitations);
 $('companySelect').addEventListener('change',async e=>{
   try{await apiRequest('/api/auth/company','POST',{companyId:e.target.value});await refreshAuth();toast('Активная компания изменена');}
   catch(err){accountMessage(err.message,true);}
