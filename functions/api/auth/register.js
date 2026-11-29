@@ -27,7 +27,7 @@ export async function onRequestPost({ request, env }) {
       env.DB.prepare("INSERT INTO users (id,email,password_hash,full_name,phone) VALUES (?,?,?,?,?)").bind(userId,email,passwordHash,fullName,phone || null),
       env.DB.prepare("INSERT INTO companies (id,name,slug,phone) VALUES (?,?,?,?)").bind(companyId,companyName,slug,phone || null),
       env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role) VALUES (?,?,?,'owner')").bind(membershipId,companyId,userId),
-      env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(sessionId,userId,tokenHash),
+      env.DB.prepare("INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) VALUES (?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(sessionId,userId,companyId,tokenHash),
       env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,'company.created','company',?)").bind(crypto.randomUUID(),companyId,userId,companyId)
     ]);
     return json({ ok:true, user:{id:userId,email,fullName}, company:{id:companyId,name:companyName}, role:"owner" },201,{"set-cookie":sessionCookie(token)});
