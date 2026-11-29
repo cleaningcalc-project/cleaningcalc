@@ -61,6 +61,18 @@ const accepted = await request("/api/invitations/accept", {
 await expectStatus(accepted, 200, "accept cleaner invitation");
 const cleanerCookie = cookieFrom(accepted);
 
+const managerInvite = await request("/api/invitations", {
+  method: "POST", cookie: ownerCookie,
+  body: { email: `manager-${suffix}@example.test`, role: "manager" }
+});
+await expectStatus(managerInvite, 201, "create manager invitation");
+const managerAccepted = await request("/api/invitations/accept", {
+  method: "POST",
+  body: { token: managerInvite.data.invitation.token, fullName: "Manager Test", password }
+});
+await expectStatus(managerAccepted, 200, "accept manager invitation");
+const managerCookie = cookieFrom(managerAccepted);
+
 const team = await request("/api/team", { cookie: ownerCookie });
 await expectStatus(team, 200, "list team");
 const cleaner = team.data.members.find(member => member.email === `cleaner-${suffix}@example.test`);
@@ -68,6 +80,18 @@ assert.ok(cleaner, "New cleaner must appear in the team");
 
 const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCookie });
 await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
+const managerTeam = await request("/api/team", { cookie: managerCookie });
+await expectStatus(managerTeam, 403, "manager cannot access team directory");
+const managerInviteDenied = await request("/api/invitations", {
+  method: "POST", cookie: managerCookie,
+  body: { email: `unauthorized-${suffix}@example.test`, role: "cleaner" }
+});
+await expectStatus(managerInviteDenied, 403, "manager cannot invite staff");
+const managerSettingsDenied = await request("/api/settings", {
+  method: "PUT", cookie: managerCookie,
+  body: { settings: { rates: { regular: 100, general: 150, after: 180 }, extras: { windows: 100, fridge: 200, oven: 200, balcony: 100, ironing: 100, supplies: 150 }, profile: { company: "X", phone: "", city: "", validDays: 7 } } }
+});
+await expectStatus(managerSettingsDenied, 403, "manager cannot change company settings");
 
 const updatedCustomer = await request("/api/customers/" + customer.data.customer.id, {
   method: "PATCH", cookie: ownerCookie,
@@ -124,6 +148,11 @@ const otherCookie = cookieFrom(secondOwner);
 const isolatedCustomers = await request("/api/customers", { cookie: otherCookie });
 await expectStatus(isolatedCustomers, 200, "second company CRM");
 assert.equal(isolatedCustomers.data.customers.length, 0, "Tenant must not see another company's customers");
+const crossTenantCustomerUpdate = await request("/api/customers/" + customer.data.customer.id, {
+  method: "PATCH", cookie: otherCookie,
+  body: { name: "Cross-tenant attack", phone: "", email: "", address: "", notes: "" }
+});
+await expectStatus(crossTenantCustomerUpdate, 404, "tenant cannot update another company's customer");
 
 const inviteExistingOwner = await request("/api/invitations", {
   method: "POST", cookie: otherCookie,
@@ -170,4 +199,4 @@ const health = await request("/api/health");
 await expectStatus(health, 200, "D1 health");
 assert.equal(health.data.schema, "ready");
 
-console.log("PASS: registration, sessions, invitations, team, role isolation, customer and quote APIs, order lifecycle, tenant isolation, company switching, company settings, rate limits and D1 health");
+console.log("PASS: registration, sessions, invitations, role-specific team access, manager restrictions, customer and quote APIs, order lifecycle, cross-tenant isolation, company switching, company settings, rate limits and D1 health");
