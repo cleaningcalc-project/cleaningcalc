@@ -1,6 +1,6 @@
 const REQUIRED_TABLES = [
   "companies","users","company_members","invitations","customers",
-  "quotes","orders","sessions","audit_logs","auth_rate_limits"
+  "quotes","orders","sessions","audit_logs","auth_rate_limits","company_settings"
 ];
 
 export async function onRequestGet({ env }) {
