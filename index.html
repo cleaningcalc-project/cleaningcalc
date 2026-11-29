@@ -628,7 +628,7 @@ calc();
 toast('Параметры сброшены');
 });
 
-$('saveSettings').addEventListener('click',()=>{
+$('saveSettings').addEventListener('click',async()=>{
 let val=id=>Math.max(0,Number($(id).value)||0);
 
 settings={
@@ -664,7 +664,10 @@ calc();
 
 $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 $('settingsStatus').textContent='Настройки сохранены на этом устройстве.';
-toast('Настройки сохранены');
+if(authState){
+  try{await apiRequest('/api/settings','PUT',{settings});$('settingsStatus').textContent='Настройки сохранены в облаке компании.';toast('Настройки сохранены в облаке');}
+  catch(e){toast('Локально сохранено; облако: '+e.message);}
+}else toast('Настройки сохранены на устройстве');
 });
 
 $('clearHistory').addEventListener('click',()=>{
@@ -728,6 +731,18 @@ async function refreshAuth(){
     authState=await apiRequest('/api/auth/me');
     $('authForms').style.display='none';$('accountPanel').style.display='block';
     $('accountIdentity').textContent=authState.user.fullName+' · '+authState.user.email;
+    try{
+      const cloudSettings=await apiRequest('/api/settings');
+      if(cloudSettings.settings && Object.keys(cloudSettings.settings).length){
+        settings={
+          rates:{...defaults.rates,...cloudSettings.settings.rates},
+          extras:{...defaults.extras,...cloudSettings.settings.extras},
+          profile:{...defaults.profile,...cloudSettings.settings.profile}
+        };
+        store('ck_settings',settings);fillSettings();updateRateLabels();calc();
+        $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
+      }
+    }catch(e){console.warn('Company settings sync skipped:',e.message);}
     $('accountRole').textContent=authState.role;
     const select=$('companySelect');select.replaceChildren();
     (authState.companies||[]).forEach(company=>{const option=document.createElement('option');option.value=company.id;option.textContent=company.name+' ('+company.role+')';select.append(option);});
