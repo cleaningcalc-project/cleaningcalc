@@ -166,6 +166,18 @@ const managerSettingsDenied = await request("/api/settings", {
   body: { settings: { rates: { regular: 100, general: 150, after: 180 }, extras: { windows: 100, fridge: 200, oven: 200, balcony: 100, ironing: 100, supplies: 150 }, profile: { company: "X", phone: "", city: "", validDays: 7 } } }
 });
 await expectStatus(managerSettingsDenied, 403, "manager cannot change company settings");
+const managerCreatedOrder = await request("/api/orders", {
+  method: "POST", cookie: managerCookie,
+  body: { customerId: customer.data.customer.id, amountRub: 3200, address: "Manager-created test order" }
+});
+await expectStatus(managerCreatedOrder, 201, "manager can create company orders");
+const managerOrders = await request("/api/orders", { cookie: managerCookie });
+await expectStatus(managerOrders, 200, "manager can list company orders");
+assert.ok(managerOrders.data.orders.some(item => item.id === managerCreatedOrder.data.order.id), "Manager must see orders in their active company");
+const managerSchedulesOrder = await request("/api/orders/" + managerCreatedOrder.data.order.id, {
+  method: "PATCH", cookie: managerCookie, body: { status: "scheduled" }
+});
+await expectStatus(managerSchedulesOrder, 200, "manager can update operational order status");
 
 const updatedCustomer = await request("/api/customers/" + customer.data.customer.id, {
   method: "PATCH", cookie: ownerCookie,
