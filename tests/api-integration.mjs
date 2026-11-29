@@ -148,6 +148,16 @@ const finish = await request("/api/orders/" + orderId, {
 });
 await expectStatus(finish, 200, "cleaner completes order");
 
+const removeCleaner = await request("/api/team/" + cleaner.membership_id, {
+  method: "DELETE", cookie: ownerCookie
+});
+await expectStatus(removeCleaner, 200, "owner disables cleaner membership");
+const disabledCleanerSession = await request("/api/auth/me", { cookie: cleanerCookie });
+await expectStatus(disabledCleanerSession, 401, "disabled cleaner session is immediately rejected");
+const orderAfterRemoval = await request("/api/orders/" + orderId, { cookie: ownerCookie });
+await expectStatus(orderAfterRemoval, 200, "owner can still access order after cleaner removal");
+assert.equal(orderAfterRemoval.data.orders[0].assigned_to, null, "Removing cleaner must release their active assignments");
+
 const secondOwner = await request("/api/auth/register", {
   method: "POST",
   body: { email: `other-${suffix}@example.test`, password, fullName: "Other Owner", companyName: "Other Company " + suffix }
