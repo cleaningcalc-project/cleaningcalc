@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+
+const base = process.env.BASE_URL || "http://127.0.0.1:8788";
+const origin = base;
+const password = "Test-password-2026!";
+
+async function request(path, { method = "GET", body, cookie } = {}) {
+  const headers = { origin };
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (cookie) headers.cookie = cookie;
+  const response = await fetch(base + path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: "manual"
+  });
+  const text = await response.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch {}
+  const setCookie = response.headers.get("set-cookie") || "";
+  return { status: response.status, data, setCookie, response };
+}
+function cookieFrom(result) {
+  const match = result.setCookie.match(/(?:^|,\s*)(ck_session=[^;]+)/);
+  assert.ok(match, "Expected a session cookie");
+  return match[1];
+}
+async function expectStatus(result, expected, label) {
+  assert.equal(result.status, expected, label + ": " + JSON.stringify(result.data));
+}
+
+const suffix = crypto.randomUUID().slice(0, 8);
+const owner = await request("/api/auth/register", {
+  method: "POST",
+  body: { email: `owner-${suffix}@example.test`, password, fullName: "Owner Test", companyName: "Cleaning Test " + suffix }
+});
+await expectStatus(owner, 201, "owner registration");
+const ownerCookie = cookieFrom(owner);
+
+const me = await request("/api/auth/me", { cookie: ownerCookie });
+await expectStatus(me, 200, "owner session");
+assert.equal(me.data.role, "owner");
+
+const customer = await request("/api/customers", {
+  method: "POST", cookie: ownerCookie,
+  body: { name: "Integration Customer", phone: "+79990000000" }
+});
+await expectStatus(customer, 201, "create customer");
+
+const invite = await request("/api/invitations", {
+  method: "POST", cookie: ownerCookie,
+  body: { email: `cleaner-${suffix}@example.test`, role: "cleaner" }
+});
+await expectStatus(invite, 201, "create cleaner invitation");
+assert.ok(invite.data.invitation?.token, "Invitation token must be returned once");
+
+const accepted = await request("/api/invitations/accept", {
+  method: "POST",
+  body: { token: invite.data.invitation.token, fullName: "Cleaner Test", password }
+});
+await expectStatus(accepted, 200, "accept cleaner invitation");
+const cleanerCookie = cookieFrom(accepted);
+
+const team = await request("/api/team", { cookie: ownerCookie });
+await expectStatus(team, 200, "list team");
+const cleaner = team.data.members.find(member => member.email === `cleaner-${suffix}@example.test`);
+assert.ok(cleaner, "New cleaner must appear in the team");
+
+const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCookie });
+await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
+
+const createdOrder = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { customerId: customer.data.customer.id, assignedTo: cleaner.membership_id, amountRub: 12500, address: "Test address" }
+});
+await expectStatus(createdOrder, 201, "create assigned order");
+const orderId = createdOrder.data.order.id;
+
+const ownerSchedules = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: ownerCookie, body: { status: "scheduled" }
+});
+await expectStatus(ownerSchedules, 200, "schedule order");
+
+const cleanerOrders = await request("/api/orders", { cookie: cleanerCookie });
+await expectStatus(cleanerOrders, 200, "cleaner order list");
+assert.equal(cleanerOrders.data.orders.length, 1, "Cleaner sees only their assigned order");
+assert.equal(cleanerOrders.data.orders[0].id, orderId);
+
+const invalidSkip = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "completed" }
+});
+await expectStatus(invalidSkip, 409, "cleaner cannot skip in-progress status");
+
+const start = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "in_progress" }
+});
+await expectStatus(start, 200, "cleaner starts order");
+const finish = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "completed" }
+});
+await expectStatus(finish, 200, "cleaner completes order");
+
+const secondOwner = await request("/api/auth/register", {
+  method: "POST",
+  body: { email: `other-${suffix}@example.test`, password, fullName: "Other Owner", companyName: "Other Company " + suffix }
+});
+await expectStatus(secondOwner, 201, "second company registration");
+const otherCookie = cookieFrom(secondOwner);
+const isolatedCustomers = await request("/api/customers", { cookie: otherCookie });
+await expectStatus(isolatedCustomers, 200, "second company CRM");
+assert.equal(isolatedCustomers.data.customers.length, 0, "Tenant must not see another company's customers");
+
+const settings = {
+  rates: { regular: 100, general: 150, after: 180 },
+  extras: { windows: 100, fridge: 200, oven: 200, balcony: 100, ironing: 100, supplies: 150 },
+  profile: { company: "Integration", phone: "+79990000000", city: "Saint Petersburg", validDays: 14 }
+};
+const savedSettings = await request("/api/settings", {
+  method: "PUT", cookie: ownerCookie, body: { settings }
+});
+await expectStatus(savedSettings, 200, "save company settings");
+const loadedSettings = await request("/api/settings", { cookie: ownerCookie });
+await expectStatus(loadedSettings, 200, "load company settings");
+assert.deepEqual(loadedSettings.data.settings, settings, "Company settings round-trip");
+
+const health = await request("/api/health");
+await expectStatus(health, 200, "D1 health");
+assert.equal(health.data.schema, "ready");
+
+console.log("PASS: registration, sessions, invitations, team, role isolation, order lifecycle, tenant isolation, company settings and D1 health");
