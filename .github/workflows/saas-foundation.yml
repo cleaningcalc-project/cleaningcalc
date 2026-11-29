@@ -15,6 +15,10 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           find functions -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: Check inline JavaScript in the website
+        run: |
+          node -e "const fs=require('fs'); const html=fs.readFileSync('index.html','utf8'); const scripts=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]; if(!scripts.length) throw new Error('No inline scripts found'); scripts.forEach((s,i)=>fs.writeFileSync('/tmp/cleaningcalc-inline-'+i+'.js',s[1]));"
+          for file in /tmp/cleaningcalc-inline-*.js; do node --check "$file"; done
       - name: Apply D1 migrations and smoke-test schema in SQLite
         run: |
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
