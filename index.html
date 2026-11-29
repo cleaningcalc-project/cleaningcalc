@@ -89,6 +89,8 @@ main{padding:24px 0 50px}
 <button class="tab active" data-page="calculator">Калькулятор</button>
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="history">История расчётов</button>
+<button class="tab" data-page="customers">Клиенты</button>
+<button class="tab" data-page="orders">Заказы</button>
 <button class="tab" data-page="account">Аккаунт и команда</button>
 </nav>
 </div>
@@ -302,6 +304,52 @@ main{padding:24px 0 50px}
 </div>
 </div>
 </div>
+
+<section class="page" id="customers">
+<div class="notice" id="customersNotice">Для работы с клиентами войдите в аккаунт компании.</div>
+<div class="card" id="customerCreatePanel" style="display:none">
+<h2>Новый клиент</h2>
+<p class="sub">Сохраните контакт в облачной базе компании.</p>
+<form class="auth-form" id="customerForm">
+<div class="grid2">
+<div class="field"><label for="customerName">Имя или название</label><input id="customerName" maxlength="120" required></div>
+<div class="field"><label for="customerPhone">Телефон</label><input id="customerPhone" maxlength="40"></div>
+<div class="field"><label for="customerEmail">Email</label><input id="customerEmail" type="email" maxlength="254"></div>
+<div class="field"><label for="customerAddress">Адрес</label><input id="customerAddress" maxlength="300"></div>
+</div>
+<div class="field"><label for="customerNotes">Заметки</label><textarea id="customerNotes" rows="2" maxlength="2000"></textarea></div>
+<button class="btn" type="submit">Сохранить клиента</button>
+</form>
+</div>
+<div class="card">
+<h2>Клиенты компании</h2>
+<p class="sub">Общий список клиентов активной компании.</p>
+<div id="customerList" class="list"><div class="empty">Войдите в аккаунт, чтобы загрузить клиентов.</div></div>
+</div>
+</section>
+<section class="page" id="orders">
+<div class="notice" id="ordersNotice">Для работы с заказами войдите в аккаунт компании.</div>
+<div class="card" id="orderCreatePanel" style="display:none">
+<h2>Новый заказ</h2>
+<p class="sub">Создайте заказ и при необходимости назначьте исполнителя.</p>
+<form class="auth-form" id="orderForm">
+<div class="grid2">
+<div class="field"><label for="orderCustomer">Клиент</label><select id="orderCustomer"><option value="">Без привязки к клиенту</option></select></div>
+<div class="field"><label for="orderAssignee">Исполнитель</label><select id="orderAssignee"><option value="">Пока не назначен</option></select></div>
+<div class="field"><label for="orderScheduled">Дата и время</label><input id="orderScheduled" type="datetime-local"></div>
+<div class="field"><label for="orderAmount">Стоимость, ₽</label><input id="orderAmount" type="number" min="0" max="100000000" value="0" required></div>
+</div>
+<div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="300"></div>
+<div class="field"><label for="orderNotes">Заметки для исполнителя</label><textarea id="orderNotes" rows="2" maxlength="2000"></textarea></div>
+<button class="btn" type="submit">Создать заказ</button>
+</form>
+</div>
+<div class="card">
+<h2>Заказы</h2>
+<p class="sub">Список заказов активной компании. Исполнитель видит только назначенные ему.</p>
+<div id="orderList" class="list"><div class="empty">Войдите в аккаунт, чтобы загрузить заказы.</div></div>
+</div>
+</section>
 </section>
 </main>
 
@@ -502,6 +550,8 @@ t.classList.toggle('active',t.dataset.page===name);
 });
 if(name==='history')renderHistory();
 if(name==='account')refreshAuth();
+if(name==='customers')loadCustomers();
+if(name==='orders'){loadCustomers();loadOrders();}
 window.scrollTo({top:0,behavior:'smooth'});
 }
 
@@ -730,6 +780,89 @@ $('logoutButton').addEventListener('click',async()=>{
 });
 
 refreshAuth();
+
+let customerCache=[];
+let teamCache=[];
+const orderStatusLabels={new:'Новый',scheduled:'Запланирован',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
+function setNotice(id,message,isError=false){const el=$(id);el.textContent=message;el.className=isError?'notice':'success';}
+async function loadCustomers(){
+  if(!authState){$('customerCreatePanel').style.display='none';$('customerList').textContent='Войдите в аккаунт компании.';return;}
+  if(!['owner','admin','manager'].includes(authState.role)){$('customerCreatePanel').style.display='none';$('customerList').textContent='У вашей роли нет доступа к списку клиентов.';return;}
+  try{
+    const data=await apiRequest('/api/customers');customerCache=data.customers||[];
+    $('customerCreatePanel').style.display='block';
+    const box=$('customerList');box.replaceChildren();
+    if(!customerCache.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Клиентов пока нет. Добавьте первого клиента выше.';box.append(empty);}
+    customerCache.forEach(customer=>{
+      const row=document.createElement('div');row.className='record';
+      const left=document.createElement('div');const title=document.createElement('strong');title.textContent=customer.name;
+      const meta=document.createElement('small');meta.textContent=[customer.phone,customer.email,customer.address].filter(Boolean).join(' · ')||'Контакты не указаны';
+      left.append(title,meta);row.append(left);
+      if(['owner','admin'].includes(authState.role)){
+        const del=document.createElement('button');del.textContent='Удалить';del.addEventListener('click',async()=>{if(!confirm('Удалить клиента? Связанные расчёты и заказы сохранятся без привязки к нему.'))return;try{await apiRequest('/api/customers/'+encodeURIComponent(customer.id),'DELETE');await loadCustomers();toast('Клиент удалён');}catch(e){setNotice('customersNotice',e.message,true);}});
+        row.append(del);
+      }
+      box.append(row);
+    });
+    const select=$('orderCustomer');const selected=select.value;select.replaceChildren();
+    const emptyOption=document.createElement('option');emptyOption.value='';emptyOption.textContent='Без привязки к клиенту';select.append(emptyOption);
+    customerCache.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.name;select.append(o);});select.value=selected;
+    setNotice('customersNotice','Клиенты загружены из облака.');
+  }catch(e){setNotice('customersNotice',e.message,true);$('customerList').textContent=e.message;}
+}
+async function loadOrders(){
+  if(!authState){$('orderCreatePanel').style.display='none';$('orderList').textContent='Войдите в аккаунт компании.';return;}
+  const canManage=['owner','admin','manager'].includes(authState.role);
+  $('orderCreatePanel').style.display=canManage?'block':'none';
+  try{
+    const data=await apiRequest('/api/orders');const orders=data.orders||[];
+    const box=$('orderList');box.replaceChildren();
+    if(!orders.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Заказов пока нет.';box.append(empty);}
+    orders.forEach(order=>{
+      const row=document.createElement('div');row.className='record';
+      const left=document.createElement('div');const title=document.createElement('strong');title.textContent=(order.customer_name||'Заказ без клиента')+' · '+rub(order.amount_rub||0);
+      const meta=document.createElement('small');meta.textContent=[orderStatusLabels[order.status]||order.status,order.scheduled_at,order.address].filter(Boolean).join(' · ');
+      left.append(title,meta);row.append(left);
+      if(authState.role==='cleaner' && order.status==='scheduled'){
+        const btn=document.createElement('button');btn.textContent='Начать работу';btn.addEventListener('click',()=>changeOrderStatus(order.id,'in_progress'));row.append(btn);
+      }else if(authState.role==='cleaner' && order.status==='in_progress'){
+        const btn=document.createElement('button');btn.textContent='Завершить';btn.addEventListener('click',()=>changeOrderStatus(order.id,'completed'));row.append(btn);
+      }else if(canManage){
+        const actions=document.createElement('div');actions.className='team-actions';
+        const select=document.createElement('select');
+        Object.entries(orderStatusLabels).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);});
+        select.value=order.status;
+        const save=document.createElement('button');save.textContent='Статус';save.addEventListener('click',async()=>{try{await apiRequest('/api/orders/'+encodeURIComponent(order.id),'PATCH',{status:select.value});await loadOrders();toast('Статус заказа обновлён');}catch(e){setNotice('ordersNotice',e.message,true);}});
+        actions.append(select,save);row.append(actions);
+      }
+      box.append(row);
+    });
+    if(canManage){
+      const assignees=await apiRequest('/api/team');teamCache=(assignees.members||[]).filter(m=>m.role==='cleaner'&&m.status==='active');
+      const select=$('orderAssignee');const previous=select.value;select.replaceChildren();
+      const none=document.createElement('option');none.value='';none.textContent='Пока не назначен';select.append(none);
+      teamCache.forEach(m=>{const o=document.createElement('option');o.value=m.membership_id;o.textContent=m.full_name+' ('+m.email+')';select.append(o);});select.value=previous;
+    }
+    setNotice('ordersNotice','Заказы загружены из облака.');
+  }catch(e){setNotice('ordersNotice',e.message,true);$('orderList').textContent=e.message;}
+}
+async function changeOrderStatus(id,status){
+  try{await apiRequest('/api/orders/'+encodeURIComponent(id),'PATCH',{status});await loadOrders();toast('Статус заказа изменён');}
+  catch(e){setNotice('ordersNotice',e.message,true);}
+}
+$('customerForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{await apiRequest('/api/customers','POST',{name:$('customerName').value,phone:$('customerPhone').value,email:$('customerEmail').value,address:$('customerAddress').value,notes:$('customerNotes').value});$('customerForm').reset();await loadCustomers();toast('Клиент сохранён');}
+  catch(err){setNotice('customersNotice',err.message,true);}
+});
+$('orderForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{
+    await apiRequest('/api/orders','POST',{customerId:$('orderCustomer').value||null,assignedTo:$('orderAssignee').value||null,scheduledAt:$('orderScheduled').value||null,amountRub:Number($('orderAmount').value||0),address:$('orderAddress').value,notes:$('orderNotes').value});
+    $('orderForm').reset();$('orderAmount').value='0';await loadOrders();toast('Заказ создан');
+  }catch(err){setNotice('ordersNotice',err.message,true);}
+});
+
 </script>
 </body>
 </html>
