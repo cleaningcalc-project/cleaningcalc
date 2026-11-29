@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cleaningcalc",
+  "compatibility_date": "2026-11-29",
+  "pages_build_output_dir": ".",
+  "env": {
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cleaningcalc-saas-test",
+          "database_id": "8aa2604c-0b90-4335-9217-d7b575b252eb",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
+}
