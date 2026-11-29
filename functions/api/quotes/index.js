@@ -2,6 +2,13 @@ import { json, readJson, requireSameOrigin } from "../../_lib/http.js";
 import { requireSession, hasRole, forbidden, audit } from "../../_lib/permissions.js";
 const STAFF=["owner","admin","manager"];
 const TYPES=["regular","general","after"];
+function validDateOnly(value) {
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const [year,month,day]=value.split("-").map(Number);
+  const date=new Date(Date.UTC(year,month-1,day));
+  return date.getUTCFullYear()===year && date.getUTCMonth()===month-1 && date.getUTCDate()===day;
+}
+
 export async function onRequestGet({request,env}) {
   if (!env.DB) return json({error:"Database is not configured"},503);
   const auth=await requireSession(request,env);
@@ -25,6 +32,7 @@ export async function onRequestPost({request,env}) {
     if (!TYPES.includes(cleaningType)) return json({error:"Invalid cleaning type"},400);
     if (!Number.isFinite(area)||area<=0||area>100000) return json({error:"Invalid area"},400);
     if (!Number.isSafeInteger(amount)||amount<0||amount>100000000) return json({error:"Invalid amount"},400);
+    if (body.validUntil!==undefined && body.validUntil!==null && body.validUntil!=="" && !validDateOnly(body.validUntil)) return json({error:"Invalid quote expiry date"},400);
     let calculation;
     try { calculation=JSON.stringify(body.calculation||{}); } catch { return json({error:"Invalid calculation data"},400); }
     if (calculation.length>12000) return json({error:"Calculation data is too large"},400);
