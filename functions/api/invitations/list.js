@@ -13,12 +13,3 @@ export async function onRequestGet({request,env}) {
 
   return json({invitations:result.results||[]});
 }
-
-export async function onRequestPost({request,env}) {
-  if (!env.DB) return json({error:"Database is not configured"},503);
-  if (!requireSameOrigin(request)) return json({error:"Invalid request origin"},403);
-  const auth=await requireSession(request,env);
-  if (auth.response) return auth.response;
-  if (!hasRole(auth.session,["owner","admin"])) return forbidden();
-  return json({error:"Method not allowed"},405);
-}
