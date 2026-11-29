@@ -148,15 +148,21 @@ const finish = await request("/api/orders/" + orderId, {
 });
 await expectStatus(finish, 200, "cleaner completes order");
 
+const pendingOrder = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { customerId: customer.data.customer.id, assignedTo: cleaner.membership_id, amountRub: 5000, address: "Pending test address" }
+});
+await expectStatus(pendingOrder, 201, "create pending order for cleaner removal test");
 const removeCleaner = await request("/api/team/" + cleaner.membership_id, {
   method: "DELETE", cookie: ownerCookie
 });
 await expectStatus(removeCleaner, 200, "owner disables cleaner membership");
 const disabledCleanerSession = await request("/api/auth/me", { cookie: cleanerCookie });
 await expectStatus(disabledCleanerSession, 401, "disabled cleaner session is immediately rejected");
-const orderAfterRemoval = await request("/api/orders/" + orderId, { cookie: ownerCookie });
-await expectStatus(orderAfterRemoval, 200, "owner can still access order after cleaner removal");
-assert.equal(orderAfterRemoval.data.orders[0].assigned_to, null, "Removing cleaner must release their active assignments");
+const ordersAfterRemoval = await request("/api/orders", { cookie: ownerCookie });
+await expectStatus(ordersAfterRemoval, 200, "owner can still access orders after cleaner removal");
+const releasedOrder = ordersAfterRemoval.data.orders.find(item => item.id === pendingOrder.data.order.id);
+assert.equal(releasedOrder.assigned_to, null, "Removing cleaner must release their active assignments");
 
 const secondOwner = await request("/api/auth/register", {
   method: "POST",
