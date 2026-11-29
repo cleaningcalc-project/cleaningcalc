@@ -25,6 +25,25 @@ jobs:
         run: |
           test -f index.html
           test -d functions
+      - name: Run Pages API integration tests against local D1
+        run: |
+          state_dir=/tmp/cleaningcalc-wrangler-state
+          mkdir -p "$state_dir"
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0001_initial_saas_schema.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0002_auth_rate_limits.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0003_session_company_context.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0004_company_settings.sql
+          npx --yes wrangler@4 pages dev . --d1 DB=cleaningcalc-test-db --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
+          echo $! > /tmp/cleaningcalc-pages-dev.pid
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8788/api/health > /tmp/cleaningcalc-health.json; then
+              break
+            fi
+            sleep 2
+          done
+          cat /tmp/cleaningcalc-health.json
+          node tests/api-integration.mjs
+          kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" || true
       - name: Apply D1 migrations and smoke-test schema in SQLite
         run: |
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
