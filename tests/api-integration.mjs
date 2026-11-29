@@ -157,7 +157,7 @@ assert.ok(quoteHistory.data.quotes.some(item => item.id === quote.data.quote.id)
 
 const createdOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
-  body: { customerId: customer.data.customer.id, quoteId: quote.data.quote.id, assignedTo: cleaner.membership_id, amountRub: 12500, address: "Test address" }
+  body: { customerId: customer.data.customer.id, quoteId: quote.data.quote.id, assignedTo: cleaner.membership_id, amountRub: 12500, address: "Test address", scheduledAt: "2027-03-01T10:00" }
 });
 const invalidScheduledOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
