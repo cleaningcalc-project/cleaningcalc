@@ -38,6 +38,13 @@ const owner = await request("/api/auth/register", {
 await expectStatus(owner, 201, "owner registration");
 const ownerCookie = cookieFrom(owner);
 
+const login = await request("/api/auth/login", {
+  method: "POST",
+  body: { email: `owner-${suffix}@example.test`, password }
+});
+await expectStatus(login, 200, "owner login verifies newly registered password");
+cookieFrom(login);
+
 const me = await request("/api/auth/me", { cookie: ownerCookie });
 await expectStatus(me, 200, "owner session");
 assert.equal(me.data.role, "owner");
