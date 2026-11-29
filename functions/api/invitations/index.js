@@ -17,6 +17,7 @@ export async function onRequestPost({request,env}) {
     const role=String(body.role||"");
     if (!EMAIL_RE.test(email)) return json({error:"Enter a valid email address"},400);
     if (!INVITABLE_ROLES.includes(role)) return json({error:"Invalid invitation role"},400);
+    if (auth.session.role==="admin" && role==="admin") return forbidden();
     const existing=await env.DB.prepare(
       "SELECT id,status FROM company_members WHERE company_id=? AND user_id=(SELECT id FROM users WHERE email=? COLLATE NOCASE LIMIT 1)"
     ).bind(auth.session.company_id,email).first();
