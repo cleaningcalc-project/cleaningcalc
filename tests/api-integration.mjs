@@ -305,7 +305,10 @@ await expectStatus(savedSettings, 200, "save company settings");
 for (const [label, invalidSettings] of [
   ["rates array", { ...settings, rates: [] }],
   ["extras array", { ...settings, extras: [] }],
-  ["profile array", { ...settings, profile: [] }]
+  ["profile array", { ...settings, profile: [] }],
+  ["numeric string rate", { ...settings, rates: { ...settings.rates, regular: "100" } }],
+  ["numeric string extra", { ...settings, extras: { ...settings.extras, windows: "100" } }],
+  ["numeric string validity", { ...settings, profile: { ...settings.profile, validDays: "14" } }]
 ]) {
   const invalidSettingsResult = await request("/api/settings", {
     method: "PUT", cookie: ownerCookie, body: { settings: invalidSettings }
