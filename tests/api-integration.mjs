@@ -339,6 +339,9 @@ const crossTenantAssigneeCreate = await request("/api/orders", {
   body: { assignedTo: cleaner.membership_id, amountRub: 1100 }
 });
 await expectStatus(crossTenantAssigneeCreate, 404, "tenant cannot assign another company's cleaner on order creation");
+const crossTenantOrderRead = await request("/api/orders", { cookie: otherCookie });
+await expectStatus(crossTenantOrderRead, 200, "second company order list");
+assert.equal(crossTenantOrderRead.data.orders.length, 0, "Tenant must not see another company's orders");
 const otherCompanyOrder = await request("/api/orders", {
   method: "POST", cookie: otherCookie,
   body: { amountRub: 1200 }
@@ -349,9 +352,6 @@ const crossTenantAssigneeUpdate = await request("/api/orders/" + otherCompanyOrd
   body: { assignedTo: cleaner.membership_id }
 });
 await expectStatus(crossTenantAssigneeUpdate, 404, "tenant cannot assign another company's cleaner to an existing order");
-const crossTenantOrderRead = await request("/api/orders", { cookie: otherCookie });
-await expectStatus(crossTenantOrderRead, 200, "second company order list");
-assert.equal(crossTenantOrderRead.data.orders.length, 0, "Tenant must not see another company's orders");
 const crossTenantOrderUpdate = await request("/api/orders/" + orderId, {
   method: "PATCH", cookie: otherCookie, body: { status: "cancelled" }
 });
