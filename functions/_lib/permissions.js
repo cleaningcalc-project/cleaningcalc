@@ -16,5 +16,5 @@ export async function audit(env, session, action, entityType, entityId, metadata
   await env.DB.prepare(
     "INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES (?,?,?,?,?,?,?)"
   ).bind(crypto.randomUUID(), session.company_id, session.user_id, action, entityType, entityId || null,
-    metadata ? JSON.stringify(metadata) : null).run();
+    metadata ? JSON.stringify(metadata) : "{}").run();
 }
