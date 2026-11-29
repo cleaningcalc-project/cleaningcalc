@@ -12,8 +12,9 @@ export async function onRequestPatch({request,env,params}) {
     if (!order) return json({error:"Order not found"},404);
     if (auth.session.role==="cleaner") {
       if (order.assigned_to!==auth.session.membership_id) return forbidden();
-      if (!["in_progress","completed"].includes(body.status)) return forbidden();
-      if (!["scheduled","in_progress"].includes(order.status)) return json({error:"This order cannot be changed in its current state"},409);
+      const allowedTransition = order.status==="scheduled" && body.status==="in_progress"
+        || order.status==="in_progress" && body.status==="completed";
+      if (!allowedTransition) return json({error:"This order cannot be changed to the requested status"},409);
       await env.DB.prepare("UPDATE orders SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND company_id=?")
         .bind(body.status,params.id,auth.session.company_id).run();
     } else {
