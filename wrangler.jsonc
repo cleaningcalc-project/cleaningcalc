@@ -5,6 +5,9 @@
   "pages_build_output_dir": ".",
   "env": {
     "preview": {
+      "vars": {
+        "APP_ENV": "preview"
+      },
       "d1_databases": [
         {
           "binding": "DB",
