@@ -1,4 +1,4 @@
--- Minimal D1 schema smoke test: tenant isolation, role constraints and company-scoped sessions.
+-- D1 schema smoke test: tenant isolation, roles, company-scoped sessions and one-time invitations.
 PRAGMA foreign_keys = ON;
 INSERT INTO companies (id,name,slug) VALUES
   ('test-company-a','Test A','test-a'),
@@ -6,7 +6,8 @@ INSERT INTO companies (id,name,slug) VALUES
 INSERT INTO users (id,email,password_hash,full_name) VALUES
   ('test-user-a','a@example.test','test-hash','Owner A'),
   ('test-user-b','b@example.test','test-hash','Owner B'),
-  ('test-cleaner-a','cleaner@example.test','test-hash','Cleaner A');
+  ('test-cleaner-a','cleaner@example.test','test-hash','Cleaner A'),
+  ('test-invitee','invitee@example.test','test-hash','Invitee');
 INSERT INTO company_members (id,company_id,user_id,role) VALUES
   ('test-member-a','test-company-a','test-user-a','owner'),
   ('test-member-b','test-company-b','test-user-b','owner'),
@@ -20,8 +21,18 @@ INSERT INTO orders (id,company_id,created_by,assigned_to,status,amount_rub) VALU
 INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) VALUES
   ('test-session-a','test-user-a','test-company-a','hash-a','2099-01-01T00:00:00Z'),
   ('test-session-b','test-user-a','test-company-b','hash-b','2099-01-01T00:00:00Z');
+INSERT INTO invitations (id,company_id,email,role,token_hash,invited_by,expires_at)
+VALUES ('test-invite','test-company-a','invitee@example.test','manager','test-token-hash','test-user-a','2099-01-01T00:00:00Z');
+UPDATE invitations SET accepted_at='2026-01-01T00:00:00Z'
+WHERE id='test-invite' AND accepted_at IS NULL AND expires_at>'2025-01-01T00:00:00Z';
+INSERT INTO company_members (id,company_id,user_id,role,status)
+SELECT 'test-invite-member',company_id,'test-invitee',role,'active'
+FROM invitations WHERE id='test-invite' AND accepted_at='2026-01-01T00:00:00Z';
 CREATE TEMP TABLE _assertions (ok INTEGER NOT NULL CHECK (ok=1));
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM customers WHERE company_id='test-company-a';
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM orders WHERE company_id='test-company-a' AND assigned_to='test-cleaner-member-a';
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM company_members WHERE company_id='test-company-a' AND role='cleaner' AND status='active';
 INSERT INTO _assertions SELECT COUNT(*)=2 FROM sessions WHERE user_id='test-user-a' AND active_company_id IN ('test-company-a','test-company-b');
+INSERT INTO _assertions SELECT COUNT(*)=1 FROM company_members WHERE company_id='test-company-a' AND user_id='test-invitee' AND role='manager';
+UPDATE invitations SET accepted_at='2026-01-02T00:00:00Z' WHERE id='test-invite' AND accepted_at IS NULL;
+INSERT INTO _assertions SELECT changes()=0;
