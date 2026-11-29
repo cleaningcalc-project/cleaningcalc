@@ -74,10 +74,43 @@ const managerAccepted = await request("/api/invitations/accept", {
 await expectStatus(managerAccepted, 200, "accept manager invitation");
 const managerCookie = cookieFrom(managerAccepted);
 
+const adminInvite = await request("/api/invitations", {
+  method: "POST", cookie: ownerCookie,
+  body: { email: `admin-${suffix}@example.test`, role: "admin" }
+});
+await expectStatus(adminInvite, 201, "owner creates admin invitation");
+const adminAccepted = await request("/api/invitations/accept", {
+  method: "POST",
+  body: { token: adminInvite.data.invitation.token, fullName: "Admin Test", password }
+});
+await expectStatus(adminAccepted, 200, "accept admin invitation");
+const adminCookie = cookieFrom(adminAccepted);
+
 const team = await request("/api/team", { cookie: ownerCookie });
 await expectStatus(team, 200, "list team");
 const cleaner = team.data.members.find(member => member.email === `cleaner-${suffix}@example.test`);
 assert.ok(cleaner, "New cleaner must appear in the team");
+const adminMember = team.data.members.find(member => member.email === `admin-${suffix}@example.test`);
+const ownerMember = team.data.members.find(member => member.role === "owner");
+assert.ok(adminMember && ownerMember, "Admin and owner memberships must appear in the team");
+
+const adminPromoteDenied = await request("/api/team/" + cleaner.membership_id, {
+  method: "PATCH", cookie: adminCookie, body: { role: "admin" }
+});
+await expectStatus(adminPromoteDenied, 403, "admin cannot grant admin role");
+const adminRemoveOwnerDenied = await request("/api/team/" + ownerMember.membership_id, {
+  method: "DELETE", cookie: adminCookie
+});
+await expectStatus(adminRemoveOwnerDenied, 403, "admin cannot remove owner");
+const adminRemoveAdminDenied = await request("/api/team/" + adminMember.membership_id, {
+  method: "DELETE", cookie: adminCookie
+});
+await expectStatus(adminRemoveAdminDenied, 403, "admin cannot remove another admin");
+const adminInviteAdminDenied = await request("/api/invitations", {
+  method: "POST", cookie: adminCookie,
+  body: { email: `second-admin-${suffix}@example.test`, role: "admin" }
+});
+await expectStatus(adminInviteAdminDenied, 403, "admin cannot invite another admin");
 
 const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCookie });
 await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
