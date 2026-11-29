@@ -19,4 +19,5 @@ jobs:
         run: |
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0002_auth_rate_limits.sql
-          sqlite3 /tmp/cleaningcalc-test.db "SELECT CASE WHEN COUNT(*) = 10 THEN 'schema-ok' ELSE RAISE(ABORT, 'missing tables') END FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');"
+          table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');")
+          test "$table_count" = "10"
