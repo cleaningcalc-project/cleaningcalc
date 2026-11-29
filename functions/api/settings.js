@@ -1,5 +1,5 @@
-import { json, readJson, requireSameOrigin } from "../../_lib/http.js";
-import { requireSession, hasRole, forbidden, audit } from "../../_lib/permissions.js";
+import { json, readJson, requireSameOrigin } from "../_lib/http.js";
+import { requireSession, hasRole, forbidden, audit } from "../_lib/permissions.js";
 
 function validSettings(value) {
   if (!value || typeof value!=="object" || Array.isArray(value)) return false;
