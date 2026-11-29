@@ -55,18 +55,19 @@ export async function getSession(request, env) {
   if (!token || !env.DB) return null;
   const tokenHash = await sha256(token);
   const row = await env.DB.prepare(`
-    SELECT u.id AS user_id, u.email, u.full_name, u.phone,
+    SELECT s.id AS session_id, s.active_company_id,
+           u.id AS user_id, u.email, u.full_name, u.phone,
            cm.company_id, cm.role, c.name AS company_name, cm.id AS membership_id
     FROM sessions s
     JOIN users u ON u.id = s.user_id
-    JOIN company_members cm ON cm.user_id = u.id AND cm.status = 'active'
+    JOIN company_members cm ON cm.user_id = u.id AND cm.company_id=s.active_company_id AND cm.status = 'active'
     JOIN companies c ON c.id = cm.company_id AND c.status = 'active'
     WHERE s.token_hash = ? AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
       AND u.status = 'active'
     LIMIT 1
   `).bind(tokenHash).first();
   if (!row) return null;
-  await env.DB.prepare("UPDATE sessions SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash = ?").bind(tokenHash).run();
+  await env.DB.prepare("UPDATE sessions SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").bind(row.session_id).run();
   return row;
 }
 export async function enforceRateLimit(request, env, scope, maxAttempts) {
