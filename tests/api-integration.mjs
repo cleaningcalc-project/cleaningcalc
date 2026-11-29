@@ -259,7 +259,7 @@ const cleanerCannotEditOrderFields = await request("/api/orders/" + orderId, {
 });
 await expectStatus(cleanerCannotEditOrderFields, 409, "cleaner cannot edit order details");
 const verifyUnchangedOrder = await request("/api/orders", { cookie: ownerCookie });
-assert.equal(verifyUnchangedOrder.data.orders.find(item => item.id === orderId).address, "Test address", "Rejected cleaner edit must not change order data");
+assert.equal(verifyUnchangedOrder.data.orders.find(item => item.id === orderId).address, null, "Rejected cleaner edit must not change the already-cleared order address");
 const unassignedOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
   body: { amountRub: 700, address: "Unassigned test order" }
