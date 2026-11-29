@@ -76,6 +76,9 @@ const accepted = await request("/api/invitations/accept", {
 });
 await expectStatus(accepted, 200, "accept cleaner invitation");
 const cleanerCookie = cookieFrom(accepted);
+const acceptedInvitationList = await request("/api/invitations/list", { cookie: ownerCookie });
+await expectStatus(acceptedInvitationList, 200, "owner can inspect accepted invitation status");
+assert.equal(acceptedInvitationList.data.invitations.find(item => item.id === invite.data.invitation.id)?.status, "accepted", "Accepted invitation status must update");
 const reusedInvitation = await request("/api/invitations/accept", {
   method: "POST",
   body: { token: invite.data.invitation.token, fullName: "Second Cleaner", password }
@@ -274,6 +277,9 @@ await expectStatus(secondOwner, 201, "second company registration");
 const otherCookie = cookieFrom(secondOwner);
 const isolatedCustomers = await request("/api/customers", { cookie: otherCookie });
 await expectStatus(isolatedCustomers, 200, "second company CRM");
+const isolatedInvitations = await request("/api/invitations/list", { cookie: otherCookie });
+await expectStatus(isolatedInvitations, 200, "second company invitation list");
+assert.equal(isolatedInvitations.data.invitations.length, 0, "Invitation list must be scoped to the active company");
 assert.equal(isolatedCustomers.data.customers.length, 0, "Tenant must not see another company's customers");
 const crossTenantCustomerUpdate = await request("/api/customers/" + customer.data.customer.id, {
   method: "PATCH", cookie: otherCookie,
