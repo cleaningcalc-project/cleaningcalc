@@ -1,9 +1,7 @@
 name: Apply SaaS migrations to isolated Preview D1
 
 on:
-  push:
-    branches:
-      - saas-preview-d1-config
+  workflow_dispatch:
 
 permissions:
   contents: read
