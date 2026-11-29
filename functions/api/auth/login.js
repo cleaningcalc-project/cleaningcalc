@@ -12,14 +12,13 @@ export async function onRequestPost({ request, env }) {
     const user = await env.DB.prepare("SELECT id,email,full_name,password_hash,status FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(email).first();
     const valid = user && user.status === "active" && await verifyPassword(password,user.password_hash);
     if (!valid) return json({ error:"Invalid email or password" },401);
-    // Do not issue a session that cannot resolve to an active company membership.
     const membership = await env.DB.prepare(
-      "SELECT cm.id FROM company_members cm JOIN companies c ON c.id=cm.company_id WHERE cm.user_id=? AND cm.status='active' AND c.status='active' LIMIT 1"
+      "SELECT cm.id,cm.company_id FROM company_members cm JOIN companies c ON c.id=cm.company_id WHERE cm.user_id=? AND cm.status='active' AND c.status='active' ORDER BY cm.created_at ASC LIMIT 1"
     ).bind(user.id).first();
     if (!membership) return json({ error:"This account has no active company access" },403);
     const token = newSessionToken(), tokenHash = await sha256(token);
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(crypto.randomUUID(),user.id,tokenHash),
+      env.DB.prepare("INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) VALUES (?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(crypto.randomUUID(),user.id,membership.company_id,tokenHash),
       env.DB.prepare("UPDATE users SET last_login_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").bind(user.id)
     ]);
     return json({ok:true,user:{id:user.id,email:user.email,fullName:user.full_name}},200,{"set-cookie":sessionCookie(token)});
