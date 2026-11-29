@@ -335,6 +335,19 @@ for (let attempt = 0; attempt < 11; attempt++) {
   else await expectStatus(invalid, 429, "invitation acceptance rate limited");
 }
 
+const csrfRejected = await fetch(base + "/api/customers", {
+  method: "POST",
+  headers: { "content-type": "application/json", cookie: ownerCookie, origin: "https://attacker.example" },
+  body: JSON.stringify({ name: "Cross-origin attempt" }),
+  redirect: "manual"
+});
+await expectStatus({ status: csrfRejected.status, data: {} }, 403, "reject cross-origin state change");
+
+const logout = await request("/api/auth/logout", { method: "POST", cookie: cookieFrom(login) });
+await expectStatus(logout, 200, "logout");
+const afterLogout = await request("/api/auth/me", { cookie: cookieFrom(login) });
+await expectStatus(afterLogout, 401, "logout invalidates session");
+
 const health = await request("/api/health");
 await expectStatus(health, 200, "D1 health");
 assert.equal(health.data.schema, "ready");
