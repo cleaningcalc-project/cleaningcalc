@@ -1,4 +1,4 @@
--- Minimal D1 schema smoke test: tenant boundaries and role constraints.
+-- Minimal D1 schema smoke test: tenant isolation, role constraints and company-scoped sessions.
 PRAGMA foreign_keys = ON;
 INSERT INTO companies (id,name,slug) VALUES
   ('test-company-a','Test A','test-a'),
@@ -17,7 +17,11 @@ INSERT INTO customers (id,company_id,name) VALUES
 INSERT INTO orders (id,company_id,created_by,assigned_to,status,amount_rub) VALUES
   ('test-order-a','test-company-a','test-user-a','test-cleaner-member-a','scheduled',1000),
   ('test-order-b','test-company-b','test-user-b',NULL,'new',2000);
+INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) VALUES
+  ('test-session-a','test-user-a','test-company-a','hash-a','2099-01-01T00:00:00Z'),
+  ('test-session-b','test-user-a','test-company-b','hash-b','2099-01-01T00:00:00Z');
 CREATE TEMP TABLE _assertions (ok INTEGER NOT NULL CHECK (ok=1));
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM customers WHERE company_id='test-company-a';
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM orders WHERE company_id='test-company-a' AND assigned_to='test-cleaner-member-a';
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM company_members WHERE company_id='test-company-a' AND role='cleaner' AND status='active';
+INSERT INTO _assertions SELECT COUNT(*)=2 FROM sessions WHERE user_id='test-user-a' AND active_company_id IN ('test-company-a','test-company-b');
