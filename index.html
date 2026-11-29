@@ -701,6 +701,10 @@ function accountMessage(message,isError=false){
   const el=$('accountNotice');el.textContent=message;
   el.className=isError?'notice':'success';
 }
+function clearInviteToken(){
+  $('inviteTokenOutput').value='';
+  $('inviteExpiry').textContent='Код действует 7 дней и может быть использован только один раз.';
+}
 function renderTeam(members){
   const box=$('teamList');box.replaceChildren();
   if(!members.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='В команде пока нет сотрудников.';box.append(empty);return;}
@@ -806,10 +810,12 @@ async function refreshAuth(){
     (authState.companies||[]).forEach(company=>{const option=document.createElement('option');option.value=company.id;option.textContent=company.name+' ('+company.role+')';select.append(option);});
     select.value=authState.company.id;
     $('teamPanel').style.display=['owner','admin'].includes(authState.role)?'block':'none';
+    if(!['owner','admin'].includes(authState.role))clearInviteToken();
     accountMessage('Облачный аккаунт подключён.');
     await Promise.all([loadTeam(),loadInvitations()]);
   }catch(e){
     authState=null;
+    clearInviteToken();
     settings={rates:{...defaults.rates},extras:{...defaults.extras},profile:{...defaults.profile}};
     store('ck_settings',settings);fillSettings();updateRateLabels();calc();
     $('brandTitle').textContent='КлинингКальк';
@@ -837,7 +843,7 @@ $('acceptInviteForm').addEventListener('submit',async e=>{
   e.preventDefault();
   try{
     await apiRequest('/api/invitations/accept','POST',{token:$('inviteToken').value.trim(),fullName:$('inviteName').value,password:$('invitePassword').value});
-    $('inviteToken').value='';$('invitePassword').value='';await refreshAuth();toast('Приглашение принято');
+    $('inviteToken').value='';$('invitePassword').value='';clearInviteToken();await refreshAuth();toast('Приглашение принято');
   }catch(err){accountMessage(err.message,true);}
 });
 $('inviteForm').addEventListener('submit',async e=>{
@@ -866,11 +872,11 @@ $('copyInviteToken').addEventListener('click',async()=>{
 });
 $('refreshInvitations').addEventListener('click',loadInvitations);
 $('companySelect').addEventListener('change',async e=>{
-  try{await apiRequest('/api/auth/company','POST',{companyId:e.target.value});await refreshAuth();toast('Активная компания изменена');}
+  try{await apiRequest('/api/auth/company','POST',{companyId:e.target.value});clearInviteToken();await refreshAuth();toast('Активная компания изменена');}
   catch(err){accountMessage(err.message,true);}
 });
 $('logoutButton').addEventListener('click',async()=>{
-  try{await apiRequest('/api/auth/logout','POST',{});authState=null;await refreshAuth();toast('Вы вышли из аккаунта');}
+  try{await apiRequest('/api/auth/logout','POST',{});authState=null;clearInviteToken();await refreshAuth();toast('Вы вышли из аккаунта');}
   catch(err){accountMessage(err.message,true);}
 });
 
