@@ -52,7 +52,8 @@
 - Восстановление пароля, подтверждение email и Cloudflare Turnstile ещё не реализованы.
 - Миграции 0001–0008 применяются и проверяются только в изолированной Cloudflare D1 `cleaningcalc-saas-test` (ID `8aa2604c-0b90-4335-9217-d7b575b252eb`).
 - GitHub Actions содержит четыре workflow: `SaaS foundation checks` (синтаксис, сборка, локальная D1 и API integration tests), `Preview live health smoke test`, `Apply SaaS migrations to isolated Preview D1` (ручной запуск) и `Apply preview D1 migrations` (автоматический запуск при push в Preview-ветку).
-- Последний проверенный commit `1ab3fdbf44249434c384bcc67e8bf2c0d0234c9e` прошёл `SaaS foundation checks`, live Preview health и применение миграций в изолированную D1 — все три workflow завершились success. Дополнительно новый live API smoke test на том же commit завершился success: проверены регистрация компании, сессия владельца, создание клиента и расчёта, приглашение и принятие сотрудником, назначение и выполнение заказа, сохранение настроек, разграничение доступа по ролям и межкомпанейская изоляция.
+- Последний проверенный commit `a93b53a849cea0b342e2e79ebe460f1c94083557` прошёл `SaaS foundation checks`, live Preview health и применение миграций в изолированную D1 — все три workflow завершились success. Дополнительно новый live API smoke test на commit `1ab3b53` завершился success: проверены регистрация компании, сессия владельца, создание клиента и расчёта, приглашение и принятие сотрудником, назначение и выполнение заказа, сохранение настроек, разграничение доступа по ролям и межкомпанейская изоляция.
+- Исправлено сохранение локальной истории расчётов при переключении компаний и выходе: локальные записи других компаний больше не удаляются при синхронизации, а интерфейс показывает записи только активной компании (или локальные записи без авторизации).
 - Live API smoke test автоматизирован в `tests/preview-api-smoke.mjs` и запускается через `.github/workflows/preview-api-smoke.yml`. Отдельная ручная проверка полного пользовательского интерфейса на мобильном и настольном экранах, включая список приглашений, отображение статусов и копирование одноразового кода, ещё требуется.
 - Pages Functions успешно собираются Wrangler. Исправлена причина предыдущего сбоя: неверные относительные пути импорта в functions/api/settings.js.
 - Автоматический перенос текущих localStorage-данных не выполняется.
@@ -62,8 +63,9 @@
 
 - Preview URL: `https://saas-preview-d1-config.cleaningcalc.pages.dev/`.
 - Ветка: `saas-preview-d1-config`.
-- Проверенный commit: `1ab3fdbf44249434c384bcc67e8bf2c0d0234c9e`.
+- Проверенный commit: `a93b53a849cea0b342e2e79ebe460f1c94083557`.
 - Последние проверки GitHub Actions: `SaaS foundation checks`, `Preview live health smoke test`, `Apply preview D1 migrations` и `Live Preview API smoke test` — все завершились success.
+- На commit `a93b53a849cea0b342e2e79ebe460f1c94083557` все четыре workflow повторно завершились success.
 - Тестовые компании и записи создаются только в изолированной базе `cleaningcalc-saas-test`; production не затрагивается.
 
 ## Порядок включения
