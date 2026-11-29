@@ -27,23 +27,39 @@ jobs:
           test -d functions
       - name: Run Pages API integration tests against local D1
         run: |
+          cat > wrangler.test.toml <<'EOF'
+          name = "cleaningcalc-test"
+          compatibility_date = "2026-11-29"
+          pages_build_output_dir = "."
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "cleaningcalc-test-db"
+          database_id = "00000000-0000-0000-0000-000000000000"
+          migrations_dir = "migrations"
+          EOF
           state_dir=/tmp/cleaningcalc-wrangler-state
           mkdir -p "$state_dir"
-          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0001_initial_saas_schema.sql
-          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0002_auth_rate_limits.sql
-          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0003_session_company_context.sql
-          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0004_company_settings.sql
-          npx --yes wrangler@4 pages dev . --d1 DB=cleaningcalc-test-db --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --config wrangler.test.toml --local --persist-to "$state_dir" --file migrations/0001_initial_saas_schema.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --config wrangler.test.toml --local --persist-to "$state_dir" --file migrations/0002_auth_rate_limits.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --config wrangler.test.toml --local --persist-to "$state_dir" --file migrations/0003_session_company_context.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --config wrangler.test.toml --local --persist-to "$state_dir" --file migrations/0004_company_settings.sql
+          npx --yes wrangler@4 pages dev . --config wrangler.test.toml --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
           echo $! > /tmp/cleaningcalc-pages-dev.pid
+          trap 'kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" 2>/dev/null || true' EXIT
+          ready=0
           for attempt in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:8788/api/health > /tmp/cleaningcalc-health.json; then
+              ready=1
               break
             fi
             sleep 2
           done
+          if [ "$ready" != "1" ]; then
+            cat /tmp/cleaningcalc-pages-dev.log
+            exit 1
+          fi
           cat /tmp/cleaningcalc-health.json
           node tests/api-integration.mjs
-          kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" || true
       - name: Apply D1 migrations and smoke-test schema in SQLite
         run: |
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
