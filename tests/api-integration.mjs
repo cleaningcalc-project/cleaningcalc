@@ -182,6 +182,14 @@ const clearSchedule = await request("/api/orders/" + orderId, {
 await expectStatus(clearSchedule, 200, "clear order schedule");
 const ordersAfterClear = await request("/api/orders", { cookie: ownerCookie });
 assert.equal(ordersAfterClear.data.orders.find(item => item.id === orderId).scheduled_at, null, "An explicitly cleared schedule must be stored as null");
+const clearOptionalFields = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: ownerCookie, body: { address: "", notes: "" }
+});
+await expectStatus(clearOptionalFields, 200, "clear order address and notes");
+const ordersAfterFieldClear = await request("/api/orders", { cookie: ownerCookie });
+const clearedOrder = ordersAfterFieldClear.data.orders.find(item => item.id === orderId);
+assert.equal(clearedOrder.address, null, "An explicitly cleared address must be stored as null");
+assert.equal(clearedOrder.notes, null, "Explicitly cleared notes must be stored as null");
 const restoreSchedule = await request("/api/orders/" + orderId, {
   method: "PATCH", cookie: ownerCookie, body: { scheduledAt: "2027-03-01T10:00" }
 });
