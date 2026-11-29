@@ -27,12 +27,15 @@ UPDATE invitations SET accepted_at='2026-01-01T00:00:00Z'
 WHERE id='test-invite' AND accepted_at IS NULL AND expires_at>'2025-01-01T00:00:00Z';
 INSERT INTO company_members (id,company_id,user_id,role,status)
 SELECT 'test-invite-member',company_id,'test-invitee',role,'active'
-FROM invitations WHERE id='test-invite' AND accepted_at='2026-01-01T00:00:00Z';
+FROM invitations WHERE id='test-invite' AND accepted_at='2026-01-01T00:00:00Z'
+ON CONFLICT(company_id,user_id) DO UPDATE SET role=excluded.role,status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+UPDATE sessions SET active_company_id='test-company-b'
+WHERE id='test-session-a' AND user_id='test-user-a';
 CREATE TEMP TABLE _assertions (ok INTEGER NOT NULL CHECK (ok=1));
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM customers WHERE company_id='test-company-a';
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM orders WHERE company_id='test-company-a' AND assigned_to='test-cleaner-member-a';
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM company_members WHERE company_id='test-company-a' AND role='cleaner' AND status='active';
-INSERT INTO _assertions SELECT COUNT(*)=2 FROM sessions WHERE user_id='test-user-a' AND active_company_id IN ('test-company-a','test-company-b');
+INSERT INTO _assertions SELECT COUNT(*)=2 FROM sessions s JOIN company_members cm ON cm.user_id=s.user_id AND cm.company_id=s.active_company_id WHERE s.user_id='test-user-a';
 INSERT INTO _assertions SELECT COUNT(*)=1 FROM company_members WHERE company_id='test-company-a' AND user_id='test-invitee' AND role='manager';
 UPDATE invitations SET accepted_at='2026-01-02T00:00:00Z' WHERE id='test-invite' AND accepted_at IS NULL;
 INSERT INTO _assertions SELECT changes()=0;
