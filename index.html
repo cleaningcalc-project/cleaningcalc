@@ -233,11 +233,11 @@ main{padding:24px 0 50px}
 <section class="page" id="history">
 <div class="card">
 <h2>История расчётов</h2>
-<p class="sub">Сохранённые расчёты на этом устройстве.</p>
+<p class="sub">История расчётов компании и расчёты, сохранённые на этом устройстве.</p>
 <div id="historyList" class="list">
 <div class="empty">Пока нет сохранённых расчётов.</div>
 </div>
-<button class="btn ghost" id="clearHistory">Очистить историю</button>
+<button class="btn ghost" id="clearHistory">Очистить историю на устройстве</button>
 </div>
 </section>
 
@@ -584,18 +584,15 @@ $('save').addEventListener('click',async()=>{
 let c=calc();
 let extraKeys=[...document.querySelectorAll('[data-extra]:checked')].map(x=>x.dataset.extra);
 
-history.push({
-...c,
-type,
-date:new Date().toLocaleString('ru-RU'),
-extraKeys
-});
-
+const record={...c,type,date:new Date().toLocaleString('ru-RU'),extraKeys};
+history.push(record);
 store('ck_history',history);
 if(authState){
   try{
-    await apiRequest('/api/quotes','POST',{cleaningType:type,areaM2:c.area,amountRub:Math.round(c.total),calculation:{rooms:c.rooms,baths:c.baths,base:c.base,extra:c.extra,adjust:c.adjust,selected:c.selected,extraKeys,clientName:c.client,clientPhone:c.phone,city:c.city}});
-    toast('Расчёт сохранён в облаке и на устройстве');
+    const saved=await apiRequest('/api/quotes','POST',{cleaningType:type,areaM2:c.area,amountRub:Math.round(c.total),calculation:{rooms:c.rooms,baths:c.baths,base:c.base,extra:c.extra,adjust:c.adjust,selected:c.selected,extraKeys,windowsCount:c.windowsCount,clientName:c.client,clientPhone:c.phone,city:c.city}});
+    record.cloudId=saved.quote.id;
+    store('ck_history',history);
+    toast('Расчёт сохранён в облаке компании и на устройстве');
   }catch(e){toast('Сохранено на устройстве; облако: '+e.message);}
 }else toast('Расчёт сохранён в истории на устройстве');
 });
@@ -726,6 +723,36 @@ async function loadTeam(){
   if(!authState||!['owner','admin'].includes(authState.role))return;
   try{const data=await apiRequest('/api/team');renderTeam(data.members||[]);}catch(e){$('teamList').textContent=e.message;}
 }
+async function syncCloudHistory(){
+  const data=await apiRequest('/api/quotes');
+  const cloudRecords=(data.quotes||[]).map(q=>{
+    let calculation={};
+    try{calculation=JSON.parse(q.calculation_json||'{}');}catch(e){}
+    return {
+      cloudId:q.id,
+      area:Number(q.area_m2)||0,
+      rooms:Number(calculation.rooms)||0,
+      baths:Number(calculation.baths)||0,
+      base:Number(calculation.base)||0,
+      extra:Number(calculation.extra)||0,
+      adjust:Number(calculation.adjust)||0,
+      selected:Array.isArray(calculation.selected)?calculation.selected:[],
+      total:Number(q.amount_rub)||0,
+      type:q.cleaning_type,
+      date:q.created_at?new Date(q.created_at).toLocaleString('ru-RU'):'',
+      client:calculation.clientName||q.customer_name||'',
+      phone:calculation.clientPhone||'',
+      city:calculation.city||'',
+      extraKeys:Array.isArray(calculation.extraKeys)?calculation.extraKeys:[],
+      windowsCount:Number(calculation.windowsCount)||1
+    };
+  });
+  const cloudIds=new Set(cloudRecords.map(record=>record.cloudId));
+  const localOnly=history.filter(record=>!record.cloudId||!cloudIds.has(record.cloudId));
+  history=[...cloudRecords.reverse(),...localOnly];
+  store('ck_history',history);
+  if($('history').classList.contains('active'))renderHistory();
+}
 async function refreshAuth(){
   try{
     authState=await apiRequest('/api/auth/me');
@@ -743,6 +770,7 @@ async function refreshAuth(){
         $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
       }
     }catch(e){console.warn('Company settings sync skipped:',e.message);}
+    try{await syncCloudHistory();}catch(e){console.warn('Cloud history sync skipped:',e.message);}
     $('accountRole').textContent=authState.role;
     const select=$('companySelect');select.replaceChildren();
     (authState.companies||[]).forEach(company=>{const option=document.createElement('option');option.value=company.id;option.textContent=company.name+' ('+company.role+')';select.append(option);});
