@@ -1,5 +1,7 @@
 -- КлинингКальк SaaS: initial multi-tenant schema
--- Apply with: npx wrangler d1 migrations apply cleaningcalc-main-db-2026 --remote
+-- SAFETY: apply only to a dedicated test D1 database until remote validation is complete.
+-- Example: npx wrangler d1 migrations apply <TEST_DATABASE_NAME> --remote
+-- Never substitute the production database name here.
 
 PRAGMA foreign_keys = ON;
 
