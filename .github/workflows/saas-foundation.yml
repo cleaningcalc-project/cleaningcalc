@@ -1,0 +1,22 @@
+name: SaaS foundation checks
+on:
+  pull_request:
+  push:
+    branches:
+      - saas-schema-foundation
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          find functions -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: Apply D1 migrations to local SQLite
+        run: |
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0002_auth_rate_limits.sql
+          sqlite3 /tmp/cleaningcalc-test.db "SELECT CASE WHEN COUNT(*) = 10 THEN 'schema-ok' ELSE RAISE(ABORT, 'missing tables') END FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits');"
