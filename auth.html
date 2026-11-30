@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Вход и регистрация в КлинингКальк.">
+<title>Вход — КлинингКальк</title>
+<style>
+:root{--ink:#172b27;--muted:#667873;--green:#13795b;--mint:#eaf6f0;--line:#e3ebe7;--bg:#f5f8f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(100% - 28px,520px);margin:48px auto}
+.brand{font-size:23px;font-weight:850;margin-bottom:20px;display:flex;align-items:center;gap:10px}
+.logo{width:40px;height:40px;border-radius:12px;background:var(--green);color:white;display:grid;place-items:center}
+.card{background:white;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 12px 34px rgba(24,55,43,.07)}
+h1{font-size:25px;margin:0 0 6px}
+p{color:var(--muted);margin:0 0 18px}
+.tabs{display:flex;gap:8px;margin:18px 0}
+.tabs button{flex:1;padding:11px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--muted);font:inherit;font-weight:750}
+.tabs button.active{background:var(--mint);border-color:#d8e9df;color:var(--green)}
+form{display:grid;gap:12px}
+label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
+input{width:100%;padding:12px;border:1px solid #dbe5df;border-radius:10px;font:inherit;color:var(--ink)}
+input:focus{outline:2px solid #13795b30;border-color:var(--green)}
+button.primary{width:100%;border:0;border-radius:11px;background:var(--green);color:white;padding:13px;font:inherit;font-weight:850;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+.message{margin-top:14px;padding:12px;border-radius:10px;background:var(--mint);color:var(--green);display:none;white-space:pre-wrap}
+.message.error{background:#fff1ef;color:#a33b2c}
+.hidden{display:none!important}
+.small{font-size:12px;color:var(--muted);margin-top:12px}
+a{color:var(--green)}
+.account{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:12px}
+.account button{margin-top:12px}
+@media(max-width:480px){main{margin:20px auto}.card{padding:18px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><div class="logo">К</div>КлинингКальк 2.0</div>
+  <section class="card">
+    <h1>Кабинет компании</h1>
+    <p>Войдите в аккаунт или зарегистрируйте свою клининговую компанию.</p>
+    <div class="tabs">
+      <button id="loginTab" class="active" type="button">Войти</button>
+      <button id="registerTab" type="button">Регистрация</button>
+    </div>
+
+    <form id="loginForm">
+      <label>Электронная почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+      <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <button class="primary" type="submit">Войти</button>
+      <button id="resendButton" class="primary hidden" type="button">Отправить письмо подтверждения повторно</button>
+    </form>
+
+    <form id="registerForm" class="hidden">
+      <label>Ваше имя<input name="fullName" autocomplete="name" maxlength="100" required></label>
+      <label>Название компании<input name="companyName" autocomplete="organization" maxlength="120" required></label>
+      <label>Электронная почта<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label>Город (необязательно)<input name="city" autocomplete="address-level2" maxlength="80"></label>
+      <label>Телефон компании (необязательно)<input name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+      <label>Пароль (не менее 12 символов)<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <button class="primary" type="submit">Создать компанию</button>
+    </form>
+
+    <div id="message" class="message" role="status" aria-live="polite"></div>
+    <div id="account" class="account hidden"></div>
+    <div class="small">После регистрации необходимо подтвердить электронную почту. Уже есть аккаунт? <a href="/">Открыть калькулятор</a>.</div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const loginForm = $("loginForm");
+const registerForm = $("registerForm");
+const message = $("message");
+const account = $("account");
+let lastEmail = "";
+
+function showMessage(text, error = false) {
+  message.textContent = text;
+  message.classList.toggle("error", error);
+  message.style.display = "block";
+}
+function clearMessage() {
+  message.textContent = "";
+  message.style.display = "none";
+  message.classList.remove("error");
+}
+function showTab(which) {
+  const isLogin = which === "login";
+  loginForm.classList.toggle("hidden", !isLogin);
+  registerForm.classList.toggle("hidden", isLogin);
+  $("loginTab").classList.toggle("active", isLogin);
+  $("registerTab").classList.toggle("active", !isLogin);
+  $("resendButton").classList.add("hidden");
+  account.classList.add("hidden");
+  clearMessage();
+}
+function errorText(code) {
+  const messages = {
+    invalid_credentials: "Неверная почта или пароль.",
+    email_not_verified: "Сначала подтвердите электронную почту. Можно отправить письмо повторно.",
+    too_many_requests: "Слишком много попыток. Попробуйте позже.",
+    email_service_not_configured: "Отправка писем ещё не настроена. Администратору нужно подключить почтовый сервис.",
+    registration_could_not_be_completed: "Не удалось создать аккаунт. Возможно, эта почта уже зарегистрирована.",
+    invalid_email: "Проверьте адрес электронной почты.",
+    invalid_name: "Укажите ваше имя.",
+    invalid_company: "Укажите название компании.",
+    password_must_be_12_to_128_characters: "Пароль должен содержать от 12 до 128 символов.",
+    verification_link_invalid_or_expired: "Ссылка подтверждения недействительна или уже истекла. Запросите новое письмо."
+  };
+  return messages[code] || "Не удалось выполнить запрос. Попробуйте ещё раз.";
+}
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "request_failed");
+  return data;
+}
+
+$("loginTab").addEventListener("click", () => showTab("login"));
+$("registerTab").addEventListener("click", () => showTab("register"));
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearMessage();
+  const values = Object.fromEntries(new FormData(loginForm));
+  lastEmail = values.email;
+  const button = loginForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    await api("/api/auth/login", values);
+    await loadAccount();
+    showMessage("Вы вошли в аккаунт.");
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+    if (error.message === "email_not_verified") $("resendButton").classList.remove("hidden");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+registerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearMessage();
+  const values = Object.fromEntries(new FormData(registerForm));
+  lastEmail = values.email;
+  const button = registerForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const result = await api("/api/auth/register", values);
+    showMessage(result.message || "Проверьте почту для подтверждения регистрации.");
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("resendButton").addEventListener("click", async () => {
+  try {
+    const result = await api("/api/auth/resend-verification", { email: lastEmail });
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  }
+});
+
+async function loadAccount() {
+  const response = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
+  if (!response.ok) return;
+  const data = await response.json();
+  account.classList.remove("hidden");
+  account.replaceChildren();
+  const title = document.createElement("strong");
+  title.textContent = data.user.fullName || data.user.email;
+  const email = document.createElement("div");
+  email.textContent = data.user.email;
+  const companies = document.createElement("div");
+  companies.style.marginTop = "8px";
+  companies.textContent = (data.companies || []).map((company) => company.companyName + " — " + company.role).join("\n") || "Нет активных компаний";
+  const link = document.createElement("a");
+  link.href = "/";
+  link.textContent = "Перейти к калькулятору";
+  link.style.display = "inline-block";
+  link.style.marginTop = "10px";
+  const logout = document.createElement("button");
+  logout.type = "button";
+  logout.className = "primary";
+  logout.textContent = "Выйти";
+  logout.addEventListener("click", async () => {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+    account.classList.add("hidden");
+    showMessage("Вы вышли из аккаунта.");
+  });
+  account.append(title, email, companies, link, logout);
+}
+
+async function verifyFromLink() {
+  const params = new URLSearchParams(location.search);
+  const token = params.get("verify_email");
+  if (!token) return;
+  history.replaceState({}, "", location.pathname);
+  showTab("login");
+  try {
+    await api("/api/auth/verify", { token });
+    await loadAccount();
+    showMessage("Почта подтверждена. Вы вошли в аккаунт.");
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  }
+}
+
+loadAccount();
+verifyFromLink();
+</script>
+</body>
+</html>
