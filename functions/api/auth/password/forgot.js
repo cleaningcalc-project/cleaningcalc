@@ -18,6 +18,7 @@ export async function onRequestPost({ request, env }) {
     const email = cleanText(body.email, 254).toLowerCase();
     if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
 
+    const baseUrl = appBaseUrl(request, env);
     const user = await env.DB.prepare(
       "SELECT id,email,full_name FROM users WHERE email=? COLLATE NOCASE AND status='active' LIMIT 1"
     ).bind(email).first();
@@ -32,17 +33,17 @@ export async function onRequestPost({ request, env }) {
         env.DB.prepare("UPDATE password_reset_tokens SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND used_at IS NULL").bind(user.id),
         env.DB.prepare("INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(resetId,user.id,tokenHash,expiresAt)
       ]);
-      const resetUrl = appBaseUrl(request, env) + "/?passwordResetToken=" + encodeURIComponent(token) + "#account";
+      const resetUrl = baseUrl + "/?passwordResetToken=" + encodeURIComponent(token) + "#account";
       const html = emailShell("Сброс пароля", "<p>Здравствуйте.</p>" +
         "<p>Чтобы задать новый пароль для КлинингКальк, перейдите по ссылке:</p>" +
         '<p><a href="' + resetUrl + '" style="display:inline-block;padding:12px 18px;background:#1f5eff;color:#fff;text-decoration:none;border-radius:8px">Задать новый пароль</a></p>' +
         "<p>Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали сброс, просто проигнорируйте это письмо.</p>");
       try {
         await sendEmail(env, {
-        to: user.email,
-        subject: "Сброс пароля — КлинингКальк",
-        html,
-        text: "Чтобы задать новый пароль, откройте ссылку (действует 30 минут): " + resetUrl + "\nЕсли вы не запрашивали сброс, проигнорируйте письмо."
+          to: user.email,
+          subject: "Сброс пароля — КлинингКальк",
+          html,
+          text: "Чтобы задать новый пароль, откройте ссылку (действует 30 минут): " + resetUrl + "\nЕсли вы не запрашивали сброс, проигнорируйте письмо."
         });
       } catch (deliveryError) {
         // Do not reveal whether the email address belongs to an account.
