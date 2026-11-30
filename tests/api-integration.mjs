@@ -429,6 +429,17 @@ await expectStatus(logout, 200, "logout");
 const afterLogout = await request("/api/auth/me", { cookie: cookieFrom(login) });
 await expectStatus(afterLogout, 401, "logout invalidates session");
 
+const missingEmailConfig = await request("/api/auth/password/forgot", {
+  method: "POST",
+  body: { email: "someone@example.test" }
+});
+await expectStatus(missingEmailConfig, 503, "password reset requires configured email delivery");
+const invalidResetToken = await request("/api/auth/password/reset", {
+  method: "POST",
+  body: { token: "invalid-reset-token-value-00000000000000000000000000000000", password: "New-test-password-2026!" }
+});
+await expectStatus(invalidResetToken, 410, "reject invalid password reset token");
+
 const health = await request("/api/health");
 await expectStatus(health, 200, "D1 health");
 assert.equal(health.data.schema, "ready");
