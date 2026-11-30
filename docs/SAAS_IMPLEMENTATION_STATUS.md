@@ -48,9 +48,9 @@
 - Интерфейс аккаунта подключён к API регистрации, входа, выхода, переключения компании, приглашений и управления командой. Роли владельца, администратора, менеджера и исполнителя отображаются в интерфейсе на русском языке. Авторизованный пользователь может сохранять расчёты в облаке; локальная история продолжает работать как локальная копия.
 - Интерфейсы клиентов и заказов подключены к API: можно создавать и просматривать клиентов, удалять клиентов владельцу/администратору, создавать заказы и менять их статусы; исполнители видят только назначенные им заказы и могут отмечать начало/завершение работы.
 - Личные параметры объекта остаются в браузере; тарифы и профиль компании синхронизируются с D1. История расчётов объединяет облачные расчёты компании и локальные записи, сохраняя их доступными на устройстве.
-- Отправка приглашений по email пока не подключена: API выдаёт одноразовый токен авторизованному владельцу/администратору для безопасной передачи сотруднику.
-- Восстановление пароля, подтверждение email и Cloudflare Turnstile ещё не реализованы.
-- Миграции 0001–0008 применяются и проверяются только в изолированной Cloudflare D1 `cleaningcalc-saas-test` (ID `8aa2604c-0b90-4335-9217-d7b575b252eb`).
+- Отправка приглашений по email реализована через Resend при наличии `RESEND_API_KEY` и `RESEND_FROM_EMAIL`; приглашение содержит одноразовую ссылку на Preview/приложение. Если почтовый провайдер не настроен или отправка не удалась, владелец/администратор всё ещё может передать одноразовый код вручную. Сырой токен не сохраняется в базе и не показывается повторно.
+- Восстановление пароля реализовано: запрос письма `/api/auth/password/forgot`, одноразовый токен со сроком действия 30 минут, подтверждение `/api/auth/password/reset`, хеширование нового пароля и отзыв всех активных сессий. Для отправки писем требуются `RESEND_API_KEY` и `RESEND_FROM_EMAIL`; для корректной ссылки можно задать `APP_BASE_URL`. UI форм и обработка ссылок добавлены. Подтверждение email и Cloudflare Turnstile пока не реализованы.
+- Миграции 0001–0009 применяются и проверяются только в изолированной Cloudflare D1 `cleaningcalc-saas-test` (ID `8aa2604c-0b90-4335-9217-d7b575b252eb`).
 - GitHub Actions содержит четыре workflow: `SaaS foundation checks` (синтаксис, сборка, локальная D1 и API integration tests), `Preview live health smoke test`, `Apply SaaS migrations to isolated Preview D1` (ручной запуск) и `Apply preview D1 migrations` (автоматический запуск при push в Preview-ветку).
 - Последний проверенный commit `6dc8f01d772150353846303a9cf700f190f4ca41` прошёл `SaaS foundation checks`, live Preview health и применение миграций в изолированную D1 — все три workflow завершились success. Дополнительно новый live API smoke test на commit `6dc8f01d772150353846303a9cf700f190f4ca41` завершился success: проверены регистрация компании, сессия владельца, создание клиента и расчёта, приглашение и принятие сотрудником, назначение и выполнение заказа, сохранение настроек, разграничение доступа по ролям и межкомпанейская изоляция.
 - Исправлено сохранение локальной истории расчётов при переключении компаний и выходе: локальные записи других компаний больше не удаляются при синхронизации, а интерфейс показывает записи только активной компании (или локальные записи без авторизации).
@@ -79,3 +79,15 @@
 7. Перед production проверить резервное копирование, защиту регистрации и правила обработки персональных данных.
 
 Production-ветка main и существующая рабочая D1 не изменялись.
+
+
+## Email delivery setup (Preview)
+
+Configure these Cloudflare Pages Preview environment variables/secrets before expecting emails to arrive:
+- Secret: `RESEND_API_KEY` — Resend API key.
+- Variable: `RESEND_FROM_EMAIL` — sender address on a domain verified in Resend.
+- Variable: `APP_BASE_URL` — optional public application base URL; defaults to the current request origin.
+
+The invitation flow remains usable with manual one-time token sharing if email delivery is not configured. Password reset intentionally returns HTTP 503 until email delivery is configured; it does not disclose whether an email address belongs to an account.
+
+Migration 0009 creates `password_reset_tokens`; raw reset tokens are never stored. Tokens expire after 30 minutes, can be used once, and successful password changes revoke all existing sessions. Email verification remains a separate release requirement.
