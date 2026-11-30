@@ -55,6 +55,10 @@ export async function onRequestPut({ request, env }) {
 
   const rates = body.rates;
   const extras = body.extras;
+  const company = body.company && typeof body.company === "object" ? body.company : {};
+  const companyName = typeof company.name === "string" ? company.name.trim() : null;
+  const companyCity = typeof company.city === "string" ? company.city.trim() : null;
+  const companyPhone = typeof company.phone === "string" ? company.phone.trim() : null;
   const validDays = Number(body.validDays);
   if (!rates || !extras || !Number.isInteger(validDays) || validDays < 1 || validDays > 90) {
     return json({ error: "invalid_settings" }, 400);
@@ -77,11 +81,24 @@ export async function onRequestPut({ request, env }) {
     cleanExtras[key] = value;
   }
 
-  await env.DB.prepare(
-    `UPDATE company_settings
-        SET rates_json = ?, extras_json = ?, valid_days = ?, updated_at = unixepoch()
-      WHERE company_id = ?`
-  ).bind(JSON.stringify(cleanRates), JSON.stringify(cleanExtras), validDays, companyId).run();
+  if (companyName !== null && (!companyName || companyName.length > 120)) {
+    return json({ error: "invalid_company_name" }, 400);
+  }
+  if ((companyCity !== null && companyCity.length > 80) ||
+      (companyPhone !== null && companyPhone.length > 40)) {
+    return json({ error: "invalid_company_profile" }, 400);
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE company_settings
+          SET rates_json = ?, extras_json = ?, valid_days = ?, updated_at = unixepoch()
+        WHERE company_id = ?`
+    ).bind(JSON.stringify(cleanRates), JSON.stringify(cleanExtras), validDays, companyId),
+    ...(companyName !== null ? [env.DB.prepare(
+      "UPDATE companies SET name = ?, city = ?, phone = ?, updated_at = unixepoch() WHERE id = ?"
+    ).bind(companyName, companyCity || null, companyPhone || null, companyId)] : []),
+  ]);
 
   return json({ ok: true, settings: { rates: cleanRates, extras: cleanExtras, validDays } });
 }
