@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cleaningcalc-preview-d1-migrations
+  cancel-in-progress: false
+
 jobs:
   migrate-preview-d1:
     name: Migrate cleaningcalc-saas-test only
