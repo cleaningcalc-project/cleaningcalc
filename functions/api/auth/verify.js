@@ -10,7 +10,7 @@ export async function onRequestPost({ request, env }) {
 
   const tokenHash = await sha256(token);
   const record = await env.DB.prepare(
-    `SELECT user_id FROM email_verification_tokens
+    `SELECT user_id, invitation_id FROM email_verification_tokens
       WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch()
       LIMIT 1`
   ).bind(tokenHash).first();
@@ -27,25 +27,20 @@ export async function onRequestPost({ request, env }) {
     env.DB.prepare(
       "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
     ).bind(record.user_id),
-    env.DB.prepare(
-      `UPDATE company_memberships
-          SET is_active = 1
-        WHERE user_id = ? AND is_active = 0
-          AND EXISTS (
-            SELECT 1 FROM invitations i JOIN users u ON u.id = company_memberships.user_id
-             WHERE i.company_id = company_memberships.company_id
-               AND i.email = u.email COLLATE NOCASE
-               AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
-          )`
-    ).bind(record.user_id),
-    env.DB.prepare(
-      `UPDATE invitations SET accepted_at = unixepoch()
-        WHERE accepted_at IS NULL AND expires_at > unixepoch()
-          AND email = (SELECT email FROM users WHERE id = ?)
-          AND company_id IN (
-            SELECT company_id FROM company_memberships WHERE user_id = ? AND is_active = 1
-          )`
-    ).bind(record.user_id, record.user_id),
+    ...(record.invitation_id ? [
+      env.DB.prepare(
+        `UPDATE company_memberships
+            SET is_active = 1
+          WHERE user_id = ?
+            AND company_id = (
+              SELECT company_id FROM invitations
+               WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+            )`
+      ).bind(record.user_id, record.invitation_id),
+      env.DB.prepare(
+        "UPDATE invitations SET accepted_at = unixepoch() WHERE id = ? AND accepted_at IS NULL"
+      ).bind(record.invitation_id),
+    ] : []),
   ]);
 
   const tokenForSession = await createSession(env.DB, record.user_id);
