@@ -25,13 +25,14 @@ export async function onRequestGet({ request, env }) {
 
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
   const rows = await env.DB.prepare(
-    `SELECT id, cleaning_type AS cleaningType, area, rooms, bathrooms,
-            windows_count AS windowsCount, base_amount AS baseAmount,
-            extras_amount AS extrasAmount, adjustment_amount AS adjustmentAmount,
-            total_amount AS totalAmount, details_json AS details,
-            created_at AS createdAt
-       FROM calculations
-      WHERE company_id = ?
+    `SELECT x.id, x.cleaning_type AS cleaningType, x.area, x.rooms, x.bathrooms,
+            x.windows_count AS windowsCount, x.base_amount AS baseAmount,
+            x.extras_amount AS extrasAmount, x.adjustment_amount AS adjustmentAmount,
+            x.total_amount AS totalAmount, x.details_json AS details,
+            x.created_at AS createdAt, c.name AS client, c.phone, c.city
+       FROM calculations x
+       LEFT JOIN customers c ON c.company_id = x.company_id AND c.id = x.customer_id
+      WHERE x.company_id = ?
       ORDER BY created_at DESC
       LIMIT ?`
   ).bind(companyId, limit).all();
@@ -103,24 +104,36 @@ export async function onRequestPost({ request, env }) {
   const adjustmentAmount = Math.max(0, rooms - 2) * 250 + Math.max(0, bathrooms - 1) * 350;
   const totalAmount = baseAmount + extrasAmount + adjustmentAmount;
   const calculationId = crypto.randomUUID();
+  const client = String(body.client || "").trim().slice(0, 100);
+  const phone = String(body.phone || "").trim().slice(0, 40);
+  const city = String(body.city || "").trim().slice(0, 80);
+  const customerId = client || phone || city ? crypto.randomUUID() : null;
 
-  await env.DB.prepare(
+  const statements = [];
+  if (customerId) {
+    statements.push(env.DB.prepare(
+      "INSERT INTO customers (id, company_id, name, phone, city, created_by) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(customerId, companyId, client || null, phone || null, city || null, user.id));
+  }
+  statements.push(env.DB.prepare(
     `INSERT INTO calculations
-      (id, company_id, created_by, cleaning_type, area, rooms, bathrooms,
+      (id, company_id, created_by, customer_id, cleaning_type, area, rooms, bathrooms,
        windows_count, base_amount, extras_amount, adjustment_amount,
        total_amount, details_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
-    calculationId, companyId, user.id, type, area, rooms, bathrooms,
+    calculationId, companyId, user.id, customerId, type, area, rooms, bathrooms,
     windowsCount, baseAmount, extrasAmount, adjustmentAmount,
     totalAmount, JSON.stringify({ extras: items })
-  ).run();
+  ));
+  await env.DB.batch(statements);
 
   return json({
     ok: true,
     calculation: {
       id: calculationId, type, area, rooms, bathrooms, windowsCount,
       baseAmount, extrasAmount, adjustmentAmount, totalAmount, extras: items,
+      client, phone, city,
     },
   }, 201);
 }
