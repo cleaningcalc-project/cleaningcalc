@@ -252,6 +252,10 @@ main{padding:24px 0 50px}
 <div class="field"><label for="loginPassword">Пароль</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
 <button class="btn" type="submit">Войти</button>
 </form>
+<form class="auth-form" id="forgotPasswordForm" style="margin-top:14px">
+<div class="field"><label for="forgotEmail">Забыли пароль? Укажите email для получения ссылки</label><input id="forgotEmail" type="email" autocomplete="email" required></div>
+<button class="btn ghost" type="submit">Отправить ссылку для сброса</button>
+</form>
 </div>
 <div class="card">
 <h2>Создать компанию</h2>
@@ -273,6 +277,15 @@ main{padding:24px 0 50px}
 <div class="field"><label for="inviteName">Ваше имя (для нового аккаунта)</label><input id="inviteName" maxlength="100"></div>
 <div class="field"><label for="invitePassword">Пароль (для нового аккаунта, не менее 12 символов)</label><input id="invitePassword" type="password" minlength="12" maxlength="128" autocomplete="new-password"></div>
 <button class="btn secondary" type="submit">Принять приглашение</button>
+</form>
+</div>
+<div class="card">
+<h2>Новый пароль</h2>
+<p class="sub">Откройте ссылку из письма, введите новый пароль и сохраните его.</p>
+<form class="auth-form" id="resetPasswordForm">
+<div class="field"><label for="resetToken">Одноразовый токен сброса</label><input id="resetToken" autocomplete="off" required></div>
+<div class="field"><label for="resetNewPassword">Новый пароль (не менее 12 символов)</label><input id="resetNewPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>
+<button class="btn secondary" type="submit">Сохранить новый пароль</button>
 </form>
 </div>
 </div>
@@ -837,6 +850,23 @@ $('loginForm').addEventListener('submit',async e=>{
   try{await apiRequest('/api/auth/login','POST',{email:$('loginEmail').value,password:$('loginPassword').value});$('loginPassword').value='';await refreshAuth();toast('Вход выполнен');}
   catch(err){accountMessage(err.message,true);}
 });
+$('forgotPasswordForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{
+    const result=await apiRequest('/api/auth/password/forgot','POST',{email:$('forgotEmail').value});
+    accountMessage(result.message||'Если аккаунт существует, письмо со ссылкой отправлено.');
+    toast('Запрос на сброс пароля принят');
+  }catch(err){accountMessage(err.message,true);}
+});
+$('resetPasswordForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{
+    const result=await apiRequest('/api/auth/password/reset','POST',{token:$('resetToken').value.trim(),password:$('resetNewPassword').value});
+    $('resetToken').value='';$('resetNewPassword').value='';
+    accountMessage(result.message||'Пароль обновлён. Теперь войдите с новым паролем.');
+    toast('Пароль изменён');
+  }catch(err){accountMessage(err.message,true);}
+});
 $('registerForm').addEventListener('submit',async e=>{
   e.preventDefault();
   try{
@@ -859,7 +889,7 @@ $('inviteForm').addEventListener('submit',async e=>{
     $('inviteExpiry').textContent='Код действует до '+new Date(data.invitation.expiresAt).toLocaleString('ru-RU')+'. Использовать его можно только один раз.';
     $('teamInviteEmail').value='';
     await loadInvitations();
-    accountMessage('Приглашение создано. Скопируйте код и передайте сотруднику безопасным способом.');
+    accountMessage(data.emailSent?'Приглашение отправлено сотруднику по электронной почте. Код также доступен для копирования.':'Приглашение создано, но письмо не отправлено. Скопируйте код и передайте сотруднику безопасным способом.');
     toast('Приглашение создано');
   }catch(err){accountMessage(err.message,true);}
 });
@@ -884,6 +914,16 @@ $('logoutButton').addEventListener('click',async()=>{
   try{await apiRequest('/api/auth/logout','POST',{});authState=null;clearInviteToken();await refreshAuth();toast('Вы вышли из аккаунта');}
   catch(err){accountMessage(err.message,true);}
 });
+
+const accountParams=new URLSearchParams(window.location.search);
+const passwordResetToken=accountParams.get('passwordResetToken');
+const inviteTokenFromEmail=accountParams.get('inviteToken');
+if(passwordResetToken||inviteTokenFromEmail){
+  showPage('account');
+  if(passwordResetToken){$('resetToken').value=passwordResetToken;accountMessage('Ссылка для сброса открыта. Укажите новый пароль.');}
+  if(inviteTokenFromEmail){$('inviteToken').value=inviteTokenFromEmail;accountMessage('Приглашение открыто. Заполните данные и примите его.');}
+  window.history.replaceState(null,'',window.location.pathname+'#account');
+}
 
 refreshAuth();
 
