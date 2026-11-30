@@ -91,7 +91,7 @@ jobs:
             exit 1
           fi
           sqlite3 /tmp/cleaningcalc-combined.db < docs/SQL_SETUP_ALL.sql
-          combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
+          combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings','password_reset_tokens');")
           test "$combined_count" = "12"
           active_company_column=$(sqlite3 /tmp/cleaningcalc-combined.db "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -c '^active_company_id$')
           test "$active_company_column" = "1"
