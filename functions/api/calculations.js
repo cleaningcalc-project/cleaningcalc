@@ -33,7 +33,7 @@ export async function onRequestGet({ request, env }) {
        FROM calculations x
        LEFT JOIN customers c ON c.company_id = x.company_id AND c.id = x.customer_id
       WHERE x.company_id = ?
-      ORDER BY created_at DESC
+      ORDER BY x.created_at DESC
       LIMIT ?`
   ).bind(companyId, limit).all();
 
@@ -88,7 +88,9 @@ export async function onRequestPost({ request, env }) {
   const items = [];
   let extrasAmount = 0;
   for (const key of EXTRA_KEYS) {
-    const selected = key === "windows" ? windowsCount > 0 : requestedExtras[key] === true;
+    const selected = key === "windows"
+      ? requestedExtras.windows === true && windowsCount > 0
+      : requestedExtras[key] === true;
     if (!selected) continue;
     const unitPrice = Number(prices[key]);
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
