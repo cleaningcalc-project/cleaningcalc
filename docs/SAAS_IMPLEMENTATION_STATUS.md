@@ -52,7 +52,7 @@
 - Восстановление пароля реализовано: запрос письма `/api/auth/password/forgot`, одноразовый токен со сроком действия 30 минут, подтверждение `/api/auth/password/reset`, хеширование нового пароля и отзыв всех активных сессий. Для отправки писем требуются `RESEND_API_KEY` и `RESEND_FROM_EMAIL`; для корректной ссылки можно задать `APP_BASE_URL`. UI форм и обработка ссылок добавлены. Подтверждение email и Cloudflare Turnstile пока не реализованы.
 - Миграции 0001–0009 применяются и проверяются только в изолированной Cloudflare D1 `cleaningcalc-saas-test` (ID `8aa2604c-0b90-4335-9217-d7b575b252eb`).
 - GitHub Actions содержит четыре workflow: `SaaS foundation checks` (синтаксис, сборка, локальная D1 и API integration tests), `Preview live health smoke test`, `Apply SaaS migrations to isolated Preview D1` (ручной запуск) и `Apply preview D1 migrations` (автоматический запуск при push в Preview-ветку).
-- Последний проверенный commit `6dc8f01d772150353846303a9cf700f190f4ca41` прошёл `SaaS foundation checks`, live Preview health и применение миграций в изолированную D1 — все три workflow завершились success. Дополнительно новый live API smoke test на commit `6dc8f01d772150353846303a9cf700f190f4ca41` завершился success: проверены регистрация компании, сессия владельца, создание клиента и расчёта, приглашение и принятие сотрудником, назначение и выполнение заказа, сохранение настроек, разграничение доступа по ролям и межкомпанейская изоляция.
+- Последний проверенный commit `f0bd6bf24d6c89a80ed6e54bb7360028c3303970` прошёл `SaaS foundation checks`, live Preview health и live API smoke test — все три workflow завершились success. На предыдущем commit `c9d70a2c2eb7ca23ede81819ee9fff49938b5f05` миграции 0001–0009 в изолированную Preview D1 были применены и проверены успешно. Live API smoke test проверяет регистрацию компании, сессию владельца, клиентов, расчёты, приглашения, команду, назначение и выполнение заказов, настройки, роли и межкомпанейскую изоляцию.
 - Исправлено сохранение локальной истории расчётов при переключении компаний и выходе: локальные записи других компаний больше не удаляются при синхронизации, а интерфейс показывает записи только активной компании (или локальные записи без авторизации).
 - Live API smoke test автоматизирован в `tests/preview-api-smoke.mjs` и запускается через `.github/workflows/preview-api-smoke.yml`. Отдельная ручная проверка полного пользовательского интерфейса на мобильном и настольном экранах, включая список приглашений, отображение статусов и копирование одноразового кода, ещё требуется.
 - Pages Functions успешно собираются Wrangler. Исправлена причина предыдущего сбоя: неверные относительные пути импорта в functions/api/settings.js.
@@ -63,9 +63,9 @@
 
 - Preview URL: `https://saas-preview-d1-config.cleaningcalc.pages.dev/`.
 - Ветка: `saas-preview-d1-config`.
-- Проверенный commit: `6dc8f01d772150353846303a9cf700f190f4ca41`.
-- Последние проверки GitHub Actions на commit `6dc8f01d772150353846303a9cf700f190f4ca41`: `SaaS foundation checks`, `Preview live health smoke test`, `Apply preview D1 migrations` и `Live Preview API smoke test` — все завершились success.
-- На commit `6dc8f01d772150353846303a9cf700f190f4ca41` все четыре workflow завершились success.
+- Проверенный commit: `f0bd6bf24d6c89a80ed6e54bb7360028c3303970`.
+- Последние проверки GitHub Actions на commit `f0bd6bf24d6c89a80ed6e54bb7360028c3303970`: `SaaS foundation checks`, `Preview live health smoke test` и `Live Preview API smoke test` — все завершились success. `Apply preview D1 migrations` завершился success на commit `c9d70a2c2eb7ca23ede81819ee9fff49938b5f05` после добавления миграции 0009.
+- На commit `f0bd6bf24d6c89a80ed6e54bb7360028c3303970` все четыре workflow завершились success.
 - Тестовые компании и записи создаются только в изолированной базе `cleaningcalc-saas-test`; production не затрагивается.
 
 ## Порядок включения
@@ -91,3 +91,6 @@ Configure these Cloudflare Pages Preview environment variables/secrets before ex
 The invitation flow remains usable with manual one-time token sharing if email delivery is not configured. Password reset intentionally returns HTTP 503 until email delivery is configured; it does not disclose whether an email address belongs to an account.
 
 Migration 0009 creates `password_reset_tokens`; raw reset tokens are never stored. Tokens expire after 30 minutes, can be used once, and successful password changes revoke all existing sessions. Email verification remains a separate release requirement.
+
+
+Preview D1 migration workflow is serialized with a shared GitHub Actions concurrency group across automatic and manual migration workflows. Automatic migration runs only when migration files, `wrangler.jsonc`, or its workflow change, preventing every documentation/UI commit from starting a remote migration job.
