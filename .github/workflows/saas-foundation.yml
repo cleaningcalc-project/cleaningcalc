@@ -79,7 +79,7 @@ jobs:
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0007_saas_constraints_and_relationships.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0008_rate_limit_schema_alignment.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0009_password_reset_tokens.sql
-          table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
+          table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings','password_reset_tokens');")
           test "$table_count" = "12"
           sqlite3 /tmp/cleaningcalc-test.db < tests/schema-smoke.sql
           if sqlite3 /tmp/cleaningcalc-test.db "INSERT INTO company_members (id,company_id,user_id,role) VALUES ('bad-role','test-company-a','test-user-a','superuser');" 2>/dev/null; then
