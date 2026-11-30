@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS customers (
   city TEXT,
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  UNIQUE (company_id, id),
   FOREIGN KEY (company_id, created_by)
     REFERENCES company_memberships(company_id, user_id) ON DELETE RESTRICT
 );
@@ -106,7 +107,8 @@ CREATE TABLE IF NOT EXISTS calculations (
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   FOREIGN KEY (company_id, created_by)
     REFERENCES company_memberships(company_id, user_id) ON DELETE RESTRICT,
-  FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL
+  FOREIGN KEY (company_id, customer_id)
+    REFERENCES customers(company_id, id) ON DELETE RESTRICT
 );
 
 CREATE INDEX IF NOT EXISTS idx_calculations_company_created
