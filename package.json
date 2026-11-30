@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check:js": "find functions -name '*.js' -print0 | xargs -0 -n1 node --check",
+    "check:js": "find functions -name '*.js' -print0 | xargs -0 -n1 node --check && python scripts/check_html_js.py",
     "check:schema": "python scripts/check_schema.py",
     "check": "npm run check:js && npm run check:schema"
   }
