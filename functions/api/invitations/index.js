@@ -1,7 +1,7 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
 import { requireSession, hasRole, forbidden, audit } from "../../_lib/permissions.js";
 import { newSessionToken, sha256 } from "../../_lib/auth.js";
-import { sendEmail, appBaseUrl, emailShell } from "../../_lib/email.js";
+import { sendEmail, appBaseUrl, emailShell, escapeHtml } from "../../_lib/email.js";
 
 const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const INVITABLE_ROLES=["admin","manager","cleaner"];
@@ -44,7 +44,7 @@ export async function onRequestPost({request,env}) {
           to: email,
           subject: "Приглашение в компанию — КлинингКальк",
           html: emailShell("Вас пригласили в КлинингКальк",
-            "<p>Компания <strong>" + cleanText(auth.session.company_name, 120) + "</strong> приглашает вас присоединиться к команде в роли «" + roleNames[role] + "».</p>" +
+            "<p>Компания <strong>" + escapeHtml(auth.session.company_name) + "</strong> приглашает вас присоединиться к команде в роли «" + roleNames[role] + "».</p>" +
             '<p><a href="' + inviteUrl + '" style="display:inline-block;padding:12px 18px;background:#1f5eff;color:#fff;text-decoration:none;border-radius:8px">Принять приглашение</a></p>' +
             "<p>Ссылка действует 7 дней и может быть использована один раз.</p>"),
           text: "Вас пригласили в компанию " + auth.session.company_name + " в роли " + roleNames[role] + ". Откройте ссылку (действует 7 дней): " + inviteUrl
