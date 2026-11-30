@@ -4,6 +4,14 @@ on:
   push:
     branches:
       - saas-preview-d1-config
+    paths:
+      - 'migrations/**'
+      - 'wrangler.jsonc'
+      - '.github/workflows/apply-preview-d1.yml'
+
+concurrency:
+  group: cleaningcalc-preview-d1-migrations
+  cancel-in-progress: false
 
 jobs:
   migrate:
