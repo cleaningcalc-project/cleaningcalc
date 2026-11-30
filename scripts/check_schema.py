@@ -53,6 +53,27 @@ connection.execute(
 connection.execute("INSERT INTO company_settings (company_id) VALUES ('company-a')")
 connection.execute("INSERT INTO company_settings (company_id) VALUES ('company-b')")
 connection.execute(
+    """INSERT INTO invitations
+       (id, company_id, email, role, token_hash, invited_by, expires_at)
+       VALUES ('invite-a', 'company-a', 'new@example.test', 'manager',
+               'invite-hash', 'user-a', unixepoch() + 3600)"""
+)
+connection.execute(
+    """INSERT INTO email_verification_tokens
+       (token_hash, user_id, expires_at, invitation_id)
+       VALUES ('verify-hash', 'user-a', unixepoch() + 1800, 'invite-a')"""
+)
+bound_invitation = connection.execute(
+    "SELECT invitation_id FROM email_verification_tokens WHERE token_hash = 'verify-hash'"
+).fetchone()
+if bound_invitation != ('invite-a',):
+    raise SystemExit("Verification token was not bound to the exact invitation")
+connection.execute("DELETE FROM invitations WHERE id = 'invite-a'")
+if connection.execute(
+    "SELECT 1 FROM email_verification_tokens WHERE token_hash = 'verify-hash'"
+).fetchone():
+    raise SystemExit("Deleting an invitation did not clean up its verification token")
+connection.execute(
     "INSERT INTO customers (id, company_id, created_by) VALUES ('customer-b', 'company-b', 'user-b')"
 )
 
@@ -81,4 +102,4 @@ violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
     raise SystemExit(f"Foreign key violations: {violations}")
 
-print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation constraint passed.")
+print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation and invitation binding passed.")
