@@ -14,8 +14,11 @@ function escapeHtml(value) {
   })[char]);
 }
 
-async function sendVerification(env, email, companyName, token, origin) {
+async function sendVerification(env, email, companyName, token, origin, isInvitation) {
   const link = `${origin}/auth.html?verify_email=${encodeURIComponent(token)}`;
+  const intro = isInvitation
+    ? `Вас пригласили присоединиться к компании «${escapeHtml(companyName)}» в КлинингКальк.`
+    : `Вы зарегистрировали компанию «${escapeHtml(companyName)}».`;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -27,8 +30,8 @@ async function sendVerification(env, email, companyName, token, origin) {
       to: [email],
       subject: "Подтвердите адрес электронной почты — КлинингКальк",
       html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172b27">
-        <h2>Добро пожаловать в КлинингКальк</h2>
-        <p>Вы зарегистрировали компанию «${escapeHtml(companyName)}».</p>
+        <h2>КлинингКальк</h2>
+        <p>${intro}</p>
         <p>Чтобы подтвердить адрес электронной почты, перейдите по ссылке:</p>
         <p><a href="${link}">Подтвердить электронную почту</a></p>
         <p>Ссылка действует 30 минут. Если вы не регистрировались, просто проигнорируйте письмо.</p>
@@ -57,13 +60,36 @@ export async function onRequestPost({ request, env }) {
   const city = String(body.city || "").trim();
   const phone = String(body.phone || "").trim();
   const password = typeof body.password === "string" ? body.password : "";
+  const invitationToken = typeof body.invitationToken === "string"
+    ? body.invitationToken.trim()
+    : "";
 
   if (!validEmail(email)) return json({ error: "invalid_email" }, 400);
   if (!fullName || fullName.length > 100) return json({ error: "invalid_name" }, 400);
-  if (!companyName || companyName.length > 120) return json({ error: "invalid_company" }, 400);
   if (city.length > 80 || phone.length > 40) return json({ error: "invalid_profile" }, 400);
   if (password.length < 12 || password.length > 128) {
     return json({ error: "password_must_be_12_to_128_characters" }, 400);
+  }
+
+  let invitation = null;
+  let invitedCompanyName = "";
+  if (invitationToken) {
+    if (invitationToken.length < 20 || invitationToken.length > 200) {
+      return json({ error: "invitation_invalid_or_expired" }, 400);
+    }
+    const invitationHash = await sha256(invitationToken);
+    invitation = await env.DB.prepare(
+      `SELECT i.id, i.company_id, i.role, c.name AS company_name
+         FROM invitations i
+         JOIN companies c ON c.id = i.company_id
+        WHERE i.token_hash = ? AND i.email = ?
+          AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
+        LIMIT 1`
+    ).bind(invitationHash, email).first();
+    if (!invitation) return json({ error: "invitation_invalid_or_expired" }, 400);
+    invitedCompanyName = invitation.company_name;
+  } else if (!companyName || companyName.length > 120) {
+    return json({ error: "invalid_company" }, 400);
   }
 
   const userId = crypto.randomUUID();
@@ -74,46 +100,63 @@ export async function onRequestPost({ request, env }) {
   const expiresAt = Math.floor(Date.now() / 1000) + 1800;
 
   try {
-    await env.DB.batch([
+    const statements = [
       env.DB.prepare(
         "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, ?, ?)"
       ).bind(userId, email, passwordHash, fullName),
-      env.DB.prepare(
-        "INSERT INTO companies (id, name, city, phone) VALUES (?, ?, ?, ?)"
-      ).bind(companyId, companyName, city || null, phone || null),
-      env.DB.prepare(
-        "INSERT INTO company_memberships (company_id, user_id, role) VALUES (?, ?, 'owner')"
-      ).bind(companyId, userId),
-      env.DB.prepare(
-        "INSERT INTO company_settings (company_id) VALUES (?)"
-      ).bind(companyId),
+    ];
+
+    if (invitation) {
+      // Membership remains inactive until the invitee verifies their email.
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO company_memberships (company_id, user_id, role, is_active) VALUES (?, ?, ?, 0)"
+        ).bind(invitation.company_id, userId, invitation.role)
+      );
+    } else {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO companies (id, name, city, phone) VALUES (?, ?, ?, ?)"
+        ).bind(companyId, companyName, city || null, phone || null),
+        env.DB.prepare(
+          "INSERT INTO company_memberships (company_id, user_id, role) VALUES (?, ?, 'owner')"
+        ).bind(companyId, userId),
+        env.DB.prepare(
+          "INSERT INTO company_settings (company_id) VALUES (?)"
+        ).bind(companyId)
+      );
+    }
+
+    statements.push(
       env.DB.prepare(
         "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
-      ).bind(tokenHash, userId, expiresAt),
-    ]);
+      ).bind(tokenHash, userId, expiresAt)
+    );
+    await env.DB.batch(statements);
   } catch {
     return json({ error: "registration_could_not_be_completed" }, 409);
   }
 
-  const origin = env.APP_ORIGIN || new URL(request.url).origin;
+  const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
   let emailSent = false;
   try {
-    emailSent = await sendVerification(env, email, companyName, rawToken, origin);
+    emailSent = await sendVerification(
+      env,
+      email,
+      invitation ? invitedCompanyName : companyName,
+      rawToken,
+      origin,
+      Boolean(invitation)
+    );
   } catch {
     emailSent = false;
   }
 
-  if (!emailSent) {
-    return json({
-      ok: true,
-      verificationEmailSent: false,
-      message: "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.",
-    }, 202);
-  }
-
   return json({
     ok: true,
-    verificationEmailSent: true,
-    message: "Проверьте почту и подтвердите адрес, чтобы войти в кабинет.",
+    verificationEmailSent: emailSent,
+    message: emailSent
+      ? "Проверьте почту и подтвердите адрес, чтобы активировать аккаунт."
+      : "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.",
   }, 202);
 }
