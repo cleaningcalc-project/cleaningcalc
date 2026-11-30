@@ -18,7 +18,7 @@ button{cursor:pointer}
 .brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:850}
 .logo{width:38px;height:38px;border-radius:12px;background:var(--green);color:#fff;display:grid;place-items:center;font-weight:900}
 .tabs{display:flex;gap:6px;overflow:auto;padding:8px 0}
-.tab{border:1px solid transparent;background:transparent;color:var(--muted);padding:10px 13px;border-radius:10px;font-weight:750;white-space:nowrap}
+.tab{border:1px solid transparent;background:transparent;color:var(--muted);padding:10px 13px;border-radius:10px;font-weight:750;white-space:nowrap;text-decoration:none;display:inline-block}
 .tab.active{background:var(--mint);border-color:#d8e9df;color:var(--green)}
 main{padding:24px 0 50px}
 .intro{margin:8px 0 22px}
@@ -89,6 +89,7 @@ main{padding:24px 0 50px}
 <button class="tab active" data-page="calculator">Калькулятор</button>
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="history">История расчётов</button>
+<a class="tab" href="/auth.html">Вход / регистрация</a>
 </nav>
 </div>
 </header>
