@@ -715,7 +715,7 @@ function renderTeam(members){
     const row=document.createElement('div');row.className='team-member';
     const info=document.createElement('div');
     const name=document.createElement('strong');name.textContent=member.full_name||member.email;
-    const meta=document.createElement('small');meta.textContent=member.email+' · '+member.role+(member.status==='disabled'?' · отключён':'');
+    const meta=document.createElement('small');meta.textContent=member.email+' · '+roleLabels[member.role]+' '+(member.status==='disabled'?'· отключён':'');
     info.append(name,meta);row.append(info);
     if(member.status==='active' && member.role!=='owner' && member.user_id!==authState.user.id && !(authState.role==='admin'&&member.role==='admin')){
       const actions=document.createElement('div');actions.className='team-actions';
@@ -808,9 +808,9 @@ async function refreshAuth(){
       $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
     }catch(e){console.warn('Company settings sync skipped:',e.message);}
     try{await syncCloudHistory();}catch(e){console.warn('Cloud history sync skipped:',e.message);}
-    $('accountRole').textContent=authState.role;
+    $('accountRole').textContent=roleLabels[authState.role]||authState.role;
     const select=$('companySelect');select.replaceChildren();
-    (authState.companies||[]).forEach(company=>{const option=document.createElement('option');option.value=company.id;option.textContent=company.name+' ('+company.role+')';select.append(option);});
+    (authState.companies||[]).forEach(company=>{const option=document.createElement('option');option.value=company.id;option.textContent=company.name+' ('+(roleLabels[company.role]||company.role)+')';select.append(option);});
     select.value=authState.company.id;
     $('teamPanel').style.display=['owner','admin'].includes(authState.role)?'block':'none';
     if(!['owner','admin'].includes(authState.role))clearInviteToken();
@@ -889,6 +889,7 @@ refreshAuth();
 
 let customerCache=[];
 let teamCache=[];
+const roleLabels={owner:'Владелец',admin:'Администратор',manager:'Менеджер',cleaner:'Исполнитель'};
 const orderStatusLabels={new:'Новый',scheduled:'Запланирован',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
 function setNotice(id,message,isError=false){const el=$(id);el.textContent=message;el.className=isError?'notice':'success';}
 async function loadCustomers(){
