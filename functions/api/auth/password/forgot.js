@@ -37,12 +37,17 @@ export async function onRequestPost({ request, env }) {
         "<p>Чтобы задать новый пароль для КлинингКальк, перейдите по ссылке:</p>" +
         '<p><a href="' + resetUrl + '" style="display:inline-block;padding:12px 18px;background:#1f5eff;color:#fff;text-decoration:none;border-radius:8px">Задать новый пароль</a></p>' +
         "<p>Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали сброс, просто проигнорируйте это письмо.</p>");
-      await sendEmail(env, {
+      try {
+        await sendEmail(env, {
         to: user.email,
         subject: "Сброс пароля — КлинингКальк",
         html,
         text: "Чтобы задать новый пароль, откройте ссылку (действует 30 минут): " + resetUrl + "\nЕсли вы не запрашивали сброс, проигнорируйте письмо."
-      });
+        });
+      } catch (deliveryError) {
+        // Do not reveal whether the email address belongs to an account.
+        console.error("Password reset email delivery failed", String(deliveryError?.message || deliveryError));
+      }
     }
     return json({ ok: true, message: "Если аккаунт с таким адресом существует, письмо со ссылкой для сброса пароля отправлено." });
   } catch (error) {
