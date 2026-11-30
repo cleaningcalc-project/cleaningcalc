@@ -129,8 +129,8 @@ export async function onRequestPost({ request, env }) {
 
     statements.push(
       env.DB.prepare(
-        "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
-      ).bind(tokenHash, userId, expiresAt)
+        "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, ?)"
+      ).bind(tokenHash, userId, expiresAt, invitation?.id || null)
     );
     await env.DB.batch(statements);
   } catch {
