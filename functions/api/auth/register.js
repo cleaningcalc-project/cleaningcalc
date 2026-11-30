@@ -15,7 +15,7 @@ function escapeHtml(value) {
 }
 
 async function sendVerification(env, email, companyName, token, origin) {
-  const link = `${origin}/?verify_email=${encodeURIComponent(token)}`;
+  const link = `${origin}/auth.html?verify_email=${encodeURIComponent(token)}`;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
