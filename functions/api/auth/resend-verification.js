@@ -1,0 +1,59 @@
+import { json, sameOrigin, readJson, randomToken, sha256, rateLimit } from "../_lib/auth.js";
+
+export async function onRequestPost({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+    return json({ error: "email_service_not_configured" }, 503);
+  }
+  if (!(await rateLimit(env.DB, request, "resend-verification", 3, 3600))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
+
+  const body = await readJson(request);
+  const email = String(body?.email || "").trim().toLowerCase();
+  if (!email || email.length > 254) return json({ error: "invalid_email" }, 400);
+
+  const user = await env.DB.prepare(
+    "SELECT id, email FROM users WHERE email = ? AND email_verified_at IS NULL LIMIT 1"
+  ).bind(email).first();
+
+  if (user) {
+    const rawToken = randomToken();
+    const tokenHash = await sha256(rawToken);
+    const expiresAt = Math.floor(Date.now() / 1000) + 1800;
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
+      ).bind(user.id),
+      env.DB.prepare(
+        "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
+      ).bind(tokenHash, user.id, expiresAt),
+    ]);
+
+    const origin = env.APP_ORIGIN || new URL(request.url).origin;
+    const link = `${origin}/?verify_email=${encodeURIComponent(rawToken)}`;
+    try {
+      await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "authorization": `Bearer ${env.RESEND_API_KEY}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          from: env.EMAIL_FROM,
+          to: [user.email],
+          subject: "Подтвердите адрес электронной почты — КлинингКальк",
+          html: `<p>Для подтверждения адреса электронной почты перейдите по ссылке:</p><p><a href="${link}">Подтвердить почту</a></p><p>Ссылка действует 30 минут.</p>`,
+        }),
+      });
+    } catch {
+      // Keep the response generic to avoid account enumeration.
+    }
+  }
+
+  return json({
+    ok: true,
+    message: "Если для этого адреса ожидается подтверждение, письмо будет отправлено.",
+  }, 202);
+}
