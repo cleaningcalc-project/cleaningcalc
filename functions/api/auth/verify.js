@@ -12,12 +12,20 @@ export async function onRequestPost({ request, env }) {
   const record = await env.DB.prepare(
     `SELECT user_id, invitation_id FROM email_verification_tokens
       WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch()
+        AND (
+          invitation_id IS NULL OR EXISTS (
+            SELECT 1 FROM invitations i
+             WHERE i.id = email_verification_tokens.invitation_id
+               AND i.accepted_at IS NULL
+               AND i.expires_at > unixepoch()
+          )
+        )
       LIMIT 1`
   ).bind(tokenHash).first();
 
   if (!record) return json({ error: "verification_link_invalid_or_expired" }, 400);
 
-  await env.DB.batch([
+  const batchResults = await env.DB.batch([
     env.DB.prepare(
       "UPDATE users SET email_verified_at = unixepoch(), updated_at = unixepoch() WHERE id = ? AND email_verified_at IS NULL"
     ).bind(record.user_id),
@@ -38,10 +46,20 @@ export async function onRequestPost({ request, env }) {
             )`
       ).bind(record.user_id, record.invitation_id),
       env.DB.prepare(
-        "UPDATE invitations SET accepted_at = unixepoch() WHERE id = ? AND accepted_at IS NULL"
-      ).bind(record.invitation_id),
+        `UPDATE invitations
+            SET accepted_at = unixepoch()
+          WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+            AND EXISTS (
+              SELECT 1 FROM company_memberships
+               WHERE user_id = ? AND company_id = invitations.company_id AND is_active = 1
+            )`
+      ).bind(record.invitation_id, record.user_id),
     ] : []),
   ]);
+
+  if (record.invitation_id && Number(batchResults?.[4]?.meta?.changes || 0) !== 1) {
+    return json({ error: "invitation_invalid_or_expired" }, 400);
+  }
 
   const tokenForSession = await createSession(env.DB, record.user_id);
   return json(
