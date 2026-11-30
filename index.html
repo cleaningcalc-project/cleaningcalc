@@ -578,17 +578,31 @@ calc();
 });
 });
 
-$('save').addEventListener('click',()=>{
+$('save').addEventListener('click',async()=>{
 let c=calc();
 let extraKeys=[...document.querySelectorAll('[data-extra]:checked')].map(x=>x.dataset.extra);
-
+if(cloudMode){
+try{
+const extras={};
+document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
+await apiRequest('/api/calculations',{
+method:'POST',
+body:JSON.stringify({
+companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,
+windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city
+})
+});
+await loadCloudHistory();
+toast('Расчёт сохранён в облаке');
+}catch(error){toast('Не удалось сохранить: '+error.message);}
+return;
+}
 history.push({
 ...c,
 type,
 date:new Date().toLocaleString('ru-RU'),
 extraKeys
 });
-
 store('ck_history',history);
 toast('Расчёт сохранён в истории');
 });
@@ -651,13 +665,36 @@ toast('Ставки за м² должны быть больше нуля');
 return;
 }
 
+if(cloudMode){
+try{
+await apiRequest('/api/settings',{
+method:'PUT',
+body:JSON.stringify({
+companyId:currentCompanyId,
+rates:settings.rates,
+extras:settings.extras,
+validDays:settings.profile.validDays,
+company:{
+name:settings.profile.company,
+city:settings.profile.city,
+phone:settings.profile.phone
+}
+})
+});
+$('settingsStatus').textContent='Настройки компании сохранены в облаке.';
+toast('Настройки компании сохранены');
+}catch(error){
+$('settingsStatus').textContent='Ошибка сохранения: '+error.message;
+toast('Не удалось сохранить настройки');
+}
+}else{
 store('ck_settings',settings);
-updateRateLabels();
-calc();
-
-$('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 $('settingsStatus').textContent='Настройки сохранены на этом устройстве.';
 toast('Настройки сохранены');
+}
+updateRateLabels();
+calc();
+$('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 });
 
 $('clearHistory').addEventListener('click',()=>{
@@ -674,6 +711,7 @@ updateRateLabels();
 $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 syncWindowsField();
 calc();
+initializeCloudSession();
 </script>
 </body>
 </html>
