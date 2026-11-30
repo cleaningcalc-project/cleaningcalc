@@ -22,17 +22,29 @@ export async function onRequestPost({ request, env }) {
 
   if (!invitation) return json({ error: "invitation_invalid_or_expired" }, 400);
 
-  await env.DB.batch([
+  const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO company_memberships (company_id, user_id, role, is_active)
-       VALUES (?, ?, ?, 1)
+       SELECT company_id, ?, role, 1
+         FROM invitations
+        WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
        ON CONFLICT(company_id, user_id) DO UPDATE SET
          role = excluded.role, is_active = 1`
-    ).bind(invitation.company_id, user.id, invitation.role),
+    ).bind(user.id, invitation.id),
     env.DB.prepare(
-      "UPDATE invitations SET accepted_at = unixepoch() WHERE id = ? AND accepted_at IS NULL"
-    ).bind(invitation.id),
+      `UPDATE invitations
+          SET accepted_at = unixepoch()
+        WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+          AND EXISTS (
+            SELECT 1 FROM company_memberships
+             WHERE company_id = invitations.company_id AND user_id = ? AND is_active = 1
+          )`
+    ).bind(invitation.id, user.id),
   ]);
+
+  if (Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    return json({ error: "invitation_invalid_or_expired" }, 400);
+  }
 
   return json({ ok: true, message: "Вы присоединились к компании." });
 }
