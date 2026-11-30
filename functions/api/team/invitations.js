@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession, randomToken, sha256 } from "../_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, randomToken, sha256, rateLimit } from "../_lib/auth.js";
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -11,6 +11,9 @@ export async function onRequestPost({ request, env }) {
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
   const user = await getSession(request, env.DB);
   if (!user) return json({ error: "unauthorized" }, 401);
+  if (!(await rateLimit(env.DB, request, "team-invitations", 20, 3600))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
     return json({ error: "email_service_not_configured" }, 503);
   }
