@@ -19,7 +19,9 @@ export async function onRequestGet({ request, env }) {
   if (!companyId) return json({ error: "company_id_required" }, 400);
 
   const member = await membership(env.DB, user.id, companyId);
-  if (!member) return json({ error: "forbidden" }, 403);
+  if (!member || !["owner", "administrator", "manager"].includes(member.role)) {
+    return json({ error: "forbidden" }, 403);
+  }
 
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
   const rows = await env.DB.prepare(
