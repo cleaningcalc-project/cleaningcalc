@@ -33,7 +33,7 @@ export async function onRequestPost({ request, env }) {
         env.DB.prepare("INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(resetId,user.id,tokenHash,expiresAt)
       ]);
       const resetUrl = appBaseUrl(request, env) + "/?passwordResetToken=" + encodeURIComponent(token) + "#account";
-      const html = emailShell("Сброс пароля", "<p>Здравствуйте, " + escapeHtml(user.full_name) + ".</p>" +
+      const html = emailShell("Сброс пароля", "<p>Здравствуйте.</p>" +
         "<p>Чтобы задать новый пароль для КлинингКальк, перейдите по ссылке:</p>" +
         '<p><a href="' + resetUrl + '" style="display:inline-block;padding:12px 18px;background:#1f5eff;color:#fff;text-decoration:none;border-radius:8px">Задать новый пароль</a></p>' +
         "<p>Ссылка действует 30 минут и может быть использована один раз. Если вы не запрашивали сброс, просто проигнорируйте это письмо.</p>");
