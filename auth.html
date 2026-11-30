@@ -233,6 +233,8 @@ async function verifyFromLink() {
 if (invitationToken) {
   showTab("register");
   $("companyField").classList.add("hidden");
+  registerForm.elements.companyName.disabled = true;
+  registerForm.elements.companyName.required = false;
   showMessage("Вас пригласили в компанию. Укажите почту, на которую пришло приглашение, и создайте пароль.");
 }
 loadAccount();
