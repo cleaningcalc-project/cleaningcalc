@@ -20,7 +20,7 @@ export async function onRequestPost({ request, env }) {
 
   if (user) {
     const priorToken = await env.DB.prepare(
-      "SELECT invitation_id FROM email_verification_tokens WHERE user_id = ? ORDER BY created_at DESC LIMIT 1"
+      "SELECT invitation_id FROM email_verification_tokens WHERE user_id = ? ORDER BY rowid DESC LIMIT 1"
     ).bind(user.id).first();
     const invitationId = priorToken?.invitation_id || null;
     const rawToken = randomToken();
