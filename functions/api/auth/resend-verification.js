@@ -19,10 +19,15 @@ export async function onRequestPost({ request, env }) {
   ).bind(email).first();
 
   if (user) {
-    const priorToken = await env.DB.prepare(
-      "SELECT invitation_id FROM email_verification_tokens WHERE user_id = ? ORDER BY rowid DESC LIMIT 1"
-    ).bind(user.id).first();
-    const invitationId = priorToken?.invitation_id || null;
+    // Bind the new verification link to the newest currently valid invitation,
+    // rather than copying an expired invitation ID from an older token.
+    const invitation = await env.DB.prepare(
+      `SELECT id FROM invitations
+        WHERE email = ? COLLATE NOCASE
+          AND accepted_at IS NULL AND expires_at > unixepoch()
+        ORDER BY created_at DESC LIMIT 1`
+    ).bind(user.email).first();
+    const invitationId = invitation?.id || null;
     const rawToken = randomToken();
     const tokenHash = await sha256(rawToken);
     const expiresAt = Math.floor(Date.now() / 1000) + 1800;
@@ -35,7 +40,7 @@ export async function onRequestPost({ request, env }) {
       ).bind(tokenHash, user.id, expiresAt, invitationId),
     ]);
 
-    const origin = env.APP_ORIGIN || new URL(request.url).origin;
+    const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\\/+$/, "");
     const link = `${origin}/auth.html?verify_email=${encodeURIComponent(rawToken)}`;
     try {
       await fetch("https://api.resend.com/emails", {
