@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession, randomToken, sha256 } from "./_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, randomToken, sha256 } from "../_lib/auth.js";
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
