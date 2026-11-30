@@ -359,11 +359,11 @@ if(!selected)return;
 currentCompanyId=selected.companyId;
 currentRole=selected.role;
 await loadCloudSettings();
-await loadCloudHistory();
+try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 applyRolePermissions();
 });
 await loadCloudSettings();
-await loadCloudHistory();
+try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 applyRolePermissions();
 }catch(error){
 // A visitor without a session continues to use the local MVP.
@@ -635,7 +635,7 @@ calc();
 toast('Параметры сброшены');
 });
 
-$('saveSettings').addEventListener('click',()=>{
+$('saveSettings').addEventListener('click',async()=>{
 let val=id=>Math.max(0,Number($(id).value)||0);
 
 settings={
