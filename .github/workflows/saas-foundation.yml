@@ -50,6 +50,7 @@ jobs:
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0006_order_amount_compatibility.sql
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0007_saas_constraints_and_relationships.sql
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0008_rate_limit_schema_alignment.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0009_password_reset_tokens.sql
           npx --yes wrangler@4 pages dev . --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
           echo $! > /tmp/cleaningcalc-pages-dev.pid
           trap 'kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" 2>/dev/null || true; rm -f wrangler.jsonc' EXIT
@@ -77,8 +78,9 @@ jobs:
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0006_order_amount_compatibility.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0007_saas_constraints_and_relationships.sql
           sqlite3 /tmp/cleaningcalc-test.db < migrations/0008_rate_limit_schema_alignment.sql
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0009_password_reset_tokens.sql
           table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
-          test "$table_count" = "11"
+          test "$table_count" = "12"
           sqlite3 /tmp/cleaningcalc-test.db < tests/schema-smoke.sql
           if sqlite3 /tmp/cleaningcalc-test.db "INSERT INTO company_members (id,company_id,user_id,role) VALUES ('bad-role','test-company-a','test-user-a','superuser');" 2>/dev/null; then
             echo "Invalid membership role was accepted"
@@ -90,6 +92,6 @@ jobs:
           fi
           sqlite3 /tmp/cleaningcalc-combined.db < docs/SQL_SETUP_ALL.sql
           combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
-          test "$combined_count" = "11"
+          test "$combined_count" = "12"
           active_company_column=$(sqlite3 /tmp/cleaningcalc-combined.db "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -c '^active_company_id$')
           test "$active_company_column" = "1"
