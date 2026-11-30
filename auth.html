@@ -54,7 +54,7 @@ a{color:var(--green)}
 
     <form id="registerForm" class="hidden">
       <label>Ваше имя<input name="fullName" autocomplete="name" maxlength="100" required></label>
-      <label>Название компании<input name="companyName" autocomplete="organization" maxlength="120" required></label>
+      <label id="companyField">Название компании<input name="companyName" autocomplete="organization" maxlength="120" required></label>
       <label>Электронная почта<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
       <label>Город (необязательно)<input name="city" autocomplete="address-level2" maxlength="80"></label>
       <label>Телефон компании (необязательно)<input name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
@@ -74,6 +74,8 @@ const registerForm = $("registerForm");
 const message = $("message");
 const account = $("account");
 let lastEmail = "";
+const invitationToken = new URLSearchParams(location.search).get("invite") || "";
+let invitationHandled = false;
 
 function showMessage(text, error = false) {
   message.textContent = text;
@@ -134,6 +136,7 @@ loginForm.addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     await api("/api/auth/login", values);
+    await acceptInvitationIfNeeded();
     await loadAccount();
     showMessage("Вы вошли в аккаунт.");
   } catch (error) {
@@ -148,6 +151,8 @@ registerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearMessage();
   const values = Object.fromEntries(new FormData(registerForm));
+  if (invitationToken) delete values.companyName;
+  if (invitationToken) values.invitationToken = invitationToken;
   lastEmail = values.email;
   const button = registerForm.querySelector('button[type="submit"]');
   button.disabled = true;
@@ -170,10 +175,20 @@ $("resendButton").addEventListener("click", async () => {
   }
 });
 
+async function acceptInvitationIfNeeded() {
+  if (!invitationToken || invitationHandled) return;
+  await api("/api/team/accept", { token: invitationToken });
+  invitationHandled = true;
+}
+
 async function loadAccount() {
   const response = await fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
   if (!response.ok) return;
   const data = await response.json();
+  if (invitationToken && !invitationHandled) {
+    try { await acceptInvitationIfNeeded(); }
+    catch (error) { showMessage(errorText(error.message), true); }
+  }
   account.classList.remove("hidden");
   account.replaceChildren();
   const title = document.createElement("strong");
@@ -215,6 +230,11 @@ async function verifyFromLink() {
   }
 }
 
+if (invitationToken) {
+  showTab("register");
+  $("companyField").classList.add("hidden");
+  showMessage("Вас пригласили в компанию. Укажите почту, на которую пришло приглашение, и создайте пароль.");
+}
 loadAccount();
 verifyFromLink();
 </script>
