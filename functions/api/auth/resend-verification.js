@@ -19,6 +19,10 @@ export async function onRequestPost({ request, env }) {
   ).bind(email).first();
 
   if (user) {
+    const priorToken = await env.DB.prepare(
+      "SELECT invitation_id FROM email_verification_tokens WHERE user_id = ? ORDER BY created_at DESC LIMIT 1"
+    ).bind(user.id).first();
+    const invitationId = priorToken?.invitation_id || null;
     const rawToken = randomToken();
     const tokenHash = await sha256(rawToken);
     const expiresAt = Math.floor(Date.now() / 1000) + 1800;
@@ -27,8 +31,8 @@ export async function onRequestPost({ request, env }) {
         "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
       ).bind(user.id),
       env.DB.prepare(
-        "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)"
-      ).bind(tokenHash, user.id, expiresAt),
+        "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, ?)"
+      ).bind(tokenHash, user.id, expiresAt, invitationId),
     ]);
 
     const origin = env.APP_ORIGIN || new URL(request.url).origin;
