@@ -89,7 +89,8 @@ main{padding:24px 0 50px}
 <button class="tab active" data-page="calculator">Калькулятор</button>
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="history">История расчётов</button>
-<a class="tab" href="/auth.html">Вход / регистрация</a>
+<a class="tab" id="authLink" href="/auth.html">Вход / регистрация</a>
+<select id="companySelector" class="tab" style="display:none;max-width:210px" aria-label="Выбрать компанию"></select>
 </nav>
 </div>
 </header>
@@ -185,7 +186,7 @@ main{padding:24px 0 50px}
 </section>
 
 <section class="page" id="cabinet">
-<div class="notice">Это локальная демонстрационная версия кабинета. Данные сохраняются только в этом браузере на этом устройстве. Регистрация и облачное хранение пока не подключены.</div>
+<div class="notice" id="storageNotice">Это локальная демонстрационная версия кабинета. Данные сохраняются только в этом браузере на этом устройстве. Для облачной работы войдите в аккаунт.</div>
 
 <div class="card">
 <h2>Профиль исполнителя</h2>
@@ -231,7 +232,7 @@ main{padding:24px 0 50px}
 <section class="page" id="history">
 <div class="card">
 <h2>История расчётов</h2>
-<p class="sub">Сохранённые расчёты на этом устройстве.</p>
+<p class="sub" id="historyDescription">Сохранённые расчёты на этом устройстве.</p>
 <div id="historyList" class="list">
 <div class="empty">Пока нет сохранённых расчётов.</div>
 </div>
@@ -255,6 +256,11 @@ profile:{company:'',phone:'',city:'',validDays:7}
 let settings=load('ck_settings',defaults);
 let history=load('ck_history',[]);
 let type='regular';
+let cloudMode=false;
+let currentUser=null;
+let currentCompanyId=null;
+let currentRole=null;
+let cloudCompanies=[];
 
 const labels={regular:'Поддерживающая',general:'Генеральная',after:'После ремонта'};
 const extraLabels={windows:'Мытьё окон',fridge:'Мытьё холодильника',oven:'Мытьё духовки',balcony:'Уборка балкона',ironing:'Глажка белья',supplies:'Профессиональная химия'};
@@ -266,6 +272,114 @@ try{return JSON.parse(localStorage.getItem(k))||JSON.parse(JSON.stringify(f))}
 catch(e){return JSON.parse(JSON.stringify(f))}
 }
 function store(k,v){localStorage.setItem(k,JSON.stringify(v))}
+
+async function apiRequest(path, options={}){
+const response=await fetch(path,{
+...options,
+credentials:'same-origin',
+headers:{'content-type':'application/json',...(options.headers||{})}
+});
+const data=await response.json().catch(()=>({}));
+if(!response.ok)throw new Error(data.error||'request_failed');
+return data;
+}
+
+function cloudRecord(row){
+let details={};
+try{details=typeof row.details==='string'?JSON.parse(row.details):row.details||{};}catch(e){}
+const extras=Array.isArray(details.extras)?details.extras:[];
+return {
+id:row.id,
+type:row.cleaningType,
+area:row.area,
+rooms:row.rooms,
+baths:row.bathrooms,
+windowsCount:row.windowsCount||0,
+base:row.baseAmount,
+extra:row.extrasAmount,
+adjust:row.adjustmentAmount,
+total:row.totalAmount,
+selected:extras,
+extraKeys:extras.map(x=>x.key),
+client:row.client||'',
+phone:row.phone||'',
+city:row.city||'',
+date:new Date(Number(row.createdAt)*1000).toLocaleString('ru-RU')
+};
+}
+
+async function loadCloudSettings(){
+const data=await apiRequest('/api/settings?companyId='+encodeURIComponent(currentCompanyId));
+settings={
+rates:data.settings.rates,
+extras:data.settings.extras,
+profile:{
+company:data.company.name||'',
+phone:data.company.phone||'',
+city:data.company.city||'',
+validDays:data.settings.validDays||7
+}
+};
+fillSettings();
+updateRateLabels();
+$('brandTitle').textContent=settings.profile.company||'КлинингКальк';
+calc();
+}
+
+async function loadCloudHistory(){
+const data=await apiRequest('/api/calculations?companyId='+encodeURIComponent(currentCompanyId));
+history=(data.calculations||[]).map(cloudRecord);
+renderHistory();
+}
+
+async function initializeCloudSession(){
+try{
+const data=await apiRequest('/api/auth/me');
+currentUser=data.user;
+cloudCompanies=data.companies||[];
+if(!cloudCompanies.length)return;
+cloudMode=true;
+currentCompanyId=cloudCompanies[0].companyId;
+currentRole=cloudCompanies[0].role;
+$('authLink').textContent='Аккаунт: '+(currentUser.fullName||currentUser.email);
+$('storageNotice').textContent='Облачный режим включён. Данные компании сохраняются в общей базе и доступны её сотрудникам.';
+$('historyDescription').textContent='Расчёты компании, сохранённые в облаке.';
+$('clearHistory').style.display='none';
+$('companySelector').style.display=cloudCompanies.length>1?'inline-block':'none';
+$('companySelector').innerHTML='';
+cloudCompanies.forEach(company=>{
+const option=document.createElement('option');
+option.value=company.companyId;
+option.textContent=company.companyName;
+$('companySelector').append(option);
+});
+$('companySelector').addEventListener('change',async()=>{
+const selected=cloudCompanies.find(x=>x.companyId===$('companySelector').value);
+if(!selected)return;
+currentCompanyId=selected.companyId;
+currentRole=selected.role;
+await loadCloudSettings();
+await loadCloudHistory();
+applyRolePermissions();
+});
+await loadCloudSettings();
+await loadCloudHistory();
+applyRolePermissions();
+}catch(error){
+// A visitor without a session continues to use the local MVP.
+}
+}
+
+function applyRolePermissions(){
+const canManage=['owner','administrator'].includes(currentRole);
+const canCalculate=['owner','administrator','manager'].includes(currentRole);
+$('saveSettings').style.display=canManage?'':'none';
+$('save').style.display=canCalculate?'':'none';
+const historyTab=document.querySelector('[data-page="history"]');
+if(historyTab)historyTab.style.display=canCalculate?'':'none';
+if(!canCalculate && $('history').classList.contains('active'))showPage('calculator');
+}
+
 function toast(t){
 $('toast').textContent=t;
 $('toast').classList.add('show');
