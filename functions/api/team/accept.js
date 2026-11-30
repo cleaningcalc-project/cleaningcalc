@@ -1,0 +1,38 @@
+import { json, sameOrigin, readJson, getSession, sha256 } from "../_lib/auth.js";
+
+export async function onRequestPost({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  const user = await getSession(request, env.DB);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const body = await readJson(request);
+  const token = typeof body?.token === "string" ? body.token.trim() : "";
+  if (token.length < 20 || token.length > 200) {
+    return json({ error: "invitation_invalid_or_expired" }, 400);
+  }
+
+  const tokenHash = await sha256(token);
+  const invitation = await env.DB.prepare(
+    `SELECT id, company_id, role FROM invitations
+      WHERE token_hash = ? AND email = ? COLLATE NOCASE
+        AND accepted_at IS NULL AND expires_at > unixepoch()
+      LIMIT 1`
+  ).bind(tokenHash, user.email).first();
+
+  if (!invitation) return json({ error: "invitation_invalid_or_expired" }, 400);
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO company_memberships (company_id, user_id, role, is_active)
+       VALUES (?, ?, ?, 1)
+       ON CONFLICT(company_id, user_id) DO UPDATE SET
+         role = excluded.role, is_active = 1`
+    ).bind(invitation.company_id, user.id, invitation.role),
+    env.DB.prepare(
+      "UPDATE invitations SET accepted_at = unixepoch() WHERE id = ? AND accepted_at IS NULL"
+    ).bind(invitation.id),
+  ]);
+
+  return json({ ok: true, message: "Вы присоединились к компании." });
+}
