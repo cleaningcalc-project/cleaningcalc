@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import pg from "pg";
+
+const { Pool } = pg;
+const connectionString = process.env.PG_TEST_URL;
+if (!connectionString) throw new Error("PG_TEST_URL is required for PostgreSQL schema integration tests");
+const pool = new Pool({ connectionString, max: 8 });
+
+test("draft schema installs and enforces core SaaS constraints in real PostgreSQL", async (t) => {
+  const ddl = await readFile(new URL("../postgres/drafts/0001_preview_schema_draft.sql", import.meta.url), "utf8");
+  await pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+  await pool.query(ddl);
+  t.after(async () => {
+    await pool.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+    await pool.end();
+  });
+
+  const tables = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public'");
+  const names = new Set(tables.rows.map(row => row.table_name));
+  for (const name of ["companies","users","company_members","invitations","customers","quotes","orders","sessions","audit_logs","auth_rate_limits","company_settings","password_reset_tokens"]) {
+    assert.ok(names.has(name), "missing table " + name);
+  }
+
+  const cols = await pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='quotes'");
+  const quoteColumns = new Set(cols.rows.map(row => row.column_name));
+  assert.ok(quoteColumns.has("area"));
+  assert.ok(quoteColumns.has("area_m2"));
+
+  await pool.query("INSERT INTO companies(id,name,slug) VALUES ('c1','Company One','company-one')");
+  await pool.query("INSERT INTO users(id,email,password_hash,full_name) VALUES ('u1','Test@Example.test','hash','User One')");
+  await assert.rejects(
+    () => pool.query("INSERT INTO users(id,email,password_hash,full_name) VALUES ('u2','test@example.test','hash','User Two')"),
+    error => error.code === "23505"
+  );
+
+  await pool.query("INSERT INTO company_members(id,company_id,user_id,role) VALUES ('m1','c1','u1','owner')");
+  await pool.query("INSERT INTO customers(id,company_id,name,created_by) VALUES ('cu1','c1','Customer','u1')");
+  await pool.query("INSERT INTO quotes(id,company_id,customer_id,created_by,area,area_m2,amount_rub) VALUES ('q1','c1','cu1','u1',45,45,4500)");
+  await pool.query("INSERT INTO orders(id,company_id,quote_id,customer_id,assigned_to,created_by) VALUES ('o1','c1','q1','cu1','m1','u1')");
+
+  const order = await pool.query("SELECT assigned_to FROM orders WHERE id='o1' AND company_id='c1'");
+  assert.equal(order.rows[0].assigned_to, "m1");
+  const isolated = await pool.query("SELECT id FROM customers WHERE company_id='another-company'");
+  assert.equal(isolated.rowCount, 0);
+
+  await pool.query("DELETE FROM customers WHERE id='cu1'");
+  const nulledRefs = await pool.query("SELECT customer_id FROM orders WHERE id='o1'");
+  assert.equal(nulledRefs.rows[0].customer_id, null);
+
+  await pool.query("INSERT INTO password_reset_tokens(id,user_id,token_hash,expires_at) VALUES ('r1','u1','token-hash',CURRENT_TIMESTAMP + INTERVAL '30 minutes')");
+  const consume = () => pool.query(
+    "UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id='r1' AND used_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING id"
+  );
+  const consumed = await Promise.all([consume(), consume()]);
+  assert.equal(consumed.reduce((sum, result) => sum + result.rowCount, 0), 1);
+
+  await pool.query("INSERT INTO auth_rate_limits(rate_key,window_started_at,attempts) VALUES ('rk',EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)::bigint,1) ON CONFLICT(rate_key) DO UPDATE SET attempts=auth_rate_limits.attempts+1");
+  const rate = await pool.query("SELECT attempts FROM auth_rate_limits WHERE rate_key='rk'");
+  assert.equal(rate.rows[0].attempts, 1);
+});
