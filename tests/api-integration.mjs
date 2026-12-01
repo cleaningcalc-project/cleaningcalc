@@ -287,6 +287,22 @@ const finish = await request("/api/orders/" + orderId, {
 });
 await expectStatus(finish, 200, "cleaner completes order");
 
+// A cleaner must immediately lose the ability to advance an order after a
+// manager removes the assignment, even if the cleaner previously had access.
+const reassignedOrder = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { assignedTo: cleaner.membership_id, amountRub: 900, address: "Reassignment race test" }
+});
+await expectStatus(reassignedOrder, 201, "create order for reassignment test");
+const releaseAssignment = await request("/api/orders/" + reassignedOrder.data.order.id, {
+  method: "PATCH", cookie: ownerCookie, body: { assignedTo: null }
+});
+await expectStatus(releaseAssignment, 200, "owner removes cleaner assignment");
+const formerCleanerUpdate = await request("/api/orders/" + reassignedOrder.data.order.id, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "in_progress" }
+});
+await expectStatus(formerCleanerUpdate, 403, "former assignee cannot update released order");
+
 const pendingOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
   body: { customerId: customer.data.customer.id, assignedTo: cleaner.membership_id, amountRub: 5000, address: "Pending test address" }
