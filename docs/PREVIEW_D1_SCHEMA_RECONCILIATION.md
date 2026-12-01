@@ -62,3 +62,45 @@ These are read-only queries. Do not apply or rerun D1 migrations as part of this
 ## Decision
 
 Do not promote the current PostgreSQL draft to canonical or production. Continue using it only for isolated PostgreSQL integration tests until the remaining PRAGMA and migration-ledger checks are reconciled. No data has been copied and no Cloudflare database has been modified.
+
+
+## Дополнение по migration ledger и индексам (скриншоты Console, 2026-12-01)
+
+### История миграций
+
+Визуальный результат запроса к `d1_migrations` показывает записи с ID **1–10**:
+- ID 1, 2, 3: 2026-11-29 17:00:46.
+- ID 4 и 5: 2026-11-29 18:30:38.
+- ID 6: 2026-11-29 19:11:06.
+- ID 7: 2026-11-29 19:16:06.
+- ID 8: 2026-11-29 19:17:50.
+- ID 9: 2026-11-29 19:20:35.
+- ID 10: 2026-11-30 15:47:39.
+
+Вывод: миграции 1–10 зарегистрированы в Preview D1. В присланном результате отображаются числовые ID и applied_at; названия миграций в этом запросе не выводились, поэтому соответствие ID ↔ имя файла следует брать из локального migration history/repository, а не угадывать по одному скриншоту.
+
+### Индексы, подтверждённые в видимых строках
+
+- `idx_customers_company_created`: customers(company_id, created_at DESC)
+- `idx_invitations_company_email`: invitations(company_id, email)
+- `idx_members_company_role`: company_members(company_id, role, status)
+- `idx_members_user`: company_members(user_id)
+- `idx_orders_assigned`: orders(assigned_to, status)
+- `idx_orders_company_status`: orders(company_id, status, scheduled_at)
+- `idx_password_reset_expiry`: password_reset_tokens(expires_at, used_at)
+- `idx_password_reset_user_created`: password_reset_tokens(user_id, created_at DESC)
+- `idx_quotes_company`: quotes(company_id, created_at DESC)
+- `idx_quotes_company_created`: quotes(company_id, created_at DESC)
+- `idx_sessions_active_company`: sessions(active_company_id)
+- `idx_sessions_user_expiry`: sessions(user_id, expires_at)
+
+Two quote indexes have identical key expressions and sort direction. This appears redundant for query access and should be collapsed to one equivalent index in the PostgreSQL target after confirming no external operational dependency on the index name. Index names themselves are not API contracts unless referenced by operational scripts.
+
+The screenshots are a partial visual capture of the query output. The list above includes only rows whose names and SQL expressions are legible in the supplied images; it must not be interpreted as a complete index inventory. The machine-readable full query result remains preferable before finalizing index parity.
+
+### Updated remaining checks
+
+1. Obtain a copyable/exportable complete result (not cropped screenshots) for all index rows if available.
+2. Run `PRAGMA table_info`, `PRAGMA foreign_key_list`, and `PRAGMA index_list` for every application table to validate column metadata, FK actions, and implicit UNIQUE/PK indexes.
+3. Match migration IDs 1–10 to exact migration filenames from the checked-in migration ledger and confirm no later migration exists in this D1 instance.
+4. Only then mark the PostgreSQL baseline and index set canonical.
