@@ -175,3 +175,41 @@ functions/api/health.js проверяет наличие ожидаемых т�
 До создания PostgreSQL DDL остаётся получить текстовые, не обрезанные определения индексов и при необходимости сверить все таблицы через `PRAGMA index_list` и `PRAGMA index_info`. В частности, нельзя механически переносить SQLite partial indexes или collation semantics без проверки их точного DDL и соответствующего PostgreSQL поведения.
 
 Эти скриншоты не показывают строки данных бизнес-таблиц; дальнейшая работа остаётся на уровне схемы. Не выполнять миграции, не менять данные и не подключать PostgreSQL к Preview/production на основании визуальной выгрузки.
+
+
+## 9. Дополнительная расшифровка DDL пользовательских индексов (скриншоты 2026-12-01)
+
+По новым скриншотам Console определения всех 15 видимых пользовательских индексов читаются полностью:
+
+| Индекс | Фактическое определение SQLite |
+|---|---|
+| `idx_audit_company_created` | `audit_logs(company_id, created_at DESC)` |
+| `idx_auth_rate_limits_updated` | `auth_rate_limits(updated_at)` |
+| `idx_customers_company` | `customers(company_id, created_at DESC)` |
+| `idx_customers_company_created` | `customers(company_id, created_at DESC)` |
+| `idx_invitations_company_email` | `invitations(company_id, email)` |
+| `idx_members_company_role` | `company_members(company_id, role, status)` |
+| `idx_members_user` | `company_members(user_id)` |
+| `idx_orders_assigned` | `orders(assigned_to, status)` |
+| `idx_orders_company_status` | `orders(company_id, status, scheduled_at)` |
+| `idx_password_reset_expiry` | `password_reset_tokens(expires_at, used_at)` |
+| `idx_password_reset_user_created` | `password_reset_tokens(user_id, created_at DESC)` |
+| `idx_quotes_company` | `quotes(company_id, created_at DESC)` |
+| `idx_quotes_company_created` | `quotes(company_id, created_at DESC)` |
+| `idx_sessions_active_company` | `sessions(active_company_id)` |
+| `idx_sessions_user_expiry` | `sessions(user_id, expires_at)` |
+
+### 9.1. Обнаруженные дубли
+
+В фактическом DDL присутствуют две пары индексов с одинаковыми ключами и сортировкой:
+
+- `idx_customers_company` и `idx_customers_company_created`;
+- `idx_quotes_company` и `idx_quotes_company_created`.
+
+Это наблюдение по DDL, а не рекомендация немедленно удалять индексы. Перед удалением в PostgreSQL нужно проверить планы запросов, реальные нагрузки и то, не используется ли имя индекса внешними операционными процедурами. В каноническом baseline можно оставить один индекс на каждую пару, если анализ запросов подтвердит эквивалентность и отсутствие зависимости от имён.
+
+### 9.2. Ограничения
+
+Расшифровка основана на видимых фрагментах SQL из Console, разбитых на 60-символьные части. Она подтверждает определения перечисленных пользовательских индексов, но не заменяет отдельную проверку `PRAGMA index_list` и `PRAGMA index_info` для всех таблиц. Автоматические индексы SQLite, создаваемые UNIQUE/PRIMARY KEY, не перечислены здесь как пользовательские индексы.
+
+Индексный слой теперь восстановлен по скриншотам достаточно полно для проектирования чернового PostgreSQL baseline, но до утверждения схемы всё ещё нужно получить машинно-читаемую проверку всех колонок, foreign keys, autoindexes/unique constraints и точного DDL оставшихся таблиц. Не выполнять миграции и не переключать Preview/production.
