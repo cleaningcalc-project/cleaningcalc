@@ -59,6 +59,25 @@ export function translateSqliteSql(sql) {
   return translatePlaceholders(translated);
 }
 
+function normalizePostgresError(error) {
+  // Preserve the existing registration handler's duplicate-email contract.
+  if (error?.code === "23505" && /users_email/i.test(String(error.constraint || ""))) {
+    const mapped = new Error("UNIQUE constraint failed: users.email");
+    mapped.code = error.code;
+    mapped.cause = error;
+    return mapped;
+  }
+  return error;
+}
+
+async function query(pool, sql, values) {
+  try {
+    return await pool.query(sql, values);
+  } catch (error) {
+    throw normalizePostgresError(error);
+  }
+}
+
 class PostgresPreparedStatement {
   constructor(pool, sql, values = []) {
     this.pool = pool;
@@ -71,7 +90,7 @@ class PostgresPreparedStatement {
   }
 
   async first(column) {
-    const result = await this.pool.query(translateSqliteSql(this.sql), this.values);
+    const result = await query(this.pool, translateSqliteSql(this.sql), this.values);
     const row = result.rows[0] || null;
     return column && row ? row[column] ?? null : row;
   }
@@ -108,7 +127,7 @@ export function createPostgresD1Adapter(pool) {
       try {
         await client.query("BEGIN");
         for (const statement of statements) {
-          const result = await client.query(translateSqliteSql(statement.sql), statement.values);
+          const result = await client.query(translateSqliteSql(statement.sql), statement.values).catch(error => { throw normalizePostgresError(error); });
           results.push({ success: true, meta: { changes: result.rowCount || 0 } });
         }
         await client.query("COMMIT");
