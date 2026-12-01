@@ -96,12 +96,12 @@ class PostgresPreparedStatement {
   }
 
   async all() {
-    const result = await this.pool.query(translateSqliteSql(this.sql), this.values);
+    const result = await query(this.pool, translateSqliteSql(this.sql), this.values);
     return { results: result.rows || [], success: true, meta: { changes: result.rowCount || 0 } };
   }
 
   async run() {
-    const result = await this.pool.query(translateSqliteSql(this.sql), this.values);
+    const result = await query(this.pool, translateSqliteSql(this.sql), this.values);
     return { success: true, meta: { changes: result.rowCount || 0 } };
   }
 }
