@@ -67,6 +67,19 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
   const consumed = await Promise.all([consume(), consume()]);
   assert.equal(consumed.reduce((sum, result) => sum + result.rowCount, 0), 1);
 
+  await pool.query("INSERT INTO invitations(id,company_id,email,role,token_hash,expires_at) VALUES ('i1','c1','invite@example.test','cleaner','invite-hash',CURRENT_TIMESTAMP + INTERVAL '1 day')");
+  const acceptInvite = () => pool.query(
+    "UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE id='i1' AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING id"
+  );
+  const accepted = await Promise.all([acceptInvite(), acceptInvite()]);
+  assert.equal(accepted.reduce((sum, result) => sum + result.rowCount, 0), 1);
+
+  const incrementRate = () => pool.query(
+    "INSERT INTO auth_rate_limits(rate_key,window_started_at,attempts) VALUES ('concurrent-rk',EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)::bigint,1) ON CONFLICT(rate_key) DO UPDATE SET attempts=auth_rate_limits.attempts+1"
+  );
+  await Promise.all(Array.from({ length: 12 }, incrementRate));
+  const concurrentRate = await pool.query("SELECT attempts FROM auth_rate_limits WHERE rate_key='concurrent-rk'");
+  assert.equal(concurrentRate.rows[0].attempts, 12);
   await pool.query("INSERT INTO auth_rate_limits(rate_key,window_started_at,attempts) VALUES ('rk',EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)::bigint,1) ON CONFLICT(rate_key) DO UPDATE SET attempts=auth_rate_limits.attempts+1");
   const rate = await pool.query("SELECT attempts FROM auth_rate_limits WHERE rate_key='rk'");
   assert.equal(rate.rows[0].attempts, 1);
