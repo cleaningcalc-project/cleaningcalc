@@ -95,3 +95,8 @@ Migration 0009 creates `password_reset_tokens`; raw reset tokens are never store
 
 
 Preview D1 migration workflow is serialized with a shared GitHub Actions concurrency group across automatic and manual migration workflows. Automatic migration runs only when migration files, `wrangler.jsonc`, or its workflow change, preventing every documentation/UI commit from starting a remote migration job.
+
+
+## Production blocker
+
+См. [RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md](./RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md): российская локализация персональных данных, трансграничная передача и уведомления должны быть проверены до production. Не использовать реальные персональные данные в текущей Cloudflare Preview.
