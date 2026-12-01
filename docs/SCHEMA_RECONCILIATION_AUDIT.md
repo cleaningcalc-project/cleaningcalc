@@ -332,7 +332,7 @@ functions/api/health.js проверяет наличие ожидаемых т�
 - Подтверждены критичные FK: `orders.assigned_to → company_members(id)`, а не `users(id)`; `orders.quote_id → quotes(id)`; tenant-owned records в основном удаляются каскадно при удалении компании.
 - Подтверждены уникальности `users.email COLLATE NOCASE`, `companies.slug`, `company_members(company_id,user_id)`, токенов сессий/приглашений/reset и ключа rate limit.
 - SQLite хранит timestamps преимущественно как TEXT, а `auth_rate_limits.window_started_at` как INTEGER. PostgreSQL mapping должен учитывать фактические форматы и не менять семантику локального `orders.scheduled_at`.
-- Изображения не дают надёжно прочитать одну строку поля quotes из-за перекрытия полосой прокрутки. Перед финальным PostgreSQL DDL нужно уточнить её точное имя через один короткий запрос к `pragma_table_info('quotes')` или отдельный скриншот строки без перекрытия. Также требуется проверить `PRAGMA foreign_key_list`/ `index_list` и уникальные autoindexes машинно-читаемым способом.
+- Неоднозначность поля площади quotes позднее разрешена результатом `PRAGMA table_info(quotes)`: поле `area` имеет cid=5, а отдельное legacy-поле `area_m2` — cid=17. Полный список колонок приведён в разделе 11. Для финальной схемы всё ещё нужна формальная сверка `PRAGMA foreign_key_list`/`index_list` и уникальных autoindexes.
 - Никакие данные не читались и не менялись; это только структура. PostgreSQL baseline пока не запускать, Cloudflare Preview и production не переключать.
 
 
