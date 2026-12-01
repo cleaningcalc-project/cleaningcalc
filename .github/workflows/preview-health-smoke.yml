@@ -63,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 migrations list cleaningcalc-saas-test --remote --env preview --config wrangler.jsonc
-          for table in companies users company_members invitations customers quotes orders sessions audit_logs auth_rate_limits company_settings; do
+          for table in companies users company_members invitations customers quotes orders sessions audit_logs auth_rate_limits company_settings password_reset_tokens; do
             echo "===== $table columns ====="
             npx --yes wrangler@4 d1 execute cleaningcalc-saas-test --remote --env preview --config wrangler.jsonc --command "PRAGMA table_info($table)"
             echo "===== $table row count ====="
