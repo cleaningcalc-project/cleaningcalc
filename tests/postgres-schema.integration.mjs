@@ -17,6 +17,16 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
     await pool.end();
   });
 
+  const db = createPostgresD1Adapter(pool);
+  const missing = await db.prepare("SELECT id FROM companies WHERE id=?").bind("missing").first();
+  assert.equal(missing, null);
+  const batchResult = await db.batch([
+    db.prepare("INSERT INTO companies(id,name,slug) VALUES (?,?,?)").bind("adapter-company","Adapter Company","adapter-company"),
+    db.prepare("UPDATE companies SET city=? WHERE id=?").bind("Moscow","adapter-company")
+  ]);
+  assert.equal(batchResult[0].meta.changes, 1);
+  assert.equal(batchResult[1].meta.changes, 1);
+  await pool.query("DELETE FROM companies WHERE id=$1", ["adapter-company"]);
   const tables = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public'");
   const names = new Set(tables.rows.map(row => row.table_name));
   for (const name of ["companies","users","company_members","invitations","customers","quotes","orders","sessions","audit_logs","auth_rate_limits","company_settings","password_reset_tokens"]) {
