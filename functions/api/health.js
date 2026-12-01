@@ -9,7 +9,8 @@ const REQUIRED_COLUMNS = {
   sessions: ["id","user_id","active_company_id","token_hash","expires_at","last_seen_at","created_at"],
   audit_logs: ["id","company_id","actor_user_id","action","entity_type","entity_id","metadata_json","created_at"],
   auth_rate_limits: ["rate_key","window_started_at","attempts","updated_at"],
-  company_settings: ["company_id","settings_json","updated_by","updated_at"]
+  company_settings: ["company_id","settings_json","updated_by","updated_at"],
+  password_reset_tokens: ["id","user_id","token_hash","expires_at","used_at","created_at"]
 };
 
 export async function onRequestGet({ env }) {
