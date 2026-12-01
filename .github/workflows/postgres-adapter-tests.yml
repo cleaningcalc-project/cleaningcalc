@@ -1,4 +1,4 @@
-name: PostgreSQL adapter unit tests
+name: PostgreSQL adapter and schema tests
 
 on:
   push:
@@ -15,12 +15,32 @@ permissions:
 jobs:
   adapter-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cleaningcalc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cleaningcalc_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install pinned PostgreSQL test driver
+        run: npm install --no-save --package-lock=false pg@8.16.3
       - name: Check adapter JavaScript syntax
         run: node --check functions/_lib/postgres-d1-adapter.js
-      - name: Run PostgreSQL adapter unit tests
+      - name: Run adapter unit tests
         run: node --test tests/postgres-adapter.mjs
+      - name: Run real PostgreSQL schema integration tests
+        env:
+          PG_TEST_URL: postgresql://postgres:postgres@localhost:5432/cleaningcalc_test
+        run: node --test tests/postgres-schema.integration.mjs
