@@ -100,3 +100,10 @@ Preview D1 migration workflow is serialized with a shared GitHub Actions concurr
 ## Production blocker
 
 См. [RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md](./RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md): российская локализация персональных данных, трансграничная передача и уведомления должны быть проверены до production. Не использовать реальные персональные данные в текущей Cloudflare Preview.
+
+
+## Russian infrastructure migration
+
+- Добавлен отдельный production blocker по 152-ФЗ и локализации: [RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md](./RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md). До выбора российской инфраструктуры и юридической проверки не загружать реальные данные граждан РФ в Cloudflare D1 Preview и не запускать production.
+- Предварительный вариант российской инфраструктуры уточнён: Beget VPS 2 vCPU / 4 ГБ / 40 ГБ в Санкт-Петербурге, около 990 ₽ за 30 дней по опубликованной цене; тариф и место хранения резервных копий необходимо перепроверить до заказа. Прежняя оценка Timeweb 1 280 ₽/мес не подтверждена текущими ценами.
+- Подробный план поэтапной миграции на PostgreSQL вынесен в отдельную ветку `ru-postgres-migration-plan`, файл [POSTGRES_RU_MIGRATION_PLAN.md](https://github.com/cleaningcalc-project/cleaningcalc/blob/ru-postgres-migration-plan/docs/POSTGRES_RU_MIGRATION_PLAN.md).
