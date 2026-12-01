@@ -38,3 +38,22 @@ functions/api/health.js проверяет наличие ожидаемых т�
 ## 5. Production-риск
 
 Это не доказывает, что текущий Preview сломан: API и существующие интеграционные тесты успешно проходят. Но это означает, что статическая документация не является достаточным основанием для проектирования PostgreSQL DDL. Сначала нужна фактическая сверка схемы D1; до этого перенос схемы нельзя считать безопасно спроектированным.
+
+## 6. Частичная фактическая выгрузка Preview D1 (2026-12-01)
+
+Получены скриншоты результата read-only запроса, разбивающего SQL из `sqlite_master` на фрагменты по 60 символов. По видимым последовательным фрагментам можно подтвердить следующие факты:
+
+- `users`: `id` — TEXT PRIMARY KEY; `email` — TEXT NOT NULL COLLATE NOCASE UNIQUE; `password_hash` и `full_name` обязательны; `phone` nullable; `status` имеет DEFAULT 'active' и CHECK только для `active` и `blocked`; присутствуют `email_verified_at`, `last_login_at`, `created_at`, `updated_at`.
+- `invitations`: `company_id` ссылается на `companies(id)` с ON DELETE CASCADE; `email` использует COLLATE NOCASE; CHECK роли допускает `admin`, `manager`, `cleaner`; `token_hash` UNIQUE; `invited_by` ссылается на `users(id)); видны `expires_at`, `accepted_at`, `created_at`.
+- `orders`: `company_id` → `companies(id)` ON DELETE CASCADE; `customer_id` → `customers(id)` ON DELETE SET NULL; `quote_id` → `quotes(id)` ON DELETE SET NULL; `assigned_to` → `company_members(id)` ON DELETE SET NULL; `created_by` → `users(id)` ON DELETE SET NULL; есть `scheduled_at`, `address`, `service_type`, `details_json`, `total` с CHECK >= 0, статусный CHECK для new/scheduled/in_progress/completed/cancelled, `notes`, `amount_rub` с CHECK >= 0, `created_at`, `updated_at`.
+- `quotes`: `company_id` → `companies(id)` ON DELETE CASCADE; `customer_id` и `created_by` → соответствующие таблицы с ON DELETE SET NULL; присутствуют `service_type`, `area` с CHECK >= 0, `rooms` и `bathrooms` с CHECK >= 0, `details_json`, `subtotal` и `total` с CHECK >= 0, `currency` DEFAULT 'RUB', статусный CHECK draft/sent/accepted/rejected/expired, `valid_until`, timestamps, `cleaning_type`, `area_m2`, `amount_rub`, `calculation_json`.
+- `sessions`: `user_id` → `users(id)` ON DELETE CASCADE; `company_id` → `companies(id)` ON DELETE SET NULL; присутствуют уникальный token hash, expiry и timestamps.
+- `password_reset_tokens`: `user_id` → `users(id)` ON DELETE CASCADE; `token_hash` UNIQUE; `expires_at`, `used_at`, `created_at`.
+
+На скриншотах индексов также видны имена `idx_audit_company_created`, `idx_auth_rate_limits_updated`, `idx_customers_company`, `idx_customers_company_created`, `idx_invitations_company_email`, `idx_quotes_company`, `idx_quotes_company_created`, `idx_sessions_active_company`, `idx_sessions_user_expiry`, `idx_members_company_role`, `idx_members_user`, `idx_orders_assigned`, `idx_orders_company_status`, `idx_password_reset_expiry`, `idx_password_reset_user_created`, а также SQLite autoindexes. Сами выражения некоторых индексов на скриншотах обрезаны, поэтому их точное определение пока не фиксируется.
+
+### Ограничения этой выгрузки
+
+Это частичная визуальная расшифровка скриншотов, а не машинно-читаемый полный экспорт. Не все таблицы и фрагменты показаны; в частности, по имеющимся изображениям нельзя надёжно восстановить полные определения `companies`, `company_members`, `customers`, `company_settings`, `audit_logs`, `auth_rate_limits` и `d1_migrations`. Некоторые поля в длинных строках требуют повторной проверки из-за обрезки на границах скриншотов.
+
+Поэтому фактическая Preview D1 уже подтверждает ключевые связи SaaS-модели и несколько legacy/SaaS особенностей, но этой выборки ещё недостаточно для создания безопасного PostgreSQL baseline. Следующий read-only этап — получить DDL недостающих таблиц отдельно, а также точные выражения индексов и историю `d1_migrations`. Не запускать миграции и не менять данные в Preview или production на основании одной этой частичной выгрузки.
