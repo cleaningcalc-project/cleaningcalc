@@ -213,3 +213,124 @@ functions/api/health.js проверяет наличие ожидаемых т�
 Расшифровка основана на видимых фрагментах SQL из Console, разбитых на 60-символьные части. Она подтверждает определения перечисленных пользовательских индексов, но не заменяет отдельную проверку `PRAGMA index_list` и `PRAGMA index_info` для всех таблиц. Автоматические индексы SQLite, создаваемые UNIQUE/PRIMARY KEY, не перечислены здесь как пользовательские индексы.
 
 Индексный слой теперь восстановлен по скриншотам достаточно полно для проектирования чернового PostgreSQL baseline, но до утверждения схемы всё ещё нужно получить машинно-читаемую проверку всех колонок, foreign keys, autoindexes/unique constraints и точного DDL оставшихся таблиц. Не выполнять миграции и не переключать Preview/production.
+
+
+## 10. Полная визуальная выгрузка DDL таблиц Preview D1 (скриншоты 2026-12-01)
+
+Получены новые скриншоты результата запроса к `sqlite_master`. Ниже фиксируется только то, что читается на изображениях. Это уже покрывает все прикладные таблицы, но не заменяет текстовый экспорт: часть строк перекрыта системной полосой/краем экрана.
+
+### 10.1. Таблицы и подтверждённые определения
+
+**`users`**
+- `id TEXT PRIMARY KEY`; `email TEXT NOT NULL COLLATE NOCASE UNIQUE`.
+- `password_hash TEXT NOT NULL`; `full_name TEXT NOT NULL`; `phone TEXT`.
+- `status TEXT NOT NULL DEFAULT 'active'`, CHECK `active|blocked`.
+- `email_verified_at TEXT`; `last_login_at TEXT`.
+- `created_at`, `updated_at`: TEXT NOT NULL, DEFAULT `datetime('now')`.
+
+Это фактический Preview DDL и важное подтверждение legacy-ограничения статуса пользователей: `invited/disabled` для users здесь не разрешены, хотя они есть у company_members.
+
+**`companies`**
+- `id TEXT PRIMARY KEY`; `name TEXT NOT NULL`; `slug TEXT NOT NULL UNIQUE`.
+- `status TEXT NOT NULL DEFAULT 'active'`, CHECK `active|suspended|deleted`.
+- `plan TEXT NOT NULL DEFAULT 'trial'`.
+- `created_at`, `updated_at`: TEXT NOT NULL, DEFAULT `datetime('now')`.
+- `phone TEXT`; `city TEXT`; `timezone TEXT NOT NULL DEFAULT 'Europe/Moscow'`.
+
+**`company_members`**
+- `id TEXT PRIMARY KEY`.
+- `company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE`.
+- `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
+- `role TEXT NOT NULL`, CHECK `owner|admin|manager|cleaner`.
+- `status TEXT NOT NULL DEFAULT 'active'`, CHECK `active|invited|disabled`.
+- `created_at`, `updated_at`: TEXT NOT NULL, DEFAULT `datetime('now')`.
+- UNIQUE(`company_id`, `user_id`).
+
+**`invitations`**
+- `id TEXT PRIMARY KEY`; `company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE`.
+- `email TEXT NOT NULL COLLATE NOCASE`.
+- `role TEXT NOT NULL`, CHECK `admin|manager|cleaner`.
+- `token_hash TEXT NOT NULL UNIQUE`.
+- `invited_by TEXT REFERENCES users(id) ON DELETE SET NULL`.
+- `expires_at TEXT NOT NULL`; `accepted_at TEXT`.
+- `created_at TEXT NOT NULL DEFAULT datetime('now')`.
+
+**`customers`**
+- `id TEXT PRIMARY KEY`; `company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE`.
+- `name TEXT NOT NULL`; `phone TEXT`; `email TEXT`; `address TEXT`; `notes TEXT`.
+- `created_by TEXT REFERENCES users(id) ON DELETE SET NULL`.
+- `created_at`, `updated_at`: TEXT NOT NULL, DEFAULT `datetime('now')`.
+
+**`company_settings`**
+- `company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE`.
+- `settings_json TEXT NOT NULL DEFAULT '{}'`.
+- `updated_by TEXT REFERENCES users(id) ON DELETE SET NULL`.
+- `updated_at TEXT NOT NULL DEFAULT datetime('now')`.
+
+**`audit_logs`**
+- `id TEXT PRIMARY KEY`.
+- `company_id TEXT REFERENCES companies(id) ON DELETE CASCADE`.
+- `actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL`.
+- `action TEXT NOT NULL`; `entity_type TEXT`; `entity_id TEXT`.
+- `metadata_json TEXT NOT NULL DEFAULT '{}'`; `ip_address TEXT`.
+- `created_at TEXT NOT NULL DEFAULT datetime('now')`.
+
+**`auth_rate_limits`**
+- `rate_key TEXT PRIMARY KEY`.
+- `window_started_at INTEGER NOT NULL`.
+- `attempts INTEGER NOT NULL DEFAULT 0`.
+- `updated_at TEXT NOT NULL DEFAULT strftime('%Y-%m-%dT%H:%M:%fZ','now')`.
+
+**`password_reset_tokens`**
+- `id TEXT PRIMARY KEY`; `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
+- `token_hash TEXT NOT NULL UNIQUE`; `expires_at TEXT NOT NULL`; `used_at TEXT`.
+- `created_at TEXT NOT NULL DEFAULT strftime('%Y-%m-%dT%H:%M:%fZ','now')`.
+
+**`orders`**
+- `id TEXT PRIMARY KEY`; `company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE`.
+- `customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL`.
+- `quote_id TEXT REFERENCES quotes(id) ON DELETE SET NULL`.
+- `assigned_to TEXT REFERENCES company_members(id) ON DELETE SET NULL`.
+- `created_by TEXT REFERENCES users(id) ON DELETE SET NULL`.
+- `scheduled_at TEXT`; `address TEXT`; `service_type TEXT`.
+- `details_json TEXT NOT NULL DEFAULT '{}'`.
+- `total REAL NOT NULL DEFAULT 0 CHECK(total >= 0)`.
+- `status TEXT NOT NULL DEFAULT 'new'`, CHECK `new|scheduled|in_progress|completed|cancelled`.
+- `notes TEXT`; `amount_rub INTEGER NOT NULL DEFAULT 0 CHECK(amount_rub >= 0)`.
+- `created_at`, `updated_at`: TEXT NOT NULL, DEFAULT `datetime('now')`.
+
+**`quotes`**
+- `id TEXT PRIMARY KEY`; `company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE`.
+- `customer_id TEXT REFERENCES customers(id) ON DELETE SET NULL`.
+- `created_by TEXT REFERENCES users(id) ON DELETE SET NULL`.
+- Видимые поля: `service_type TEXT NOT NULL DEFAULT 'regular'`, `area REAL NOT NULL DEFAULT 0`, `rooms INTEGER NOT NULL DEFAULT 0 CHECK(rooms >= 0)`, `bathrooms INTEGER NOT NULL DEFAULT 0 CHECK(bathrooms >= 0)`.
+- `details_json TEXT NOT NULL DEFAULT '{}'`; `subtotal REAL NOT NULL DEFAULT 0 CHECK(subtotal >= 0)`; `total REAL NOT NULL DEFAULT 0 CHECK(total >= 0)`.
+- `currency TEXT NOT NULL DEFAULT 'RUB'`.
+- `status TEXT NOT NULL DEFAULT 'draft'`, CHECK `draft|sent|accepted|rejected|expired`.
+- `valid_until TEXT`; `created_at`, `updated_at`: TEXT NOT NULL, DEFAULT `datetime('now')`.
+- Дополнительные legacy-поля видны в конце DDL: `cleaning_type TEXT`, `area_m2 REAL`, `amount_rub INTEGER`, `calculation_json TEXT`.
+- В первой строке блока quotes нижняя часть перекрыта полосой прокрутки, поэтому имя поля между `service_type` и `rooms` следует подтвердить машинным экспортом перед созданием финального DDL. На изображении читается начало `area...`; в документации выше оно нормализовано как `area` только как предварительная расшифровка.
+
+**`sessions`**
+- `id TEXT PRIMARY KEY`; `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
+- `active_company_id TEXT REFERENCES companies(id) ON DELETE SET NULL`.
+- `token_hash TEXT NOT NULL UNIQUE`; `expires_at TEXT NOT NULL`.
+- `last_seen_at TEXT NOT NULL DEFAULT datetime('now')`.
+- `created_at TEXT NOT NULL DEFAULT datetime('now')`.
+
+**`d1_migrations`**
+- `id INTEGER PRIMARY KEY AUTOINCREMENT`; `name TEXT UNIQUE`.
+- `applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`.
+
+### 10.2. Служебная таблица Cloudflare
+
+`_cf_KV` (`key TEXT PRIMARY KEY, value BLOB`, WITHOUT ROWID) присутствует в `sqlite_master`. Это внутренняя таблица Cloudflare, не часть прикладной схемы КлинингКальк; не переносить её в PostgreSQL baseline без отдельного подтверждения назначения и владельца данных.
+
+### 10.3. Сверка и оставшиеся проверки
+
+- На скриншотах присутствуют 12 прикладных таблиц: companies, users, company_members, invitations, customers, quotes, orders, sessions, audit_logs, company_settings, auth_rate_limits, password_reset_tokens; отдельно видна d1_migrations.
+- Подтверждены критичные FK: `orders.assigned_to → company_members(id)`, а не `users(id)`; `orders.quote_id → quotes(id)`; tenant-owned records в основном удаляются каскадно при удалении компании.
+- Подтверждены уникальности `users.email COLLATE NOCASE`, `companies.slug`, `company_members(company_id,user_id)`, токенов сессий/приглашений/reset и ключа rate limit.
+- SQLite хранит timestamps преимущественно как TEXT, а `auth_rate_limits.window_started_at` как INTEGER. PostgreSQL mapping должен учитывать фактические форматы и не менять семантику локального `orders.scheduled_at`.
+- Изображения не дают надёжно прочитать одну строку поля quotes из-за перекрытия полосой прокрутки. Перед финальным PostgreSQL DDL нужно уточнить её точное имя через один короткий запрос к `pragma_table_info('quotes')` или отдельный скриншот строки без перекрытия. Также требуется проверить `PRAGMA foreign_key_list`/ `index_list` и уникальные autoindexes машинно-читаемым способом.
+- Никакие данные не читались и не менялись; это только структура. PostgreSQL baseline пока не запускать, Cloudflare Preview и production не переключать.
