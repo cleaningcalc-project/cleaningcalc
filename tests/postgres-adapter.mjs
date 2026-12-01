@@ -20,6 +20,7 @@ test("translates the SQLite date and collation expressions used by the API", () 
     "INSERT INTO sessions(expires_at) VALUES (CURRENT_TIMESTAMP + INTERVAL '30 days')"
   );
   assert.match(translateSqliteSql("SELECT unixepoch()"), /EXTRACT\(EPOCH FROM CURRENT_TIMESTAMP\)/);
+  assert.throws(() => translateSqliteSql("SELECT strftime('%s','now')"), /Unsupported SQLite date function/);
 });
 
 function fakePool({ failAt } = {}) {
@@ -90,4 +91,20 @@ test("batch rolls back and releases its connection after a statement failure", a
     "ROLLBACK",
     "RELEASE"
   ]);
+});
+
+test("maps PostgreSQL duplicate user-email violations to the existing API error contract", async () => {
+  const duplicate = Object.assign(new Error("duplicate key"), {
+    code: "23505",
+    constraint: "users_email_lower_unique"
+  });
+  const pool = {
+    async query() { throw duplicate; },
+    async connect() { throw new Error("not used"); }
+  };
+  const db = createPostgresD1Adapter(pool);
+  await assert.rejects(
+    () => db.prepare("INSERT INTO users(email) VALUES (?)").bind("same@example.test").run(),
+    /UNIQUE constraint failed: users.email/
+  );
 });
