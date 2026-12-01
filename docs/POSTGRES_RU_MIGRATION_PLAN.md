@@ -140,3 +140,8 @@
 - Не реализованы PostgreSQL schema/migrations, Pool lifecycle, Node.js HTTP runtime, secrets, deployment и реальные PostgreSQL integration tests.
 - Необходимо отдельно проверить нормализацию email, timestamp/timezone mapping, error mapping для unique violations и transaction concurrency.
 - До успешного полного набора PostgreSQL integration tests и юридического production gate переключение не выполнять.
+
+
+## Результат статического SQL-аудита
+
+Создан отдельный отчёт `docs/POSTGRES_SQL_COMPATIBILITY_AUDIT.md`. Он фиксирует runtime SQLite-зависимости, несовместимость health endpoint и миграций, требования к временным типам, email uniqueness и конкурентным транзакциям. Отчёт является статическим; фактическая схема Preview D1 всё ещё должна быть выгружена до проектирования PostgreSQL DDL.
