@@ -114,3 +114,64 @@ functions/api/health.js проверяет наличие ожидаемых т�
 
 ### Ограничения
 Скриншоты дают визуально читаемые части DDL, но не дают полного текста каждой таблицы. Для `company_settings`, `customers.created_by`, `audit_logs.created_at` и некоторых закрытых краями строк не фиксируются неразборчивые детали. Не считать этот раздел полноценным экспортом схемы или доказательством списка применённых миграций: для этого отдельно нужен результат SELECT из `d1_migrations`. PostgreSQL baseline пока не создаётся до получения точного списка индексов и миграционной истории.
+
+
+## 8. История миграций и индексы по скриншотам Console (2026-12-01)
+
+### 8.1. История d1_migrations
+
+На скриншоте результата запроса видны все 10 записей истории, в следующем порядке:
+
+| Порядок | Имя миграции |
+|---:|---|
+| 1 | `0001_initial.sql` |
+| 2 | `0001_initial_saas_schema.sql` |
+| 3 | `0002_auth_rate_limits.sql` |
+| 4 | `0003_session_company_context.sql` |
+| 5 | `0004_company_settings.sql` |
+| 6 | `0005_legacy_schema_compatibility.sql` |
+| 7 | `0006_order_amount_compatibility.sql` |
+| 8 | `0007_saas_constraints_and_relationships.sql` |
+| 9 | `0008_rate_limit_schema_alignment.sql` |
+| 10 | `0009_password_reset_tokens.sql` |
+
+Это подтверждает, что обе миграции с префиксом 0001 действительно записаны в истории D1, причём `0001_initial.sql` предшествует `0001_initial_saas_schema.sql`. Следовательно, нельзя считать SaaS-файл вторым полноценным baseline: при уже созданных таблицах его `CREATE TABLE IF NOT EXISTS` не заменяет определения, созданные первым файлом. Для определения итоговой структуры нужно учитывать последующие ALTER/rebuild миграции, особенно 0005 и 0007.
+
+На скриншоте значения третьего столбца для миграций показаны как 1–10. Само значение времени `applied_at` в читаемом виде не представлено, поэтому временные метки здесь не фиксируются.
+
+### 8.2. Имена видимых пользовательских индексов
+
+На скриншотах читаются следующие имена индексов:
+
+- `idx_audit_company_created`
+- `idx_auth_rate_limits_updated`
+- `idx_customers_company`
+- `idx_customers_company_created`
+- `idx_invitations_company_email`
+- `idx_members_company_role`
+- `idx_members_user`
+- `idx_orders_assigned`
+- `idx_orders_company_status`
+- `idx_password_reset_expiry`
+- `idx_password_reset_user_created`
+- `idx_quotes_company`
+- `idx_quotes_company_created`
+- `idx_sessions_active_company`
+- `idx_sessions_user_expiry`
+
+По читаемым фрагментам DDL можно точно подтвердить только следующие выражения:
+
+- `idx_sessions_active_company`: `sessions(active_company_id)`.
+- `idx_members_user`: `company_members(user_id)`.
+- `idx_orders_assigned`: `orders(assigned_to, status)`.
+- `idx_password_reset_user_created`: `password_reset_tokens(user_id, created_at DESC)`.
+
+Остальные определения на скриншотах обрезаны по правому краю. Их точные столбцы, порядок столбцов, сортировку и возможные WHERE-предикаты не восстанавливать по названию индекса.
+
+### 8.3. Ограничения визуальной выгрузки
+
+Скриншоты подтверждают полный список из 10 записей миграционной истории и перечисленные имена видимых пользовательских индексов. Они не являются машинно-читаемым экспортом: большая часть SQL определений индексов обрезана, а полный набор autoindex/unique constraints отдельно не представлен.
+
+До создания PostgreSQL DDL остаётся получить текстовые, не обрезанные определения индексов и при необходимости сверить все таблицы через `PRAGMA index_list` и `PRAGMA index_info`. В частности, нельзя механически переносить SQLite partial indexes или collation semantics без проверки их точного DDL и соответствующего PostgreSQL поведения.
+
+Эти скриншоты не показывают строки данных бизнес-таблиц; дальнейшая работа остаётся на уровне схемы. Не выполнять миграции, не менять данные и не подключать PostgreSQL к Preview/production на основании визуальной выгрузки.
