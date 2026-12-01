@@ -1,0 +1,26 @@
+name: PostgreSQL adapter unit tests
+
+on:
+  push:
+    branches:
+      - ru-postgres-migration-plan
+  pull_request:
+    branches:
+      - ru-postgres-migration-plan
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  adapter-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check adapter JavaScript syntax
+        run: node --check functions/_lib/postgres-d1-adapter.js
+      - name: Run PostgreSQL adapter unit tests
+        run: node --test tests/postgres-adapter.mjs
