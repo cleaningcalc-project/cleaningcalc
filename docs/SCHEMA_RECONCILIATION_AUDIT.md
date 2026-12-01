@@ -309,7 +309,7 @@ functions/api/health.js проверяет наличие ожидаемых т�
 - `status TEXT NOT NULL DEFAULT 'draft'`, CHECK `draft|sent|accepted|rejected|expired`.
 - `valid_until TEXT`; `created_at`, `updated_at`: TEXT NOT NULL, DEFAULT `datetime('now')`.
 - Дополнительные legacy-поля видны в конце DDL: `cleaning_type TEXT`, `area_m2 REAL`, `amount_rub INTEGER`, `calculation_json TEXT`.
-- В первой строке блока quotes нижняя часть перекрыта полосой прокрутки, поэтому имя поля между `service_type` и `rooms` следует подтвердить машинным экспортом перед созданием финального DDL. На изображении читается начало `area...`; в документации выше оно нормализовано как `area` только как предварительная расшифровка.
+- Ранее имя поля площади в DDL quotes было частично перекрыто. Неоднозначность окончательно разрешена отдельным read-only запросом `PRAGMA table_info(quotes)`: поле cid=5 называется `area`; отдельное legacy-поле `area_m2` присутствует с cid=17. См. раздел 11.
 
 **`sessions`**
 - `id TEXT PRIMARY KEY`; `user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE`.
@@ -334,3 +334,41 @@ functions/api/health.js проверяет наличие ожидаемых т�
 - SQLite хранит timestamps преимущественно как TEXT, а `auth_rate_limits.window_started_at` как INTEGER. PostgreSQL mapping должен учитывать фактические форматы и не менять семантику локального `orders.scheduled_at`.
 - Изображения не дают надёжно прочитать одну строку поля quotes из-за перекрытия полосой прокрутки. Перед финальным PostgreSQL DDL нужно уточнить её точное имя через один короткий запрос к `pragma_table_info('quotes')` или отдельный скриншот строки без перекрытия. Также требуется проверить `PRAGMA foreign_key_list`/ `index_list` и уникальные autoindexes машинно-читаемым способом.
 - Никакие данные не читались и не менялись; это только структура. PostgreSQL baseline пока не запускать, Cloudflare Preview и production не переключать.
+
+
+## 11. Уточнение структуры quotes по PRAGMA table_info (2026-12-01)
+
+Получен read-only результат PRAGMA table_info(quotes) в трёх последовательных скриншотах. Он устраняет ранее отмеченную неоднозначность имени поля площади: поле с cid=5 называется **area**, тип REAL, NOT NULL, DEFAULT 0. Отдельное legacy-поле area_m2 действительно присутствует в конце таблицы, cid=17, тип REAL, nullable.
+
+Полный видимый список колонок и атрибутов:
+
+| cid | column | type | notnull | default | pk |
+|---:|---|---|---:|---|---:|
+| 0 | id | TEXT | 0 | NULL | 1 |
+| 1 | company_id | TEXT | 1 | NULL | 0 |
+| 2 | customer_id | TEXT | 0 | NULL | 0 |
+| 3 | created_by | TEXT | 0 | NULL | 0 |
+| 4 | service_type | TEXT | 1 | 'regular' | 0 |
+| 5 | area | REAL | 1 | 0 | 0 |
+| 6 | rooms | INTEGER | 1 | 0 | 0 |
+| 7 | bathrooms | INTEGER | 1 | 0 | 0 |
+| 8 | details_json | TEXT | 1 | '{}' | 0 |
+| 9 | subtotal | REAL | 1 | 0 | 0 |
+| 10 | total | REAL | 1 | 0 | 0 |
+| 11 | currency | TEXT | 1 | 'RUB' | 0 |
+| 12 | status | TEXT | 1 | 'draft' | 0 |
+| 13 | valid_until | TEXT | 0 | NULL | 0 |
+| 14 | created_at | TEXT | 1 | datetime('now') | 0 |
+| 15 | updated_at | TEXT | 1 | datetime('now') | 0 |
+| 16 | cleaning_type | TEXT | 0 | NULL | 0 |
+| 17 | area_m2 | REAL | 0 | NULL | 0 |
+| 18 | amount_rub | INTEGER | 0 | NULL | 0 |
+| 19 | calculation_json | TEXT | 0 | NULL | 0 |
+
+Важно: PRAGMA table_info подтверждает имена, типы, nullability, defaults и PK, но не показывает CHECK constraints, foreign keys и индексы. Для quotes ранее по sqlite_master визуально подтверждались CHECK для rooms, bathrooms, subtotal, total и status; FK customer_id/created_by с ON DELETE SET NULL и company_id с ON DELETE CASCADE.
+
+Не объединять area и area_m2 при импорте автоматически. Сохранить оба поля в черновой схеме до отдельной проверки runtime использования legacy-полей.
+
+### Вывод и оставшиеся проверки
+
+Неоднозначность quotes разрешена. Это всё ещё визуально полученный результат, а не машинно-читаемый экспорт всей базы. Для утверждения PostgreSQL baseline остаётся проверить runtime использование legacy-полей и формально сверить foreign keys/unique constraints по всем таблицам. Не запускать миграции против существующих баз.
