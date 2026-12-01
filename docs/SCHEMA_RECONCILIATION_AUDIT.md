@@ -57,3 +57,60 @@ functions/api/health.js проверяет наличие ожидаемых т�
 Это частичная визуальная расшифровка скриншотов, а не машинно-читаемый полный экспорт. Не все таблицы и фрагменты показаны; в частности, по имеющимся изображениям нельзя надёжно восстановить полные определения `companies`, `company_members`, `customers`, `company_settings`, `audit_logs`, `auth_rate_limits` и `d1_migrations`. Некоторые поля в длинных строках требуют повторной проверки из-за обрезки на границах скриншотов.
 
 Поэтому фактическая Preview D1 уже подтверждает ключевые связи SaaS-модели и несколько legacy/SaaS особенностей, но этой выборки ещё недостаточно для создания безопасного PostgreSQL baseline. Следующий read-only этап — получить DDL недостающих таблиц отдельно, а также точные выражения индексов и историю `d1_migrations`. Не запускать миграции и не менять данные в Preview или production на основании одной этой частичной выгрузки.
+
+
+## 7. Дополнительная фактическая Preview D1 выгрузка (скриншоты 2026-12-01)
+
+По следующим скриншотам уточнены определения ещё нескольких таблиц. Как и в разделе 6, SQL показан порциями по 60 символов; восстановленные фрагменты ниже фиксируют только читаемые части.
+
+### companies
+- `id` TEXT PRIMARY KEY; `name` TEXT NOT NULL; `slug` TEXT NOT NULL UNIQUE.
+- `status` TEXT NOT NULL DEFAULT 'active', CHECK: `active`, `suspended`, `deleted`.
+- `plan` TEXT NOT NULL DEFAULT 'trial'.
+- `created_at` и `updated_at` TEXT NOT NULL с DEFAULT `datetime('now')`.
+- `phone`, `city` — TEXT nullable.
+- `timezone` TEXT NOT NULL DEFAULT 'Europe/Moscow'.
+
+### company_members
+- `id` TEXT PRIMARY KEY.
+- `company_id` TEXT NOT NULL REFERENCES `companies(id)` ON DELETE CASCADE.
+- `user_id` TEXT NOT NULL REFERENCES `users(id)` ON DELETE CASCADE.
+- `role` TEXT NOT NULL, CHECK: `owner`, `admin`, `manager`, `cleaner`.
+- `status` TEXT NOT NULL DEFAULT 'active', CHECK: `active`, `invited`, `disabled`.
+- `created_at`, `updated_at` TEXT NOT NULL, defaults use `datetime('now')`.
+- UNIQUE(`company_id`, `user_id`).
+
+### company_settings
+- `company_id` TEXT PRIMARY KEY REFERENCES `companies(id)` ON DELETE CASCADE.
+- Видны поля `settings_json` с JSON default и `updated_by` со ссылкой на `users(id)` ON DELETE SET NULL.
+- `updated_at` TEXT NOT NULL DEFAULT `datetime('now')`.
+- Точный текст default `settings_json` и весь DDL требуют машинно-читаемого подтверждения: соответствующий фрагмент на скриншоте частично закрыт/неразборчив.
+
+### customers
+- `id` TEXT PRIMARY KEY.
+- `company_id` TEXT NOT NULL REFERENCES `companies(id)` ON DELETE CASCADE.
+- `name` TEXT NOT NULL; `phone`, `email`, `address`, `notes` — TEXT.
+- `created_by` TEXT REFERENCES `users(id)` (действие ON DELETE на видимом фрагменте неразборчиво).
+- `created_at`, `updated_at` TEXT NOT NULL DEFAULT `datetime('now')`.
+
+### audit_logs
+- `id` TEXT PRIMARY KEY.
+- `company_id` REFERENCES `companies(id)` ON DELETE CASCADE.
+- `actor_user_id` REFERENCES `users(id)` ON DELETE SET NULL.
+- `action` TEXT NOT NULL; `entity_type`, `entity_id` — TEXT.
+- `metadata_json` TEXT NOT NULL с JSON default; `ip_address` — TEXT.
+- `created_at` TEXT NOT NULL; точное выражение DEFAULT на скриншоте обрезано.
+
+### auth_rate_limits
+- `rate_key` TEXT PRIMARY KEY.
+- `window_started_at` INTEGER NOT NULL.
+- `attempts` INTEGER NOT NULL DEFAULT 0.
+- `updated_at` TEXT NOT NULL DEFAULT через `strftime('%Y-%m-%dT%H:%M:%fZ','now')`.
+
+### d1_migrations
+- `id` INTEGER PRIMARY KEY AUTOINCREMENT.
+- `name` TEXT UNIQUE.
+- `applied_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL.
+
+### Ограничения
+Скриншоты дают визуально читаемые части DDL, но не дают полного текста каждой таблицы. Для `company_settings`, `customers.created_by`, `audit_logs.created_at` и некоторых закрытых краями строк не фиксируются неразборчивые детали. Не считать этот раздел полноценным экспортом схемы или доказательством списка применённых миграций: для этого отдельно нужен результат SELECT из `d1_migrations`. PostgreSQL baseline пока не создаётся до получения точного списка индексов и миграционной истории.
