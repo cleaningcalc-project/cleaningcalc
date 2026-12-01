@@ -56,6 +56,9 @@ export function translateSqliteSql(sql) {
   // Emails are normalized to lowercase on write. Removing this SQLite-only
   // collation is safe for those normalized columns; ORDER BY becomes portable.
   translated = translated.replace(/\s+COLLATE\s+NOCASE/gi, "");
+  if (/\b(?:strftime|unixepoch)\s*\(/i.test(translated)) {
+    throw new Error("Unsupported SQLite date function in PostgreSQL adapter SQL");
+  }
   return translatePlaceholders(translated);
 }
 
