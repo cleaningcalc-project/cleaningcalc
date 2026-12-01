@@ -29,8 +29,14 @@ export async function onRequestPatch({request,env,params}) {
       const allowedTransition = order.status==="scheduled" && body.status==="in_progress"
         || order.status==="in_progress" && body.status==="completed";
       if (!allowedTransition) return json({error:"This order cannot be changed to the requested status"},409);
-      await env.DB.prepare("UPDATE orders SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND company_id=?")
-        .bind(body.status,params.id,auth.session.company_id).run();
+      const result = await env.DB.prepare(
+        "UPDATE orders SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND company_id=? AND assigned_to=? AND status=?"
+      ).bind(body.status,params.id,auth.session.company_id,auth.session.membership_id,order.status).run();
+      // Re-check assignment and current status atomically: a manager may reassign
+      // the order after the initial read but before this update executes.
+      if (Number(result.meta?.changes || 0) !== 1) {
+        return json({error:"Order assignment or status changed. Refresh and try again."},409);
+      }
     } else {
       if (!hasRole(auth.session,["owner","admin","manager"])) return forbidden();
       if (body.status!==undefined && !STATUSES.includes(body.status)) return json({error:"Invalid order status"},400);
