@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
+import { createPostgresD1Adapter } from "../functions/_lib/postgres-d1-adapter.js";
 
 const { Pool } = pg;
 const connectionString = process.env.PG_TEST_URL;
