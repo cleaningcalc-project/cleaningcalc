@@ -120,3 +120,23 @@
 ## Текущая рекомендация
 
 Сначала завершить этапы A и B в отдельной ветке. Не подключать платный VPS, пока data access layer и PostgreSQL schema не готовы, а стоимость и юридические условия размещения не проверены. Текущая рабочая ветка saas-preview-d1-config и её Preview остаются нетронутыми.
+
+## Текущая реализация адаптера (первый изолированный шаг)
+
+В ветке добавлен `functions/_lib/postgres-d1-adapter.js`. Он принимает снаружи Pool-совместимый объект node-postgres и предоставляет используемый приложением поднабор D1 API:
+
+- `prepare().bind().first()`
+- `prepare().bind().all()`
+- `prepare().bind().run()`
+- `batch()` с BEGIN/COMMIT/ROLLBACK на одном соединении
+
+Адаптер преобразует позиционные `?` placeholders в `$1, $2...`, текущие варианты SQLite `strftime(..., 'now')`, `strftime(..., 'now', '+N days')`, `unixepoch()` и удаляет SQLite-only `COLLATE NOCASE`. Email в существующих write paths нормализуется в lowercase; это допущение обязательно проверить при подготовке PostgreSQL schema и импорте данных.
+
+Добавлены unit tests в `tests/postgres-adapter.mjs` и отдельный workflow `.github/workflows/postgres-adapter-tests.yml`.
+
+Ограничения текущего шага:
+- Адаптер пока не подключён к API и не влияет на Cloudflare Preview.
+- Это compatibility shim для уже просмотренного SQL, а не полноценный SQL parser. Перед использованием нужно прогнать инвентаризацию всего SQL и покрыть каждую конструкцию тестом.
+- Не реализованы PostgreSQL schema/migrations, Pool lifecycle, Node.js HTTP runtime, secrets, deployment и реальные PostgreSQL integration tests.
+- Необходимо отдельно проверить нормализацию email, timestamp/timezone mapping, error mapping для unique violations и transaction concurrency.
+- До успешного полного набора PostgreSQL integration tests и юридического production gate переключение не выполнять.
