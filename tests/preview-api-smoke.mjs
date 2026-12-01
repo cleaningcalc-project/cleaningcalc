@@ -45,6 +45,15 @@ async function waitForHealth() {
 }
 
 await waitForHealth();
+
+const pageResponse = await fetch(base + "/", { redirect: "manual" });
+assert.equal(pageResponse.status, 200, "Preview homepage must load");
+const csp = pageResponse.headers.get("content-security-policy") || "";
+assert.match(csp, /default-src 'self'/, "Preview must send a restrictive Content-Security-Policy");
+assert.equal(pageResponse.headers.get("x-content-type-options"), "nosniff");
+assert.equal(pageResponse.headers.get("x-frame-options"), "DENY");
+assert.equal(pageResponse.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+
 const suffix = crypto.randomUUID().slice(0, 10);
 
 const ownerA = await request("/api/auth/register", {
