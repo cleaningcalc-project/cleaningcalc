@@ -372,3 +372,45 @@ functions/api/health.js проверяет наличие ожидаемых т�
 ### Вывод и оставшиеся проверки
 
 Неоднозначность quotes разрешена. Это всё ещё визуально полученный результат, а не машинно-читаемый экспорт всей базы. Для утверждения PostgreSQL baseline остаётся проверить runtime использование legacy-полей и формально сверить foreign keys/unique constraints по всем таблицам. Не запускать миграции против существующих баз.
+
+
+## 12. Повторная фактическая сверка Preview D1 (2026-12-03)
+
+Получены новые скриншоты Cloudflare D1 Console для базы `cleaningcalc-saas-test`. Запросы были read-only: чтение `sqlite_master` и `d1_migrations`; бизнес-строки не запрашивались.
+
+### 12.1. Точная история миграций
+
+Результат `SELECT id, name, applied_at FROM d1_migrations ORDER BY id` показывает 11 записей:
+
+| id | name | applied_at |
+|---:|---|---|
+| 1 | `0001_initial.sql` | `2026-11-29 17:00:46` |
+| 2 | `0001_initial_saas_schema.sql` | `2026-11-29 17:00:46` |
+| 3 | `0002_auth_rate_limits.sql` | `2026-11-29 17:00:46` |
+| 4 | `0003_session_company_context.sql` | `2026-11-29 18:30:38` |
+| 5 | `0004_company_settings.sql` | `2026-11-29 18:30:38` |
+| 6 | `0005_legacy_schema_compatibility.sql` | `2026-11-29 19:11:06` |
+| 7 | `0006_order_amount_compatibility.sql` | `2026-11-29 19:16:06` |
+| 8 | `0007_saas_constraints_and_relationships.sql` | `2026-11-29 19:17:50` |
+| 9 | `0008_rate_limit_schema_alignment.sql` | `2026-11-29 19:20:35` |
+| 10 | `0009_password_reset_tokens.sql` | `2026-11-30 15:47:39` |
+| 11 | `0010_one_time_token_claims.sql` | `2026-12-02 21:46:46` |
+
+Таким образом, ранее зафиксированная история из 10 миграций (раздел 8) была актуальна для выгрузки 2026-12-01, но теперь устарела: в Preview применена дополнительная миграция `0010_one_time_token_claims.sql`.
+
+### 12.2. Подтверждение claim_nonce в фактическом DDL
+
+В новых скриншотах `sqlite_master` видны следующие поля:
+
+- `invitations.claim_nonce TEXT`;
+- `password_reset_tokens.claim_nonce TEXT`.
+
+Это согласуется с миграцией `0010_one_time_token_claims.sql` и с назначением одноразового атомарного захвата токенов. Скриншоты также показывают фактические DDL таблиц `orders`, `quotes`, `sessions`, `users`, `companies`, `company_members`, `company_settings`, `customers`, `d1_migrations`, `invitations`, `password_reset_tokens`, `audit_logs` и `auth_rate_limits` в результирующем наборе `sqlite_master`. Визуально читаемые части DDL подтверждают SaaS-роли, связи заказов с `company_members`, совместимые legacy-поля `quotes` и `orders`, а также claim nonce в двух token-таблицах.
+
+### 12.3. Значение для PostgreSQL-переноса
+
+- PostgreSQL draft должен учитывать миграцию 0010 и оба поля `claim_nonce`; текущий черновик уже содержит эти поля, что согласуется с фактическим Preview D1.
+- Наличие колонок подтверждено, но одной выгрузки `sqlite_master` недостаточно, чтобы доказать полную эквивалентность конкурентной семантики захвата токенов. Нужны проверки SQL-последовательностей и конкурентных сценариев на реальной D1 и PostgreSQL.
+- Это подтверждение относится только к изолированной Preview D1 `cleaningcalc-saas-test`. Production D1 не открывалась и не изменялась.
+- Следующие read-only проверки для формального закрытия аудита: `PRAGMA foreign_key_list(...)`, `PRAGMA index_list(...)`, `PRAGMA index_info(...)` для всех прикладных таблиц; отдельно проверить уникальные autoindexes и точные CHECK constraints. Не запускать DDL или миграции в Preview/production в рамках этого аудита.
+
