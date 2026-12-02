@@ -1,6 +1,7 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../../_lib/http.js";
 import { enforceRateLimit, newSessionToken, sha256 } from "../../../_lib/auth.js";
 import { sendEmail, appBaseUrl, emailShell } from "../../../_lib/email.js";
+import { createDataAccess } from "../../../_lib/data-access.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -15,13 +16,12 @@ export async function onRequestPost({ request, env }) {
       return json({ error: "Too many attempts. Try again later." }, 429);
     }
     const body = await readJson(request);
+    const data=createDataAccess(env.DB);
     const email = cleanText(body.email, 254).toLowerCase();
     if (!EMAIL_RE.test(email)) return json({ error: "Enter a valid email address" }, 400);
 
     const baseUrl = appBaseUrl(request, env);
-    const user = await env.DB.prepare(
-      "SELECT id,email,full_name FROM users WHERE email=? COLLATE NOCASE AND status='active' LIMIT 1"
-    ).bind(email).first();
+    const user = await data.fetchOne("SELECT id,email,full_name FROM users WHERE email=? COLLATE NOCASE AND status='active' LIMIT 1", [email]);
 
     // Keep the response identical whether or not an account exists.
     if (user) {
@@ -29,9 +29,9 @@ export async function onRequestPost({ request, env }) {
       const tokenHash = await sha256(token);
       const resetId = crypto.randomUUID();
       const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
-      await env.DB.batch([
-        env.DB.prepare("UPDATE password_reset_tokens SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND used_at IS NULL").bind(user.id),
-        env.DB.prepare("INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(resetId,user.id,tokenHash,expiresAt)
+      await data.executeBatch([
+        {sql:"UPDATE password_reset_tokens SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND used_at IS NULL",params:[user.id]},
+        {sql:"INSERT INTO password_reset_tokens (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)",params:[resetId,user.id,tokenHash,expiresAt]}
       ]);
       const resetUrl = baseUrl + "/?passwordResetToken=" + encodeURIComponent(token) + "#account";
       const html = emailShell("Сброс пароля", "<p>Здравствуйте.</p>" +
