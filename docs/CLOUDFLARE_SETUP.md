@@ -18,18 +18,16 @@
 
 Не удаляйте и не очищайте существующие базы.
 
-## 3. Подключение только к Preview
+## 3. Раздельные D1 bindings через Wrangler
 
-1. Откройте Pages project → Settings → Functions.
-2. Найдите **D1 database bindings**.
-3. Добавьте binding:
-   - Variable name: `DB`
-   - D1 database: `cleaningcalc-v2-preview`
-   - Environment: **Preview** (не Production).
-4. Сохраните изменения.
-5. Убедитесь, что Production binding не изменился и production branch остаётся `main`.
+В корне репозитория добавлен `wrangler.jsonc`. Он задаёт `DB` отдельно для двух Pages environments:
 
-Если в интерфейсе Cloudflare для Pages bindings доступен только общий список переменных, проверьте настройки именно Preview environment. Не направляйте Preview на production database.
+- **Preview** → `cleaningcalc-v2-preview` (`96778c5f-91bb-42ef-ba82-c03cb024cf5a`).
+- **Production** → `cleaningcalc-main-db-2026` (`4f718cae-4b5a-45c1-ac98-9aeda9eb6c6b`).
+
+Конфигурация добавлена в рабочую ветку `feature/saas-foundation`, не в `main`. Она предназначена для Preview-проверки. `wrangler.jsonc` становится источником конфигурации Pages для полей, которые в нём заданы; перед будущим merge нужно убедиться, что имя Pages-проекта `cleaningcalc`, output directory `.` и оба database ID совпадают с настройками Dashboard.
+
+Не создавайте второй binding `DB` через Dashboard поверх уже существующего. Не меняйте Production binding вручную. После Preview deployment проверьте `/api/health` и убедитесь, что запросы Preview используют тестовую базу.
 
 ## 4. Применение миграций
 
