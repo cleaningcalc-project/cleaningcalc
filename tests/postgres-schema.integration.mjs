@@ -33,6 +33,13 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
   for (const name of ["companies","users","company_members","invitations","customers","quotes","orders","sessions","audit_logs","auth_rate_limits","company_settings","password_reset_tokens"]) {
     assert.ok(names.has(name), "missing table " + name);
   }
+  for (const [table, column] of [["invitations","claim_nonce"],["password_reset_tokens","claim_nonce"]]) {
+    const claimColumn = await pool.query(
+      "SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 AND column_name=$2",
+      [table, column]
+    );
+    assert.equal(claimColumn.rowCount, 1, table + " must contain " + column);
+  }
 
   const cols = await pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='quotes'");
   const quoteColumns = new Set(cols.rows.map(row => row.column_name));
