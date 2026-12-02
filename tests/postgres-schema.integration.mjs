@@ -21,6 +21,8 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
 
   const db = createPostgresD1Adapter(pool);
   const data = createDataAccess(db);
+  assert.equal(await data.checkSchema({ companies: ["id", "name", "slug"], users: ["id", "email"] }), true);
+  assert.equal(await data.checkSchema({ companies: ["id", "column_that_does_not_exist"] }), false);
   const contractMissing = await data.fetchOne("SELECT id FROM companies WHERE id=?", ["missing"]);
   assert.equal(contractMissing, null);
   const contractInsert = await data.execute(
