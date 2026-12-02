@@ -7,13 +7,14 @@ function fakeD1() {
   const db = {
     calls,
     prepare(sql) {
-      return {
+      const statement = {
         sql, params: [],
-        bind(...params) { return { sql, params }; },
+        bind(...params) { this.params = params; return this; },
         async first() { calls.push(["first", sql, this.params]); return { id: 7 }; },
         async all() { calls.push(["all", sql, this.params]); return { results: [{ id: 8 }] }; },
         async run() { calls.push(["run", sql, this.params]); return { success: true }; }
       };
+      return statement;
     },
     async batch(statements) { calls.push(["batch", statements]); return [{ success: true }]; }
   };
