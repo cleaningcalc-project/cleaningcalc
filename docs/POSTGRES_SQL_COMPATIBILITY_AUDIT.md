@@ -208,3 +208,19 @@ ALTER TABLE invitations ADD COLUMN claim_nonce TEXT;
 Точный файл `migrations/0010_one_time_token_claims.sql` найден в Preview-ветке и скопирован без изменений в `ru-postgres-migration-plan`. Локальный CI теперь применяет его после `0009`. Это восстанавливает schema baseline для локальной D1 API suite.
 
 **Ограничение остаётся:** runtime endpoints ещё не используют `claim_nonce`; наличие колонки не устраняет конкурентное потребление токена. Следующий кодовый этап — перевести password reset и invitation acceptance на уникальный nonce с проверкой, что только запрос-владелец продолжает последующие операции, и покрыть это конкурентными API tests. До завершения этого этапа не считать одноразовые токены полностью защищёнными от race condition.
+
+
+## 11. Исправление конкурентного потребления одноразовых токенов — 2026-12-03
+
+Разделы 7.4, 9.2, 9.4 и 10 выше отражают состояние до security fix и не должны трактоваться как описание текущего runtime-кода. На текущем commit реализовано следующее:
+
+- `functions/api/auth/password/reset.js` создаёт уникальный `claimNonce` для каждого запроса. Первым statement в batch выполняется условный UPDATE строки reset token: токен должен быть неиспользованным, без claim_nonce и неистёкшим. Изменение пароля и удаление сессий выполняются только при совпадении того же nonce.
+- `functions/api/invitations/accept.js` применяет такой же условный claim для обеих ветвей: пользователь уже вошёл в систему или создаёт учётную запись по приглашению. Создание/активация membership, установка active company и создание session проверяются через тот же claim_nonce.
+- API integration suite проверяет повторное использование приглашения и два одновременных запроса на принятие одного приглашения: ровно один должен получить 200, другой — 410; после этого должна существовать ровно одна membership.
+- PostgreSQL 16 integration suite отдельно проверяет конкурентный claim для reset token и invitation, а также что только один nonce становится владельцем каждой строки. Она также проверяет транзакционные сценарии завершения reset и invitation.
+
+Проверка GitHub Actions для commit `bddbecb3590c23d006b8b5df2f945929662ac09b`: [workflow run 46997413249](https://github.com/cleaningcalc-project/cleaningcalc/actions/runs/46997413249) — **SUCCESS**. Успешны JavaScript syntax, полные Pages API integration tests на локальной D1, data access contract tests, adapter unit tests и PostgreSQL 16 schema integration tests.
+
+В ходе этих проверок выявлена и исправлена регрессия в регулярном выражении email в invitation acceptance: корректный адрес отклонялся из-за неверного экранирования. Исправление вошло в commit, указанный выше, и полный CI после него прошёл.
+
+**Ограничения:** CI подтверждает тестовые сценарии на локальной D1 и PostgreSQL 16, но не является нагрузочным тестом production и не доказывает полную API parity для PostgreSQL runtime. PostgreSQL adapter по-прежнему не подключён к API, Preview или production. Production rollout, перенос данных, полная проверка API на PostgreSQL, почтовая доставка и пользовательские сценарии email reset/invitation в реальном провайдере не подтверждены.
