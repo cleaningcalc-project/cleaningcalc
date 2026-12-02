@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
 import { createPostgresD1Adapter } from "../functions/_lib/postgres-d1-adapter.js";
+import { createDataAccess } from "../functions/_lib/data-access.js";
 
 const { Pool } = pg;
 const connectionString = process.env.PG_TEST_URL;
@@ -19,6 +20,23 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
   });
 
   const db = createPostgresD1Adapter(pool);
+  const data = createDataAccess(db);
+  const contractMissing = await data.fetchOne("SELECT id FROM companies WHERE id=?", ["missing"]);
+  assert.equal(contractMissing, null);
+  const contractInsert = await data.execute(
+    "INSERT INTO companies(id,name,slug) VALUES (?,?,?)",
+    ["contract-company", "Contract Company", "contract-company"]
+  );
+  assert.equal(contractInsert.meta.changes, 1);
+  const contractRows = await data.fetchMany("SELECT id,name FROM companies WHERE id=?", ["contract-company"]);
+  assert.equal(contractRows[0].name, "Contract Company");
+  await data.executeBatch([
+    { sql: "UPDATE companies SET city=? WHERE id=?", params: ["Moscow", "contract-company"] },
+    { sql: "UPDATE companies SET city=? WHERE id=?", params: ["SPb", "contract-company"] }
+  ]);
+  const contractUpdated = await data.fetchOne("SELECT city FROM companies WHERE id=?", ["contract-company"]);
+  assert.equal(contractUpdated.city, "SPb");
+  await pool.query("DELETE FROM companies WHERE id=$1", ["contract-company"]);
   const missing = await db.prepare("SELECT id FROM companies WHERE id=?").bind("missing").first();
   assert.equal(missing, null);
   const batchResult = await db.batch([
