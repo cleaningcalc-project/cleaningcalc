@@ -1,3 +1,5 @@
+import { createDataAccess } from "./data-access.js";
+
 const SESSION_COOKIE = "ck_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 // Cloudflare Workers WebCrypto rejects PBKDF2 iteration counts above 100,000.
@@ -60,7 +62,8 @@ export async function getSession(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token || !env.DB) return null;
   const tokenHash = await sha256(token);
-  const row = await env.DB.prepare(`
+  const data=createDataAccess(env.DB);
+  const row = await data.fetchOne(`
     SELECT s.id AS session_id, s.active_company_id,
            u.id AS user_id, u.email, u.full_name, u.phone,
            cm.company_id, cm.role, c.name AS company_name, cm.id AS membership_id
@@ -71,21 +74,22 @@ export async function getSession(request, env) {
     WHERE s.token_hash = ? AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')
       AND u.status = 'active'
     LIMIT 1
-  `).bind(tokenHash).first();
+  `, [tokenHash]);
   if (!row) return null;
-  await env.DB.prepare("UPDATE sessions SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").bind(row.session_id).run();
+  await data.execute("UPDATE sessions SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?", [row.session_id]);
   return row;
 }
 export async function enforceRateLimit(request, env, scope, maxAttempts) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const key = await sha256(scope + ":" + ip);
-  await env.DB.prepare(`
+  const data=createDataAccess(env.DB);
+  await data.execute(`
     INSERT INTO auth_rate_limits (rate_key, window_started_at, attempts) VALUES (?, unixepoch(), 1)
     ON CONFLICT(rate_key) DO UPDATE SET
       attempts = CASE WHEN window_started_at < unixepoch() - 900 THEN 1 ELSE attempts + 1 END,
-      window_started_at = CASE WHEN window_started_at < unixepoch() - 900 THEN unixepoch() ELSE window_started_at END,
+      window_started_at = CASE WHEN window_started_at < unixepoch() - 900 THEN unixepoch() ELSE attempts + 1 END,
       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-  `).bind(key).run();
-  const row = await env.DB.prepare("SELECT attempts FROM auth_rate_limits WHERE rate_key = ?").bind(key).first();
+  `, [key]);
+  const row = await data.fetchOne("SELECT attempts FROM auth_rate_limits WHERE rate_key = ?", [key]);
   return Number(row?.attempts || 0) <= maxAttempts;
 }
