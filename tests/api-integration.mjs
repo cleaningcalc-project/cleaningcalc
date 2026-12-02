@@ -368,6 +368,34 @@ const isolatedInvitations = await request("/api/invitations/list", { cookie: oth
 await expectStatus(isolatedInvitations, 200, "second company invitation list");
 assert.equal(isolatedInvitations.data.invitations.length, 0, "Invitation list must be scoped to the active company");
 assert.equal(isolatedCustomers.data.customers.length, 0, "Tenant must not see another company's customers");
+const isolatedTeam = await request("/api/team", { cookie: otherCookie });
+await expectStatus(isolatedTeam, 200, "second company team directory");
+assert.equal(isolatedTeam.data.members.length, 1, "Tenant team directory must contain only its own owner");
+const crossTenantTeamUpdate = await request("/api/team/" + cleaner.membership_id, {
+  method: "PATCH", cookie: otherCookie, body: { role: "manager" }
+});
+await expectStatus(crossTenantTeamUpdate, 404, "tenant cannot change another company's membership");
+const crossTenantTeamDelete = await request("/api/team/" + cleaner.membership_id, {
+  method: "DELETE", cookie: otherCookie
+});
+await expectStatus(crossTenantTeamDelete, 404, "tenant cannot disable another company's membership");
+const crossTenantCustomerDelete = await request("/api/customers/" + customer.data.customer.id, {
+  method: "DELETE", cookie: otherCookie
+});
+await expectStatus(crossTenantCustomerDelete, 404, "tenant cannot delete another company's customer");
+const otherSettingsBefore = await request("/api/settings", { cookie: otherCookie });
+await expectStatus(otherSettingsBefore, 200, "second company settings");
+assert.deepEqual(otherSettingsBefore.data.settings, {}, "Tenant must not see another company's settings");
+const otherSettings = {
+  rates: { regular: 200, general: 250, after: 300 },
+  extras: { windows: 20, fridge: 30, oven: 40, balcony: 50, ironing: 60, supplies: 70 },
+  profile: { company: "Other tenant", phone: "", city: "", validDays: 7 }
+};
+const otherSettingsSaved = await request("/api/settings", { method: "PUT", cookie: otherCookie, body: { settings: otherSettings } });
+await expectStatus(otherSettingsSaved, 200, "save second company settings independently");
+const originalSettingsStillIsolated = await request("/api/settings", { cookie: ownerCookie });
+await expectStatus(originalSettingsStillIsolated, 200, "read first company settings after second tenant update");
+assert.deepEqual(originalSettingsStillIsolated.data.settings, settings, "Second tenant settings update must not affect first tenant");
 const crossTenantCustomerUpdate = await request("/api/customers/" + customer.data.customer.id, {
   method: "PATCH", cookie: otherCookie,
   body: { name: "Cross-tenant attack", phone: "", email: "", address: "", notes: "" }
