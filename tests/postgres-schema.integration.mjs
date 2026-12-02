@@ -92,16 +92,17 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const claim = await client.query("UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id='r1' AND used_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING user_id");
-      if (claim.rowCount !== 1) { await client.query('ROLLBACK'); return false; }
-      await client.query("UPDATE users SET password_hash=$1 WHERE id=$2", [newHash, claim.rows[0].user_id]);
-      await client.query("DELETE FROM sessions WHERE user_id=$1", [claim.rows[0].user_id]);
+      const claimNonce = crypto.randomUUID();
+      const claim = await client.query("UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP, claim_nonce=$1 WHERE id='r1' AND used_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING user_id, claim_nonce", [claimNonce]);
+      if (claim.rowCount !== 1 || claim.rows[0].claim_nonce !== claimNonce) { await client.query('ROLLBACK'); return false; }
+      await client.query("UPDATE users SET password_hash=$1 WHERE id=$2 AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id='r1' AND claim_nonce=$3)", [newHash, claim.rows[0].user_id, claimNonce]);
+      await client.query("DELETE FROM sessions WHERE user_id=$1 AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id='r1' AND claim_nonce=$2)", [claim.rows[0].user_id, claimNonce]);
       await client.query('COMMIT');
       return true;
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
   };
-  await pool.query("UPDATE password_reset_tokens SET used_at=NULL WHERE id='r1'");
+  await pool.query("UPDATE password_reset_tokens SET used_at=NULL, claim_nonce=NULL WHERE id='r1'");
   const resets = await Promise.all([resetPasswordTransaction('hash-a'), resetPasswordTransaction('hash-b')]);
   assert.equal(resets.filter(Boolean).length, 1);
   const password = await pool.query("SELECT password_hash FROM users WHERE id='u1'");
@@ -114,9 +115,10 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const claim = await client.query("UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE id='i2' AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING company_id,role");
-      if (claim.rowCount !== 1) { await client.query('ROLLBACK'); return false; }
-      await client.query("INSERT INTO company_members(id,company_id,user_id,role,status) VALUES ($1,$2,$3,$4,'active')", [memberId, claim.rows[0].company_id, userId, claim.rows[0].role]);
+      const claimNonce = crypto.randomUUID();
+      const claim = await client.query("UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP, claim_nonce=$1 WHERE id='i2' AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING company_id,role,claim_nonce", [claimNonce]);
+      if (claim.rowCount !== 1 || claim.rows[0].claim_nonce !== claimNonce) { await client.query('ROLLBACK'); return false; }
+      await client.query("INSERT INTO company_members(id,company_id,user_id,role,status) SELECT $1,$2,$3,$4,'active' WHERE EXISTS (SELECT 1 FROM invitations WHERE id='i2' AND claim_nonce=$5)", [memberId, claim.rows[0].company_id, userId, claim.rows[0].role, claimNonce]);
       await client.query('COMMIT');
       return true;
     } catch (error) { await client.query('ROLLBACK'); throw error; }
