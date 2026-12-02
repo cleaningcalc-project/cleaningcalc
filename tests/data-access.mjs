@@ -55,3 +55,42 @@ test("rejects malformed dependencies and batches", async () => {
   await assert.rejects(data.executeBatch([{ sql: "SELECT 1", params: "bad" }]), /Batch/);
   await assert.rejects(data.fetchOne("SELECT 1", "bad"), /params/);
 });
+
+test("checkSchema validates required tables and columns through native D1 metadata", async () => {
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async all() {
+          calls.push(sql);
+          if (sql.includes("sqlite_master")) return { results: [{ name: "companies" }] };
+          return { results: [{ name: "id" }, { name: "name" }] };
+        }
+      };
+    },
+    async batch() { return []; }
+  };
+  const data = createDataAccess(db);
+  assert.equal(await data.checkSchema({ companies: ["id", "name"] }), true);
+  assert.equal(await data.checkSchema({ companies: ["id", "missing_column"] }), false);
+  assert.equal(await data.checkSchema({ missing_table: ["id"] }), false);
+  assert.equal(calls.length, 5);
+});
+
+test("checkSchema delegates metadata inspection to a backend adapter", async () => {
+  let received;
+  const db = {
+    async inspectSchema(schema) { received = schema; return true; },
+    prepare() { throw new Error("SQL fallback must not be used"); },
+    async batch() { return []; }
+  };
+  const required = { companies: ["id", "name"] };
+  assert.equal(await createDataAccess(db).checkSchema(required), true);
+  assert.deepEqual(received, required);
+});
+
+test("checkSchema rejects unsafe schema identifiers", async () => {
+  const data = createDataAccess(fakeD1());
+  await assert.rejects(data.checkSchema({ "companies; DROP TABLE users": ["id"] }), /Invalid required schema/);
+});
