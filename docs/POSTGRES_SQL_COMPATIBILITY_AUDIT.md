@@ -161,9 +161,14 @@ SQLite-зависимость health endpoint из раздела 2.1 устра
 - миграции `0002`–`0009`;
 - `0010_one_time_token_claims.sql` с датой применения 2026-12-02 21:46:46.
 
-При этом в ветке `ru-postgres-migration-plan` на момент проверки каталог `migrations/` содержит только файлы `0001`–`0009`; файл `0010_one_time_token_claims.sql` отсутствует. Workflow `.github/workflows/postgres-adapter-tests.yml` также применяет в локальном D1 только `0001`–`0009`.
+При первичной проверке в ветке `ru-postgres-migration-plan` файл `0010_one_time_token_claims.sql` отсутствовал, а CI применял только `0001`–`0009`. Файл найден в ветке `saas-preview-d1-config`; его точное содержимое:
 
-**Это подтверждённое расхождение репозитория и тестовой D1.** Нельзя считать локальные API integration tests точным воспроизведением текущей Preview D1, пока не восстановлено и не сверено точное содержимое migration 0010. Не создавать migration 0010 заново по догадке: она уже отмечена применённой в Cloudflare и её точный SQL пока не получен.
+```sql
+ALTER TABLE password_reset_tokens ADD COLUMN claim_nonce TEXT;
+ALTER TABLE invitations ADD COLUMN claim_nonce TEXT;
+```
+
+Файл восстановлен в `ru-postgres-migration-plan` без изменения SQL, commit `dac145fd03c00e333cb96276ffc86afb5d98081f`. Workflow CI обновлён для применения миграции `0010`, commit `b775e1895cfacc1ad7d23e03a0796537b2263983`. Это исправляет расхождение локальной D1 test setup по истории миграций. Успешный запуск workflow после этих изменений ещё требуется подтвердить.
 
 ### 9.2. Колонки одноразового claim
 
@@ -196,3 +201,10 @@ SQLite-зависимость health endpoint из раздела 2.1 устра
 4. Получить нижнюю часть результата `pragma_foreign_key_check`, чтобы подтвердить отсутствие фактических нарушений.
 5. Не запускать новые миграции на Preview/production, не подключать PostgreSQL adapter к runtime и не менять production до завершения сверки и отдельного согласования.
 
+
+
+## 10. Восстановление migration 0010 в ветке миграции
+
+Точный файл `migrations/0010_one_time_token_claims.sql` найден в Preview-ветке и скопирован без изменений в `ru-postgres-migration-plan`. Локальный CI теперь применяет его после `0009`. Это восстанавливает schema baseline для локальной D1 API suite.
+
+**Ограничение остаётся:** runtime endpoints ещё не используют `claim_nonce`; наличие колонки не устраняет конкурентное потребление токена. Следующий кодовый этап — перевести password reset и invitation acceptance на уникальный nonce с проверкой, что только запрос-владелец продолжает последующие операции, и покрыть это конкурентными API tests. До завершения этого этапа не считать одноразовые токены полностью защищёнными от race condition.
