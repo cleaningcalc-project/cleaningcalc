@@ -36,8 +36,8 @@ jobs:
           node-version: 22
       - name: Install pinned PostgreSQL test driver
         run: npm install --no-save --package-lock=false pg@8.16.3
-      - name: Check adapter JavaScript syntax
-        run: node --check functions/_lib/postgres-d1-adapter.js
+      - name: Check application JavaScript syntax
+        run: find functions -type f -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Run data access contract tests
         run: node --test tests/data-access.mjs
       - name: Run adapter unit tests
