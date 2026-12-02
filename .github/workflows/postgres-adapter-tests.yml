@@ -38,6 +38,8 @@ jobs:
         run: npm install --no-save --package-lock=false pg@8.16.3
       - name: Check adapter JavaScript syntax
         run: node --check functions/_lib/postgres-d1-adapter.js
+      - name: Run data access contract tests
+        run: node --test tests/data-access.mjs
       - name: Run adapter unit tests
         run: node --test tests/postgres-adapter.mjs
       - name: Run real PostgreSQL schema integration tests
