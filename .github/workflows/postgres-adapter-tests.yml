@@ -38,6 +38,43 @@ jobs:
         run: npm install --no-save --package-lock=false pg@8.16.3
       - name: Check application JavaScript syntax
         run: find functions -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: Run full Pages API integration tests against local D1
+        run: |
+          cat > wrangler.jsonc <<'EOF'
+          {
+            "name": "cleaningcalc-test",
+            "compatibility_date": "2026-11-29",
+            "pages_build_output_dir": ".",
+            "d1_databases": [{
+              "binding": "DB",
+              "database_name": "cleaningcalc-test-db",
+              "database_id": "00000000-0000-0000-0000-000000000000",
+              "migrations_dir": "migrations"
+            }]
+          }
+          EOF
+          state_dir=/tmp/cleaningcalc-wrangler-state
+          mkdir -p "$state_dir"
+          for migration in migrations/000{1..9}_*.sql; do
+            npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file "$migration"
+          done
+          npx --yes wrangler@4 pages dev . --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
+          echo $! > /tmp/cleaningcalc-pages-dev.pid
+          trap 'kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" 2>/dev/null || true; rm -f wrangler.jsonc' EXIT
+          ready=0
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8788/api/health > /tmp/cleaningcalc-health.json 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            cat /tmp/cleaningcalc-pages-dev.log
+            exit 1
+          fi
+          cat /tmp/cleaningcalc-health.json
+          node tests/api-integration.mjs
       - name: Run data access contract tests
         run: node --test tests/data-access.mjs
       - name: Run adapter unit tests
