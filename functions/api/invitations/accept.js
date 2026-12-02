@@ -2,7 +2,7 @@ import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js
 import { getSession, hashPassword, newSessionToken, sha256, sessionCookie, enforceRateLimit } from "../../_lib/auth.js";
 import { createDataAccess } from "../../_lib/data-access.js";
 
-const EMAIL_RE=/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function onRequestPost({request,env}) {
   if (!env.DB) return json({error:"Database is not configured"},503);
