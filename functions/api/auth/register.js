@@ -1,5 +1,6 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
 import { hashPassword, newSessionToken, sha256, sessionCookie, enforceRateLimit } from "../../_lib/auth.js";
+import { createDataAccess } from "../../_lib/data-access.js";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function makeSlug(name) {
   const base = name.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 36) || "company";
@@ -11,6 +12,7 @@ export async function onRequestPost({ request, env }) {
   try {
     if (!await enforceRateLimit(request, env, "register", 5)) return json({ error: "Too many attempts. Try again later." }, 429);
     const body = await readJson(request);
+    const data=createDataAccess(env.DB);
     const email = cleanText(body.email, 254).toLowerCase();
     const password = typeof body.password === "string" ? body.password : "";
     const fullName = cleanText(body.fullName, 100);
@@ -23,12 +25,12 @@ export async function onRequestPost({ request, env }) {
     const membershipId = crypto.randomUUID(), sessionId = crypto.randomUUID();
     const token = newSessionToken(), passwordHash = await hashPassword(password), tokenHash = await sha256(token);
     const slug = makeSlug(companyName);
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO users (id,email,password_hash,full_name,phone) VALUES (?,?,?,?,?)").bind(userId,email,passwordHash,fullName,phone || null),
-      env.DB.prepare("INSERT INTO companies (id,name,slug,phone) VALUES (?,?,?,?)").bind(companyId,companyName,slug,phone || null),
-      env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role) VALUES (?,?,?,'owner')").bind(membershipId,companyId,userId),
-      env.DB.prepare("INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) VALUES (?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(sessionId,userId,companyId,tokenHash),
-      env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,'company.created','company',?)").bind(crypto.randomUUID(),companyId,userId,companyId)
+    await data.executeBatch([
+      {sql:"INSERT INTO users (id,email,password_hash,full_name,phone) VALUES (?,?,?,?,?)",params:[userId,email,passwordHash,fullName,phone || null]},
+      {sql:"INSERT INTO companies (id,name,slug,phone) VALUES (?,?,?,?)",params:[companyId,companyName,slug,phone || null]},
+      {sql:"INSERT INTO company_members (id,company_id,user_id,role) VALUES (?,?,?,'owner')",params:[membershipId,companyId,userId]},
+      {sql:"INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) VALUES (?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))",params:[sessionId,userId,companyId,tokenHash]},
+      {sql:"INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,'company.created','company',?)",params:[crypto.randomUUID(),companyId,userId,companyId]}
     ]);
     return json({ ok:true, user:{id:userId,email,fullName}, company:{id:companyId,name:companyName}, role:"owner" },201,{"set-cookie":sessionCookie(token)});
   } catch (error) {
