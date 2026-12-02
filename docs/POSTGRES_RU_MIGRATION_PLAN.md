@@ -152,3 +152,18 @@
 В PostgreSQL schema draft добавлены `claim_nonce` в `invitations` и `password_reset_tokens`. Реальные PostgreSQL 16 integration tests используют отдельный UUID для каждого конкурентного запроса, атомарный `UPDATE ... RETURNING` и проверяют, что password/session/membership statements связаны с claim marker победившего запроса. Проверенный commit: `f3995395595c4282b00d75ebec1ce2fcc0998976`; CI run: [46979574073](https://github.com/cleaningcalc-project/cleaningcalc/actions/runs/46979574073) — SUCCESS.
 
 Это только подтверждение схемы и транзакционного паттерна в тесте. PostgreSQL adapter всё ещё не подключён к API, а действующие D1 endpoints остаются источником поведения для будущей миграции.
+
+
+## Этап B — первый контракт data access (2026-12-03)
+
+Добавлен `functions/_lib/data-access.js` с backend-neutral контрактом:
+- `fetchOne(sql, params)` — одна строка или null;
+- `fetchMany(sql, params)` — массив строк;
+- `execute(sql, params)` — результат записи;
+- `executeBatch([{sql, params}])` — пакет атомарных операций, атомарность обеспечивает конкретный адаптер.
+
+Контракт принимает D1-compatible adapter, поэтому текущий D1 Preview не меняется. PostgreSQL compatibility adapter уже предоставляет нужные низкоуровневые `prepare/bind/first/all/run/batch` операции и может быть обёрнут тем же контрактом без изменения API.
+
+Важно: интерактивный `transaction(callback)` намеренно не включён в общий контракт. D1 batch атомарен, но не предоставляет эквивалент транзакции с произвольными чтениями внутри callback. Добавлять такую возможность следует отдельной capability после выбора runtime и проектирования транзакционных сценариев, а не создавать ложное обещание переносимости.
+
+Добавлены `tests/data-access.mjs` (проверки параметров, результата fetchMany, записи, batch и валидации) и запуск этих тестов в PostgreSQL workflow. Первый этап B пока ограничен изоляцией контракта и тестами: API endpoint ещё не переведён на новый интерфейс, чтобы не смешивать архитектурное изменение с поведением работающего Preview. Следующий безопасный шаг — обёртка settings endpoint с сохранением D1 binding и сравнительные API-тесты.
