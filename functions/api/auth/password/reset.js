@@ -1,5 +1,6 @@
 import { json, readJson, requireSameOrigin } from "../../../_lib/http.js";
 import { enforceRateLimit, hashPassword, sha256 } from "../../../_lib/auth.js";
+import { createDataAccess } from "../../../_lib/data-access.js";
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "Database is not configured" }, 503);
@@ -9,6 +10,7 @@ export async function onRequestPost({ request, env }) {
       return json({ error: "Too many attempts. Try again later." }, 429);
     }
     const body = await readJson(request);
+    const data=createDataAccess(env.DB);
     const token = typeof body.token === "string" ? body.token : "";
     const password = typeof body.password === "string" ? body.password : "";
     if (token.length < 32 || token.length > 200) return json({ error: "Reset link is invalid or expired" }, 410);
@@ -16,17 +18,15 @@ export async function onRequestPost({ request, env }) {
       return json({ error: "Password must be 12–128 characters" }, 400);
     }
     const tokenHash = await sha256(token);
-    const record = await env.DB.prepare(
-      "SELECT id,user_id FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1"
-    ).bind(tokenHash).first();
+    const record = await data.fetchOne("SELECT id,user_id FROM password_reset_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [tokenHash]);
     if (!record) return json({ error: "Reset link is invalid or expired" }, 410);
 
     const passwordHash = await hashPassword(password);
     const usedAt = new Date().toISOString();
-    const results = await env.DB.batch([
-      env.DB.prepare("UPDATE password_reset_tokens SET used_at=? WHERE id=? AND token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(usedAt,record.id,tokenHash),
-      env.DB.prepare("UPDATE users SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)").bind(passwordHash,record.user_id,record.id,usedAt),
-      env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)").bind(record.user_id,record.id,usedAt)
+    const results = await data.executeBatch([
+      {sql:"UPDATE password_reset_tokens SET used_at=? WHERE id=? AND token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')",params:[usedAt,record.id,tokenHash]},
+      {sql:"UPDATE users SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)",params:[passwordHash,record.user_id,record.id,usedAt]},
+      {sql:"DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)",params:[record.user_id,record.id,usedAt]}
     ]);
     if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) {
       return json({ error: "Reset link is invalid or expired" }, 410);
