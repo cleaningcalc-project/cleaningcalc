@@ -187,6 +187,22 @@ const updatedCustomer = await request("/api/customers/" + customer.data.customer
   body: { name: "Integration Customer Updated", phone: "+79991112233" }
 });
 await expectStatus(updatedCustomer, 200, "update customer");
+const customerList = await request("/api/customers", { cookie: ownerCookie });
+await expectStatus(customerList, 200, "list company customers");
+assert.ok(customerList.data.customers.some(item => item.id === customer.data.customer.id && item.name === "Integration Customer Updated"), "Updated customer must appear in company CRM");
+const deletableCustomer = await request("/api/customers", {
+  method: "POST", cookie: ownerCookie,
+  body: { name: "Customer deletion permission test" }
+});
+await expectStatus(deletableCustomer, 201, "create customer for deletion permission test");
+const managerCustomerDeleteDenied = await request("/api/customers/" + deletableCustomer.data.customer.id, {
+  method: "DELETE", cookie: managerCookie
+});
+await expectStatus(managerCustomerDeleteDenied, 403, "manager cannot delete customers");
+const ownerCustomerDelete = await request("/api/customers/" + deletableCustomer.data.customer.id, {
+  method: "DELETE", cookie: ownerCookie
+});
+await expectStatus(ownerCustomerDelete, 200, "owner can delete customer");
 
 const quote = await request("/api/quotes", {
   method: "POST", cookie: ownerCookie,
