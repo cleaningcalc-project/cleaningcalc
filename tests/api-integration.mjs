@@ -355,6 +355,15 @@ const ordersAfterRemoval = await request("/api/orders", { cookie: ownerCookie })
 await expectStatus(ordersAfterRemoval, 200, "owner can still access orders after cleaner removal");
 const releasedOrder = ordersAfterRemoval.data.orders.find(item => item.id === pendingOrder.data.order.id);
 assert.equal(releasedOrder.assigned_to, null, "Removing cleaner must release their active assignments");
+const assignDisabledCleaner = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { assignedTo: cleaner.membership_id, amountRub: 650, address: "Disabled cleaner assignment test" }
+});
+await expectStatus(assignDisabledCleaner, 404, "cannot create order assigned to disabled cleaner");
+const updateDisabledCleanerAssignment = await request("/api/orders/" + unassignedOrder.data.order.id, {
+  method: "PATCH", cookie: ownerCookie, body: { assignedTo: cleaner.membership_id }
+});
+await expectStatus(updateDisabledCleanerAssignment, 409, "cannot assign disabled cleaner to existing order");
 
 const secondOwner = await request("/api/auth/register", {
   method: "POST",
