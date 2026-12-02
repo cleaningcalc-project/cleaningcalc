@@ -138,10 +138,17 @@
 - Адаптер пока не подключён к API и не влияет на Cloudflare Preview.
 - Это compatibility shim для уже просмотренного SQL, а не полноценный SQL parser. Перед использованием нужно прогнать инвентаризацию всего SQL и покрыть каждую конструкцию тестом.
 - Не реализованы PostgreSQL schema/migrations, Pool lifecycle, Node.js HTTP runtime, secrets, deployment и реальные PostgreSQL integration tests.
-- Необходимо отдельно проверить нормализацию email, timestamp/timezone mapping, error mapping для unique violations и transaction concurrency.
+- Проверены нормализация email в текущих write paths, базовый error mapping для unique violations и конкурентное потребление reset/invitation tokens через `claim_nonce` на PostgreSQL 16. Остаются обязательными: полный timestamp/timezone mapping, автоматический аудит всех SQL-запросов, API-level parity tests и rollback/failure injection для всех транзакционных сценариев.
 - До успешного полного набора PostgreSQL integration tests и юридического production gate переключение не выполнять.
 
 
 ## Результат статического SQL-аудита
 
 Создан отдельный отчёт `docs/POSTGRES_SQL_COMPATIBILITY_AUDIT.md`. Он фиксирует runtime SQLite-зависимости, несовместимость health endpoint и миграций, требования к временным типам, email uniqueness и конкурентным транзакциям. Отчёт является статическим; фактическая схема Preview D1 всё ещё должна быть выгружена до проектирования PostgreSQL DDL.
+
+
+## Обновление проверки конкурентных токенов — 2026-12-03
+
+В PostgreSQL schema draft добавлены `claim_nonce` в `invitations` и `password_reset_tokens`. Реальные PostgreSQL 16 integration tests используют отдельный UUID для каждого конкурентного запроса, атомарный `UPDATE ... RETURNING` и проверяют, что password/session/membership statements связаны с claim marker победившего запроса. Проверенный commit: `f3995395595c4282b00d75ebec1ce2fcc0998976`; CI run: [46979574073](https://github.com/cleaningcalc-project/cleaningcalc/actions/runs/46979574073) — SUCCESS.
+
+Это только подтверждение схемы и транзакционного паттерна в тесте. PostgreSQL adapter всё ещё не подключён к API, а действующие D1 endpoints остаются источником поведения для будущей миграции.
