@@ -38,6 +38,13 @@ const owner = await request("/api/auth/register", {
 await expectStatus(owner, 201, "owner registration");
 const ownerCookie = cookieFrom(owner);
 
+const login = await request("/api/auth/login", {
+  method: "POST",
+  body: { email: `owner-${suffix}@example.test`, password }
+});
+await expectStatus(login, 200, "owner login verifies newly registered password");
+cookieFrom(login);
+
 const me = await request("/api/auth/me", { cookie: ownerCookie });
 await expectStatus(me, 200, "owner session");
 assert.equal(me.data.role, "owner");
@@ -54,6 +61,14 @@ const invite = await request("/api/invitations", {
 });
 await expectStatus(invite, 201, "create cleaner invitation");
 assert.ok(invite.data.invitation?.token, "Invitation token must be returned once");
+const invitationList = await request("/api/invitations/list", { cookie: ownerCookie });
+await expectStatus(invitationList, 200, "owner can list company invitations");
+const listedInvite = invitationList.data.invitations.find(item => item.id === invite.data.invitation.id);
+assert.ok(listedInvite, "New invitation must appear in company invitation list");
+assert.equal(listedInvite.status, "pending", "New invitation status must be pending");
+assert.equal(listedInvite.email, `cleaner-${suffix}@example.test`);
+assert.equal("token" in listedInvite, false, "Invitation list must not expose raw tokens");
+assert.equal("token_hash" in listedInvite, false, "Invitation list must not expose token hashes");
 
 const accepted = await request("/api/invitations/accept", {
   method: "POST",
@@ -61,6 +76,19 @@ const accepted = await request("/api/invitations/accept", {
 });
 await expectStatus(accepted, 200, "accept cleaner invitation");
 const cleanerCookie = cookieFrom(accepted);
+const acceptedInvitationList = await request("/api/invitations/list", { cookie: ownerCookie });
+await expectStatus(acceptedInvitationList, 200, "owner can inspect accepted invitation status");
+assert.equal(acceptedInvitationList.data.invitations.find(item => item.id === invite.data.invitation.id)?.status, "accepted", "Accepted invitation status must update");
+const reusedInvitation = await request("/api/invitations/accept", {
+  method: "POST",
+  body: { token: invite.data.invitation.token, fullName: "Second Cleaner", password }
+});
+await expectStatus(reusedInvitation, 410, "invitation token cannot be reused");
+const duplicateCleanerInvite = await request("/api/invitations", {
+  method: "POST", cookie: ownerCookie,
+  body: { email: `cleaner-${suffix}@example.test`, role: "cleaner" }
+});
+await expectStatus(duplicateCleanerInvite, 409, "cannot invite an active member again");
 
 const managerInvite = await request("/api/invitations", {
   method: "POST", cookie: ownerCookie,
@@ -116,6 +144,13 @@ const forbiddenCustomers = await request("/api/customers", { cookie: cleanerCook
 await expectStatus(forbiddenCustomers, 403, "cleaner cannot access CRM");
 const managerTeam = await request("/api/team", { cookie: managerCookie });
 await expectStatus(managerTeam, 403, "manager cannot access team directory");
+const managerAssignees = await request("/api/team/assignees", { cookie: managerCookie });
+await expectStatus(managerAssignees, 200, "manager can load limited cleaner assignees");
+assert.ok(managerAssignees.data.assignees.some(member => member.membership_id === cleaner.membership_id), "Manager must see active cleaner assignees without full team access");
+const managerInvitationList = await request("/api/invitations/list", { cookie: managerCookie });
+await expectStatus(managerInvitationList, 403, "manager cannot list invitations");
+const cleanerInvitationList = await request("/api/invitations/list", { cookie: cleanerCookie });
+await expectStatus(cleanerInvitationList, 403, "cleaner cannot list invitations");
 const managerRoleChangeDenied = await request("/api/team/" + cleaner.membership_id, {
   method: "PATCH", cookie: managerCookie, body: { role: "manager" }
 });
@@ -134,6 +169,18 @@ const managerSettingsDenied = await request("/api/settings", {
   body: { settings: { rates: { regular: 100, general: 150, after: 180 }, extras: { windows: 100, fridge: 200, oven: 200, balcony: 100, ironing: 100, supplies: 150 }, profile: { company: "X", phone: "", city: "", validDays: 7 } } }
 });
 await expectStatus(managerSettingsDenied, 403, "manager cannot change company settings");
+const managerCreatedOrder = await request("/api/orders", {
+  method: "POST", cookie: managerCookie,
+  body: { customerId: customer.data.customer.id, amountRub: 3200, address: "Manager-created test order" }
+});
+await expectStatus(managerCreatedOrder, 201, "manager can create company orders");
+const managerOrders = await request("/api/orders", { cookie: managerCookie });
+await expectStatus(managerOrders, 200, "manager can list company orders");
+assert.ok(managerOrders.data.orders.some(item => item.id === managerCreatedOrder.data.order.id), "Manager must see orders in their active company");
+const managerSchedulesOrder = await request("/api/orders/" + managerCreatedOrder.data.order.id, {
+  method: "PATCH", cookie: managerCookie, body: { status: "scheduled" }
+});
+await expectStatus(managerSchedulesOrder, 200, "manager can update operational order status");
 
 const updatedCustomer = await request("/api/customers/" + customer.data.customer.id, {
   method: "PATCH", cookie: ownerCookie,
@@ -206,6 +253,25 @@ const cleanerOrders = await request("/api/orders", { cookie: cleanerCookie });
 await expectStatus(cleanerOrders, 200, "cleaner order list");
 assert.equal(cleanerOrders.data.orders.length, 1, "Cleaner sees only their assigned order");
 assert.equal(cleanerOrders.data.orders[0].id, orderId);
+const cleanerCannotCancel = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "cancelled" }
+});
+await expectStatus(cleanerCannotCancel, 409, "cleaner cannot cancel an assigned order");
+const cleanerCannotEditOrderFields = await request("/api/orders/" + orderId, {
+  method: "PATCH", cookie: cleanerCookie, body: { address: "Unauthorized address change" }
+});
+await expectStatus(cleanerCannotEditOrderFields, 409, "cleaner cannot edit order details");
+const verifyUnchangedOrder = await request("/api/orders", { cookie: ownerCookie });
+assert.equal(verifyUnchangedOrder.data.orders.find(item => item.id === orderId).address, null, "Rejected cleaner edit must not change the already-cleared order address");
+const unassignedOrder = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { amountRub: 700, address: "Unassigned test order" }
+});
+await expectStatus(unassignedOrder, 201, "create unassigned order");
+const cleanerCannotAccessUnassigned = await request("/api/orders/" + unassignedOrder.data.order.id, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "in_progress" }
+});
+await expectStatus(cleanerCannotAccessUnassigned, 403, "cleaner cannot update an unassigned order");
 
 const invalidSkip = await request("/api/orders/" + orderId, {
   method: "PATCH", cookie: cleanerCookie, body: { status: "completed" }
@@ -220,6 +286,22 @@ const finish = await request("/api/orders/" + orderId, {
   method: "PATCH", cookie: cleanerCookie, body: { status: "completed" }
 });
 await expectStatus(finish, 200, "cleaner completes order");
+
+// A cleaner must immediately lose the ability to advance an order after a
+// manager removes the assignment, even if the cleaner previously had access.
+const reassignedOrder = await request("/api/orders", {
+  method: "POST", cookie: ownerCookie,
+  body: { assignedTo: cleaner.membership_id, amountRub: 900, address: "Reassignment race test" }
+});
+await expectStatus(reassignedOrder, 201, "create order for reassignment test");
+const releaseAssignment = await request("/api/orders/" + reassignedOrder.data.order.id, {
+  method: "PATCH", cookie: ownerCookie, body: { assignedTo: null }
+});
+await expectStatus(releaseAssignment, 200, "owner removes cleaner assignment");
+const formerCleanerUpdate = await request("/api/orders/" + reassignedOrder.data.order.id, {
+  method: "PATCH", cookie: cleanerCookie, body: { status: "in_progress" }
+});
+await expectStatus(formerCleanerUpdate, 403, "former assignee cannot update released order");
 
 const pendingOrder = await request("/api/orders", {
   method: "POST", cookie: ownerCookie,
@@ -245,6 +327,9 @@ await expectStatus(secondOwner, 201, "second company registration");
 const otherCookie = cookieFrom(secondOwner);
 const isolatedCustomers = await request("/api/customers", { cookie: otherCookie });
 await expectStatus(isolatedCustomers, 200, "second company CRM");
+const isolatedInvitations = await request("/api/invitations/list", { cookie: otherCookie });
+await expectStatus(isolatedInvitations, 200, "second company invitation list");
+assert.equal(isolatedInvitations.data.invitations.length, 0, "Invitation list must be scoped to the active company");
 assert.equal(isolatedCustomers.data.customers.length, 0, "Tenant must not see another company's customers");
 const crossTenantCustomerUpdate = await request("/api/customers/" + customer.data.customer.id, {
   method: "PATCH", cookie: otherCookie,
@@ -261,9 +346,28 @@ const crossTenantQuoteCreate = await request("/api/quotes", {
   body: { customerId: null, cleaningType: "general", areaM2: 50, amountRub: 7000, calculation: { rooms: 2 } }
 });
 await expectStatus(crossTenantQuoteCreate, 201, "create quote in second company");
+
+const otherCompanyAssignees = await request("/api/team/assignees", { cookie: otherCookie });
+await expectStatus(otherCompanyAssignees, 200, "second company cleaner assignees");
+assert.equal(otherCompanyAssignees.data.assignees.length, 0, "Tenant must not see another company's cleaner assignees");
+const crossTenantAssigneeCreate = await request("/api/orders", {
+  method: "POST", cookie: otherCookie,
+  body: { assignedTo: cleaner.membership_id, amountRub: 1100 }
+});
+await expectStatus(crossTenantAssigneeCreate, 404, "tenant cannot assign another company's cleaner on order creation");
 const crossTenantOrderRead = await request("/api/orders", { cookie: otherCookie });
 await expectStatus(crossTenantOrderRead, 200, "second company order list");
 assert.equal(crossTenantOrderRead.data.orders.length, 0, "Tenant must not see another company's orders");
+const otherCompanyOrder = await request("/api/orders", {
+  method: "POST", cookie: otherCookie,
+  body: { amountRub: 1200 }
+});
+await expectStatus(otherCompanyOrder, 201, "create second-company order for assignment isolation test");
+const crossTenantAssigneeUpdate = await request("/api/orders/" + otherCompanyOrder.data.order.id, {
+  method: "PATCH", cookie: otherCookie,
+  body: { assignedTo: cleaner.membership_id }
+});
+await expectStatus(crossTenantAssigneeUpdate, 404, "tenant cannot assign another company's cleaner to an existing order");
 const crossTenantOrderUpdate = await request("/api/orders/" + orderId, {
   method: "PATCH", cookie: otherCookie, body: { status: "cancelled" }
 });
@@ -327,6 +431,30 @@ for (let attempt = 0; attempt < 11; attempt++) {
   if (attempt < 10) await expectStatus(invalid, 410, "invalid invitation rejected");
   else await expectStatus(invalid, 429, "invitation acceptance rate limited");
 }
+
+const csrfRejected = await fetch(base + "/api/customers", {
+  method: "POST",
+  headers: { "content-type": "application/json", cookie: ownerCookie, origin: "https://attacker.example" },
+  body: JSON.stringify({ name: "Cross-origin attempt" }),
+  redirect: "manual"
+});
+await expectStatus({ status: csrfRejected.status, data: {} }, 403, "reject cross-origin state change");
+
+const logout = await request("/api/auth/logout", { method: "POST", cookie: cookieFrom(login) });
+await expectStatus(logout, 200, "logout");
+const afterLogout = await request("/api/auth/me", { cookie: cookieFrom(login) });
+await expectStatus(afterLogout, 401, "logout invalidates session");
+
+const missingEmailConfig = await request("/api/auth/password/forgot", {
+  method: "POST",
+  body: { email: "someone@example.test" }
+});
+await expectStatus(missingEmailConfig, 503, "password reset requires configured email delivery");
+const invalidResetToken = await request("/api/auth/password/reset", {
+  method: "POST",
+  body: { token: "invalid-reset-token-value-00000000000000000000000000000000", password: "New-test-password-2026!" }
+});
+await expectStatus(invalidResetToken, 410, "reject invalid password reset token");
 
 const health = await request("/api/health");
 await expectStatus(health, 200, "D1 health");

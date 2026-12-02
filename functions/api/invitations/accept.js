@@ -20,6 +20,7 @@ export async function onRequestPost({request,env}) {
     const session=await getSession(request,env);
     let userId,userEmail,fullName,cookie=null;
     const acceptedAt=new Date().toISOString();
+    const claimNonce=crypto.randomUUID();
 
     if (session) {
       if (session.email.toLowerCase()!==invitation.email.toLowerCase()) return json({error:"Sign in with the email address this invitation was sent to"},403);
@@ -29,9 +30,9 @@ export async function onRequestPost({request,env}) {
       const active=await env.DB.prepare("SELECT id FROM company_members WHERE company_id=? AND user_id=? AND status='active'").bind(invitation.company_id,userId).first();
       if (active) return json({error:"You are already a member of this company"},409);
       const results=await env.DB.batch([
-        env.DB.prepare("UPDATE invitations SET accepted_at=? WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(acceptedAt,invitation.id,tokenHash),
-        env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role,status) SELECT ?,company_id,?,role,'active' FROM invitations WHERE id=? AND token_hash=? AND accepted_at=? ON CONFLICT(company_id,user_id) DO UPDATE SET role=excluded.role,status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),userId,invitation.id,tokenHash,acceptedAt),
-        env.DB.prepare("UPDATE sessions SET active_company_id=? WHERE id=? AND user_id=? AND EXISTS (SELECT 1 FROM invitations WHERE id=? AND accepted_at=?)").bind(invitation.company_id,session.session_id,userId,invitation.id,acceptedAt),
+        env.DB.prepare("UPDATE invitations SET accepted_at=?,claim_nonce=? WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(acceptedAt,claimNonce,invitation.id,tokenHash),
+        env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role,status) SELECT ?,company_id,?,role,'active' FROM invitations WHERE id=? AND token_hash=? AND claim_nonce=? ON CONFLICT(company_id,user_id) DO UPDATE SET role=excluded.role,status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),userId,invitation.id,tokenHash,claimNonce),
+        env.DB.prepare("UPDATE sessions SET active_company_id=? WHERE id=? AND user_id=? AND EXISTS (SELECT 1 FROM invitations WHERE id=? AND claim_nonce=?)").bind(invitation.company_id,session.session_id,userId,invitation.id,claimNonce),
         env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,?, 'invitation.accepted','invitation',? WHERE EXISTS (SELECT 1 FROM company_members WHERE company_id=? AND user_id=? AND status='active')").bind(crypto.randomUUID(),invitation.company_id,userId,invitation.id,invitation.company_id,userId)
       ]);
       if (Number(results[0]?.meta?.changes||0)!==1 || Number(results[1]?.meta?.changes||0)!==1 || Number(results[2]?.meta?.changes||0)!==1) return json({error:"Invitation was already used or expired"},410);
@@ -49,8 +50,8 @@ export async function onRequestPost({request,env}) {
       const sessionId=crypto.randomUUID();
       const results=await env.DB.batch([
         env.DB.prepare("INSERT INTO users (id,email,password_hash,full_name) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM invitations WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(userId,userEmail,passwordHash,fullName,invitation.id,tokenHash),
-        env.DB.prepare("UPDATE invitations SET accepted_at=? WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(acceptedAt,invitation.id,tokenHash),
-        env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role,status) SELECT ?,company_id,?,role,'active' FROM invitations WHERE id=? AND token_hash=? AND accepted_at=?").bind(crypto.randomUUID(),userId,invitation.id,tokenHash,acceptedAt),
+        env.DB.prepare("UPDATE invitations SET accepted_at=?,claim_nonce=? WHERE id=? AND token_hash=? AND accepted_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(acceptedAt,claimNonce,invitation.id,tokenHash),
+        env.DB.prepare("INSERT INTO company_members (id,company_id,user_id,role,status) SELECT ?,company_id,?,role,'active' FROM invitations WHERE id=? AND token_hash=? AND claim_nonce=?").bind(crypto.randomUUID(),userId,invitation.id,tokenHash,claimNonce),
         env.DB.prepare("INSERT INTO sessions (id,user_id,active_company_id,token_hash,expires_at) SELECT ?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days') WHERE EXISTS (SELECT 1 FROM company_members WHERE company_id=? AND user_id=? AND status='active')").bind(sessionId,userId,invitation.company_id,tokenDigest,invitation.company_id,userId),
         env.DB.prepare("INSERT INTO audit_logs (id,company_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,?, 'invitation.accepted','invitation',? WHERE EXISTS (SELECT 1 FROM company_members WHERE company_id=? AND user_id=? AND status='active')").bind(crypto.randomUUID(),invitation.company_id,userId,invitation.id,invitation.company_id,userId)
       ]);

@@ -1,0 +1,61 @@
+name: Apply SaaS migrations to isolated Preview D1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cleaningcalc-preview-d1-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate-preview-d1:
+    name: Migrate cleaningcalc-saas-test only
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+
+      - name: Verify the exact isolated D1 target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f wrangler.jsonc
+          node <<'NODE'
+          const fs = require('fs');
+          const config = JSON.parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+          const db = config.env?.preview?.d1_databases?.find(
+            item => item.binding === 'DB'
+          );
+          if (!db ||
+              db.database_name !== 'cleaningcalc-saas-test' ||
+              db.database_id !== '8aa2604c-0b90-4335-9217-d7b575b252eb') {
+            console.error('STOP: Preview D1 target does not match the approved test database.');
+            process.exit(1);
+          }
+          if (config.d1_databases?.length) {
+            console.error('STOP: unexpected top-level D1 binding detected.');
+            process.exit(1);
+          }
+          console.log('Verified isolated Preview D1:', db.database_name, db.database_id);
+          NODE
+
+      - name: Apply numbered migrations to Preview D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
+            echo "Required GitHub Actions secrets are missing."
+            echo "Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          npx --yes wrangler@4 d1 migrations list cleaningcalc-saas-test --remote --env preview --config wrangler.jsonc
+          npx --yes wrangler@4 d1 migrations apply cleaningcalc-saas-test --remote --env preview --config wrangler.jsonc
+
+      - name: Print next verification URL
+        run: echo "After migration, verify https://saas-preview-d1-config.cleaningcalc.pages.dev/api/health"

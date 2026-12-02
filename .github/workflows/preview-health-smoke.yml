@@ -1,0 +1,71 @@
+name: Preview live health smoke test
+
+on:
+  push:
+    branches:
+      - saas-preview-d1-config
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out Preview configuration
+        uses: actions/checkout@v4
+
+      - name: Diagnose Preview API and verify live D1 health
+        id: health
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The D1 migration workflow runs in parallel on the same branch push.
+          # Give it time to finish before checking the live Preview.
+          sleep 25
+          url="https://saas-preview-d1-config.cleaningcalc.pages.dev/api/health"
+          for attempt in $(seq 1 6); do
+            echo "Request $attempt/6: $url"
+            if code="$(curl --connect-timeout 5 --max-time 10 --silent --show-error --output /tmp/health-body.json --write-out '%{http_code}' "$url")"; then
+              echo "HTTP status: $code"
+              echo "Response body:"
+              cat /tmp/health-body.json || true
+              echo
+              if [ "$code" = "200" ]; then
+                BODY="$(cat /tmp/health-body.json)" node <<'NODE'
+          const data = JSON.parse(process.env.BODY);
+          if (data.ok !== true ||
+              data.database !== "connected" ||
+              data.schema !== "ready") {
+            console.error("Preview health check returned an unexpected state:", data);
+            process.exit(1);
+          }
+          console.log("Preview API and isolated D1 schema are ready.");
+          NODE
+                exit 0
+              fi
+            else
+              echo "Request failed at the network/transport layer."
+            fi
+            sleep 5
+          done
+          echo "Preview API did not return HTTP 200 with a ready D1 schema."
+          exit 1
+
+      - name: Inspect isolated D1 schema after health failure
+        if: failure()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 migrations list cleaningcalc-saas-test --remote --env preview --config wrangler.jsonc
+          for table in companies users company_members invitations customers quotes orders sessions audit_logs auth_rate_limits company_settings password_reset_tokens; do
+            echo "===== $table columns ====="
+            npx --yes wrangler@4 d1 execute cleaningcalc-saas-test --remote --env preview --config wrangler.jsonc --command "PRAGMA table_info($table)"
+            echo "===== $table row count ====="
+            npx --yes wrangler@4 d1 execute cleaningcalc-saas-test --remote --env preview --config wrangler.jsonc --command "SELECT COUNT(*) AS row_count FROM $table"
+          done

@@ -1,0 +1,32 @@
+name: Live Preview API smoke test
+
+on:
+  push:
+    branches:
+      - saas-preview-d1-config
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cleaningcalc-live-preview-smoke
+  cancel-in-progress: false
+
+jobs:
+  preview-api-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check out Preview branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Wait for isolated Preview API and run live integration smoke tests
+        env:
+          BASE_URL: https://saas-preview-d1-config.cleaningcalc.pages.dev
+        run: node tests/preview-api-smoke.mjs

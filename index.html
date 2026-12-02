@@ -75,7 +75,7 @@ main{padding:24px 0 50px}
 .toast{display:none;position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#183b30;color:#fff;padding:11px 16px;border-radius:11px;z-index:8;max-width:90%;text-align:center}
 .toast.show{display:block}
 .print-only{display:none}
-.auth-form{display:grid;gap:11px}.auth-form .field input,.auth-form select,.auth-form textarea{width:100%;border:1px solid #dbe5df;border-radius:11px;padding:12px;background:#fff;color:var(--ink)}.auth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.token-output{min-height:100px;resize:vertical}.team-member{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}.team-member small{display:block;color:var(--muted)}.team-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.team-actions select{border:1px solid var(--line);border-radius:8px;padding:8px;background:white}.team-actions button{border:1px solid var(--line);background:white;border-radius:8px;padding:8px;color:var(--green)}.account-company{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.account-company select{border:1px solid var(--line);border-radius:9px;padding:9px;background:#fff}@media(max-width:800px){.auth-grid{grid-template-columns:1fr}.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
+.auth-form{display:grid;gap:11px}.auth-form .field input,.auth-form select,.auth-form textarea{width:100%;border:1px solid #dbe5df;border-radius:11px;padding:12px;background:#fff;color:var(--ink)}.auth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.token-output{min-height:100px;resize:vertical}.team-member{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}.team-member small{display:block;color:var(--muted)}.team-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.team-actions select{border:1px solid var(--line);border-radius:8px;padding:8px;background:white}.team-actions button{border:1px solid var(--line);background:white;border-radius:8px;padding:8px;color:var(--green)}.invite-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.invite-actions .btn{width:auto;margin:0}.invite-meta{font-size:12px;color:var(--muted);margin-top:6px}.invite-status{font-weight:750}.invite-status.pending{color:#8a6415}.invite-status.accepted{color:var(--green)}.invite-status.expired{color:#9b3b32}.account-company{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.account-company select{border:1px solid var(--line);border-radius:9px;padding:9px;background:#fff}@media(max-width:800px){.auth-grid{grid-template-columns:1fr}.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
 @media(max-width:480px){.team-member{align-items:flex-start;flex-direction:column}.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}}
 @media print{body{background:#fff}.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}.page{display:none!important}#calculator.page{display:block!important}.layout{display:block}.summary{box-shadow:none;border:0}.sumhead{background:#fff;color:var(--ink);border-bottom:2px solid var(--green)}.sumhead small{color:var(--muted)}.sumbody{padding:18px 0}.print-only{display:block}.card{box-shadow:none}}
 </style>
@@ -252,6 +252,10 @@ main{padding:24px 0 50px}
 <div class="field"><label for="loginPassword">Пароль</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
 <button class="btn" type="submit">Войти</button>
 </form>
+<form class="auth-form" id="forgotPasswordForm" style="margin-top:14px">
+<div class="field"><label for="forgotEmail">Забыли пароль? Укажите email для получения ссылки</label><input id="forgotEmail" type="email" autocomplete="email" required></div>
+<button class="btn ghost" type="submit">Отправить ссылку для сброса</button>
+</form>
 </div>
 <div class="card">
 <h2>Создать компанию</h2>
@@ -273,6 +277,15 @@ main{padding:24px 0 50px}
 <div class="field"><label for="inviteName">Ваше имя (для нового аккаунта)</label><input id="inviteName" maxlength="100"></div>
 <div class="field"><label for="invitePassword">Пароль (для нового аккаунта, не менее 12 символов)</label><input id="invitePassword" type="password" minlength="12" maxlength="128" autocomplete="new-password"></div>
 <button class="btn secondary" type="submit">Принять приглашение</button>
+</form>
+</div>
+<div class="card">
+<h2>Новый пароль</h2>
+<p class="sub">Откройте ссылку из письма, введите новый пароль и сохраните его.</p>
+<form class="auth-form" id="resetPasswordForm">
+<div class="field"><label for="resetToken">Одноразовый токен сброса</label><input id="resetToken" autocomplete="off" required></div>
+<div class="field"><label for="resetNewPassword">Новый пароль (не менее 12 символов)</label><input id="resetNewPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>
+<button class="btn secondary" type="submit">Сохранить новый пароль</button>
 </form>
 </div>
 </div>
@@ -297,7 +310,13 @@ main{padding:24px 0 50px}
 </div>
 <button class="btn" type="submit">Создать приглашение</button>
 </form>
-<div class="field" style="margin-top:14px"><label for="inviteTokenOutput">Одноразовый код приглашения — передайте сотруднику безопасным способом</label><textarea class="token-output" id="inviteTokenOutput" readonly placeholder="Здесь появится код после создания приглашения"></textarea></div>
+<div class="field" style="margin-top:14px"><label for="inviteTokenOutput">Одноразовый код приглашения — передайте сотруднику безопасным способом</label><textarea class="token-output" id="inviteTokenOutput" readonly placeholder="Здесь появится код после создания приглашения"></textarea><div class="invite-meta" id="inviteExpiry">Код действует 7 дней и может быть использован только один раз.</div><div class="invite-actions"><button class="btn secondary" type="button" id="copyInviteToken">Скопировать код</button></div></div>
+<div class="section">
+<div class="section-title">Приглашения</div>
+<p class="sub">Состояние приглашений активной компании. Сами коды здесь не хранятся и повторно не показываются.</p>
+<div id="invitationList" class="list"><div class="empty">Загрузка приглашений…</div></div>
+<button class="btn ghost" type="button" id="refreshInvitations">Обновить список приглашений</button>
+</div>
 <div class="section">
 <div class="section-title">Сотрудники</div>
 <div id="teamList" class="list"><div class="empty">Загрузка команды…</div></div>
@@ -486,15 +505,18 @@ $('extra-'+k).textContent=k==='windows'
 
 function renderHistory(){
 let box=$('historyList');
+const visibleHistory=history.filter(r=>authState
+  ?(!r.companyId||r.companyId===authState.company.id)
+  :!r.companyId);
 
-if(!history.length){
+if(!visibleHistory.length){
 box.innerHTML='<div class="empty">Пока нет сохранённых расчётов. Создайте расчёт и нажмите «Сохранить расчёт».</div>';
 return;
 }
 
 box.innerHTML='';
 
-history.slice().reverse().forEach(r=>{
+visibleHistory.slice().reverse().forEach(r=>{
 let el=document.createElement('div');
 el.className='record';
 
@@ -695,6 +717,10 @@ function accountMessage(message,isError=false){
   const el=$('accountNotice');el.textContent=message;
   el.className=isError?'notice':'success';
 }
+function clearInviteToken(){
+  $('inviteTokenOutput').value='';
+  $('inviteExpiry').textContent='Код действует 7 дней и может быть использован только один раз.';
+}
 function renderTeam(members){
   const box=$('teamList');box.replaceChildren();
   if(!members.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='В команде пока нет сотрудников.';box.append(empty);return;}
@@ -702,7 +728,7 @@ function renderTeam(members){
     const row=document.createElement('div');row.className='team-member';
     const info=document.createElement('div');
     const name=document.createElement('strong');name.textContent=member.full_name||member.email;
-    const meta=document.createElement('small');meta.textContent=member.email+' · '+member.role+(member.status==='disabled'?' · отключён':'');
+    const meta=document.createElement('small');meta.textContent=member.email+' · '+roleLabels[member.role]+' '+(member.status==='disabled'?'· отключён':'');
     info.append(name,meta);row.append(info);
     if(member.status==='active' && member.role!=='owner' && member.user_id!==authState.user.id && !(authState.role==='admin'&&member.role==='admin')){
       const actions=document.createElement('div');actions.className='team-actions';
@@ -718,6 +744,25 @@ function renderTeam(members){
     }
     box.append(row);
   });
+}
+function renderInvitations(invitations){
+  const box=$('invitationList');box.replaceChildren();
+  if(!invitations.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Приглашений пока нет.';box.append(empty);return;}
+  const labels={pending:'Ожидает принятия',accepted:'Принято',expired:'Истекло'};
+  invitations.forEach(invite=>{
+    const row=document.createElement('div');row.className='team-member';
+    const info=document.createElement('div');
+    const title=document.createElement('strong');title.textContent=invite.email;
+    const meta=document.createElement('small');meta.textContent=(invite.role==='admin'?'Администратор':invite.role==='manager'?'Менеджер':'Исполнитель')+' · создано '+new Date(invite.created_at).toLocaleString('ru-RU');
+    const status=document.createElement('div');status.className='invite-meta invite-status '+invite.status;status.textContent=labels[invite.status]||invite.status;
+    const expiry=document.createElement('div');expiry.className='invite-meta';expiry.textContent='Действует до: '+new Date(invite.expires_at).toLocaleString('ru-RU');
+    info.append(title,meta,status,expiry);row.append(info);box.append(row);
+  });
+}
+async function loadInvitations(){
+  if(!authState||!['owner','admin'].includes(authState.role))return;
+  try{const data=await apiRequest('/api/invitations/list');renderInvitations(data.invitations||[]);}
+  catch(e){$('invitationList').textContent='Не удалось загрузить приглашения: '+e.message;}
 }
 async function loadTeam(){
   if(!authState||!['owner','admin'].includes(authState.role))return;
@@ -747,9 +792,9 @@ async function syncCloudHistory(){
       windowsCount:Number(calculation.windowsCount)||1
     };
   });
-  const cloudIds=new Set(cloudRecords.map(record=>record.cloudId));
-  const localOnly=history.filter(record=>!record.cloudId && record.companyId===authState.company.id);
-  history=[...cloudRecords.reverse(),...localOnly];
+  const localOnly=history.filter(record=>!record.cloudId && (!record.companyId || record.companyId===authState.company.id));
+  const otherCompanyLocal=history.filter(record=>!record.cloudId && record.companyId && record.companyId!==authState.company.id);
+  history=[...cloudRecords.reverse(),...localOnly,...otherCompanyLocal];
   store('ck_history',history);
   if($('history').classList.contains('active'))renderHistory();
 }
@@ -776,19 +821,23 @@ async function refreshAuth(){
       $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
     }catch(e){console.warn('Company settings sync skipped:',e.message);}
     try{await syncCloudHistory();}catch(e){console.warn('Cloud history sync skipped:',e.message);}
-    $('accountRole').textContent=authState.role;
+    $('accountRole').textContent=roleLabels[authState.role]||authState.role;
     const select=$('companySelect');select.replaceChildren();
-    (authState.companies||[]).forEach(company=>{const option=document.createElement('option');option.value=company.id;option.textContent=company.name+' ('+company.role+')';select.append(option);});
+    (authState.companies||[]).forEach(company=>{const option=document.createElement('option');option.value=company.id;option.textContent=company.name+' ('+(roleLabels[company.role]||company.role)+')';select.append(option);});
     select.value=authState.company.id;
     $('teamPanel').style.display=['owner','admin'].includes(authState.role)?'block':'none';
+    if(!['owner','admin'].includes(authState.role))clearInviteToken();
     accountMessage('Облачный аккаунт подключён.');
-    await loadTeam();
+    await Promise.all([loadTeam(),loadInvitations()]);
   }catch(e){
     authState=null;
+    clearInviteToken();
     settings={rates:{...defaults.rates},extras:{...defaults.extras},profile:{...defaults.profile}};
     store('ck_settings',settings);fillSettings();updateRateLabels();calc();
     $('brandTitle').textContent='КлинингКальк';
-    history=history.filter(record=>!record.cloudId && !record.companyId);
+    // Keep company-scoped local-only records in storage; renderHistory hides them
+    // until the matching company is active again.
+    history=history.filter(record=>!record.cloudId);
     store('ck_history',history);
     if($('history').classList.contains('active'))renderHistory();
     $('authForms').style.display='grid';$('accountPanel').style.display='none';
@@ -801,6 +850,23 @@ $('loginForm').addEventListener('submit',async e=>{
   try{await apiRequest('/api/auth/login','POST',{email:$('loginEmail').value,password:$('loginPassword').value});$('loginPassword').value='';await refreshAuth();toast('Вход выполнен');}
   catch(err){accountMessage(err.message,true);}
 });
+$('forgotPasswordForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{
+    const result=await apiRequest('/api/auth/password/forgot','POST',{email:$('forgotEmail').value});
+    accountMessage(result.message||'Если аккаунт существует, письмо со ссылкой отправлено.');
+    toast('Запрос на сброс пароля принят');
+  }catch(err){accountMessage(err.message,true);}
+});
+$('resetPasswordForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{
+    const result=await apiRequest('/api/auth/password/reset','POST',{token:$('resetToken').value.trim(),password:$('resetNewPassword').value});
+    $('resetToken').value='';$('resetNewPassword').value='';
+    accountMessage(result.message||'Пароль обновлён. Теперь войдите с новым паролем.');
+    toast('Пароль изменён');
+  }catch(err){accountMessage(err.message,true);}
+});
 $('registerForm').addEventListener('submit',async e=>{
   e.preventDefault();
   try{
@@ -812,7 +878,7 @@ $('acceptInviteForm').addEventListener('submit',async e=>{
   e.preventDefault();
   try{
     await apiRequest('/api/invitations/accept','POST',{token:$('inviteToken').value.trim(),fullName:$('inviteName').value,password:$('invitePassword').value});
-    $('inviteToken').value='';$('invitePassword').value='';await refreshAuth();toast('Приглашение принято');
+    $('inviteToken').value='';$('invitePassword').value='';clearInviteToken();await refreshAuth();toast('Приглашение принято');
   }catch(err){accountMessage(err.message,true);}
 });
 $('inviteForm').addEventListener('submit',async e=>{
@@ -820,24 +886,50 @@ $('inviteForm').addEventListener('submit',async e=>{
   try{
     const data=await apiRequest('/api/invitations','POST',{email:$('teamInviteEmail').value,role:$('teamInviteRole').value});
     $('inviteTokenOutput').value=data.invitation.token;
+    $('inviteExpiry').textContent='Код действует до '+new Date(data.invitation.expiresAt).toLocaleString('ru-RU')+'. Использовать его можно только один раз.';
     $('teamInviteEmail').value='';
-    accountMessage('Приглашение создано. Передайте сотруднику одноразовый код из поля ниже.');
+    await loadInvitations();
+    accountMessage(data.emailSent?'Приглашение отправлено сотруднику по электронной почте. Код также доступен для копирования.':'Приглашение создано, но письмо не отправлено. Скопируйте код и передайте сотруднику безопасным способом.');
     toast('Приглашение создано');
   }catch(err){accountMessage(err.message,true);}
 });
+$('copyInviteToken').addEventListener('click',async()=>{
+  const token=$('inviteTokenOutput').value;
+  if(!token){toast('Сначала создайте приглашение');return;}
+  try{
+    if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(token);
+    else{
+      $('inviteTokenOutput').focus();$('inviteTokenOutput').select();
+      if(!document.execCommand('copy'))throw new Error('copy failed');
+    }
+    toast('Код приглашения скопирован');
+  }catch(e){toast('Не удалось скопировать автоматически. Выделите код и скопируйте вручную.');}
+});
+$('refreshInvitations').addEventListener('click',loadInvitations);
 $('companySelect').addEventListener('change',async e=>{
-  try{await apiRequest('/api/auth/company','POST',{companyId:e.target.value});await refreshAuth();toast('Активная компания изменена');}
+  try{await apiRequest('/api/auth/company','POST',{companyId:e.target.value});clearInviteToken();await refreshAuth();toast('Активная компания изменена');}
   catch(err){accountMessage(err.message,true);}
 });
 $('logoutButton').addEventListener('click',async()=>{
-  try{await apiRequest('/api/auth/logout','POST',{});authState=null;await refreshAuth();toast('Вы вышли из аккаунта');}
+  try{await apiRequest('/api/auth/logout','POST',{});authState=null;clearInviteToken();await refreshAuth();toast('Вы вышли из аккаунта');}
   catch(err){accountMessage(err.message,true);}
 });
+
+const accountParams=new URLSearchParams(window.location.search);
+const passwordResetToken=accountParams.get('passwordResetToken');
+const inviteTokenFromEmail=accountParams.get('inviteToken');
+if(passwordResetToken||inviteTokenFromEmail){
+  showPage('account');
+  if(passwordResetToken){$('resetToken').value=passwordResetToken;accountMessage('Ссылка для сброса открыта. Укажите новый пароль.');}
+  if(inviteTokenFromEmail){$('inviteToken').value=inviteTokenFromEmail;accountMessage('Приглашение открыто. Заполните данные и примите его.');}
+  window.history.replaceState(null,'',window.location.pathname+'#account');
+}
 
 refreshAuth();
 
 let customerCache=[];
 let teamCache=[];
+const roleLabels={owner:'Владелец',admin:'Администратор',manager:'Менеджер',cleaner:'Исполнитель'};
 const orderStatusLabels={new:'Новый',scheduled:'Запланирован',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
 function setNotice(id,message,isError=false){const el=$(id);el.textContent=message;el.className=isError?'notice':'success';}
 async function loadCustomers(){
@@ -893,7 +985,7 @@ async function loadOrders(){
       box.append(row);
     });
     if(canManage){
-      const assignees=await apiRequest('/api/team');teamCache=(assignees.members||[]).filter(m=>m.role==='cleaner'&&m.status==='active');
+      const assignees=await apiRequest('/api/team/assignees');teamCache=assignees.assignees||[];
       const select=$('orderAssignee');const previous=select.value;select.replaceChildren();
       const none=document.createElement('option');none.value='';none.textContent='Пока не назначен';select.append(none);
       teamCache.forEach(m=>{const o=document.createElement('option');o.value=m.membership_id;o.textContent=m.full_name+' ('+m.email+')';select.append(o);});select.value=previous;

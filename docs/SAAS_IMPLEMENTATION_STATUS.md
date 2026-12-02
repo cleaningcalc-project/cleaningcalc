@@ -11,11 +11,12 @@
 - Ограничения полномочий администратора проверяются отдельно: администратор не может назначить другого администратора, изменить/отключить владельца или другого администратора, а также пригласить нового администратора.
 - Пароли хранятся как PBKDF2-HMAC-SHA-256 хеши с индивидуальной случайной солью; сессионные токены — только в виде SHA-256 хешей.
 - Cookie HttpOnly, Secure, SameSite=Lax; изменяющие запросы проверяют Origin.
+- Для Preview Pages добавлены базовые HTTP-заголовки безопасности через `_headers`: Content-Security-Policy, запрет встраивания во фреймы, nosniff, строгая политика Referer и отключение ненужных browser permissions. Live Preview smoke test проверяет фактическое наличие заголовков на главной странице.
 - Ограничение размера JSON и частоты попыток регистрации, входа и принятия приглашений.
 - API клиентов: список, создание, изменение и удаление с проверкой роли и изоляцией по компании.
 - API расчётов: сохранение и история расчётов компании.
 - API заказов: создание, список и изменение; исполнитель видит только назначенные ему заказы и может последовательно переводить их из «запланирован» в «в работе», затем в «завершён».
-- Автоматические проверки синтаксиса backend и inline JavaScript, реальной сборки Pages Functions через Wrangler, статических файлов, миграций, ограничений ролей, уникальности email и tenant-scoped fixtures.
+- Автоматические проверки синтаксиса backend и inline JavaScript, сборки Pages Functions через Wrangler, статических файлов, миграций, ограничений ролей, уникальности email и tenant-scoped fixtures. Дополнительно интеграционные тесты проверяют, что менеджер получает только ограниченный список исполнителей, а компания не может назначить сотрудника из другой компании ни при создании, ни при изменении заказа.
 - End-to-end интеграционные тесты на локальном Cloudflare Pages + D1: регистрация, сессии, приглашения, разграничение доступа к команде и настройкам по ролям, запрет доступа исполнителя к CRM, жизненный цикл заказа, прямые попытки межкомпанейского доступа, переключение компании, сохранение настроек и rate limiting. Дополнительно проверяется немедленная блокировка сессии отключённого сотрудника и снятие его с активных заказов.
 
 ## API
@@ -45,20 +46,33 @@
 
 ## Что пока не готово к production
 
-- Интерфейс аккаунта подключён к API регистрации, входа, выхода, переключения компании, приглашений и управления командой. Авторизованный пользователь может сохранять расчёты в облаке; локальная история продолжает работать как локальная копия.
+- Интерфейс аккаунта подключён к API регистрации, входа, выхода, переключения компании, приглашений и управления командой. Роли владельца, администратора, менеджера и исполнителя отображаются в интерфейсе на русском языке. Авторизованный пользователь может сохранять расчёты в облаке; локальная история продолжает работать как локальная копия.
 - Интерфейсы клиентов и заказов подключены к API: можно создавать и просматривать клиентов, удалять клиентов владельцу/администратору, создавать заказы и менять их статусы; исполнители видят только назначенные им заказы и могут отмечать начало/завершение работы.
 - Личные параметры объекта остаются в браузере; тарифы и профиль компании синхронизируются с D1. История расчётов объединяет облачные расчёты компании и локальные записи, сохраняя их доступными на устройстве.
-- Отправка приглашений по email пока не подключена: API выдаёт одноразовый токен авторизованному владельцу/администратору для безопасной передачи сотруднику.
-- Восстановление пароля, подтверждение email и Cloudflare Turnstile ещё не реализованы.
-- Миграции ещё не применены к реальной D1 и API не проверено в Cloudflare runtime.
-- Pages Functions успешно собираются Wrangler; Cloudflare Pages Preview последней версии успешно опубликован. Исправлена причина предыдущего сбоя: неверные относительные пути импорта в functions/api/settings.js.
+- Отправка приглашений по email реализована через Resend при наличии `RESEND_API_KEY` и `RESEND_FROM_EMAIL`; приглашение содержит одноразовую ссылку на Preview/приложение. Если почтовый провайдер не настроен или отправка не удалась, владелец/администратор всё ещё может передать одноразовый код вручную. Сырой токен не сохраняется в базе и не показывается повторно. Для принятия приглашения добавлен уникальный claim_nonce, чтобы параллельные запросы не могли повторно использовать один токен.
+- Восстановление пароля реализовано: запрос письма `/api/auth/password/forgot`, одноразовый токен со сроком действия 30 минут, подтверждение `/api/auth/password/reset`, хеширование нового пароля и отзыв всех активных сессий. Для атомарного потребления токена добавлен уникальный claim_nonce, проверяемый всеми последующими операциями в batch. Для отправки писем требуются `RESEND_API_KEY` и `RESEND_FROM_EMAIL`; для корректной ссылки можно задать `APP_BASE_URL`. UI форм и обработка ссылок добавлены. Подтверждение email и Cloudflare Turnstile пока не реализованы.
+- Миграции 0001–0010 применяются и проверяются только в изолированной Cloudflare D1 `cleaningcalc-saas-test` (ID `8aa2604c-0b90-4335-9217-d7b575b252eb`).
+- GitHub Actions содержит отдельные workflow для `SaaS foundation checks` (синтаксис, сборка, локальная D1 и API integration tests), `Preview live health smoke test`, `Live Preview API smoke test`, ручного запуска миграций и автоматического применения миграций к изолированной Preview D1 при изменении файлов миграций.
+- Последний проверенный commit `4d7a61c618d246fa0a664e0d4ce25e29d1c9d365` прошёл `SaaS foundation checks`, live Preview health и live API smoke test — все три workflow завершились success. Миграция 0010 успешно применена к изолированной Preview D1; production база не затрагивалась. Live API smoke test проверяет регистрацию компании, сессию владельца, клиентов, расчёты, приглашения, команду, назначение и выполнение заказов, настройки, роли и межкомпанейскую изоляцию.
+- Исправлено сохранение локальной истории расчётов при переключении компаний и выходе: локальные записи других компаний больше не удаляются при синхронизации, а интерфейс показывает записи только активной компании (или локальные записи без авторизации).
+- Live API smoke test автоматизирован в `tests/preview-api-smoke.mjs` и запускается через `.github/workflows/preview-api-smoke.yml`. Отдельная ручная проверка полного пользовательского интерфейса на мобильном и настольном экранах, включая список приглашений, отображение статусов и копирование одноразового кода, ещё требуется.
+- Pages Functions успешно собираются Wrangler. Исправлена причина предыдущего сбоя: неверные относительные пути импорта в functions/api/settings.js.
 - Автоматический перенос текущих localStorage-данных не выполняется.
 - Перед запуском нужны политика конфиденциальности, условия использования и согласованный процесс обработки персональных данных.
+
+## Последняя проверенная точка
+
+- Preview URL: `https://saas-preview-d1-config.cleaningcalc.pages.dev/`.
+- Ветка: `saas-preview-d1-config`.
+- Проверенный commit: `4d7a61c618d246fa0a664e0d4ce25e29d1c9d365`.
+- Последние проверки GitHub Actions на commit `4d7a61c618d246fa0a664e0d4ce25e29d1c9d365`: `SaaS foundation checks`, `Preview live health smoke test` и `Live Preview API smoke test` — все завершились success. Миграция 0010 успешно применена к изолированной Preview D1.
+- На commit `6783b9642517491fbc615b351ebe31b68db3cff4` все четыре workflow завершились success.
+- Тестовые компании и записи создаются только в изолированной базе `cleaningcalc-saas-test`; production не затрагивается.
 
 ## Порядок включения
 
 1. Создать отдельную тестовую D1 и подключить её к preview-окружению, не меняя production binding.
-2. Применить миграции 0001–0004 к тестовой базе.
+2. Применить миграции 0001–0010 к тестовой базе.
 3. Проверить /api/health.
 4. Выполнить тестовую регистрацию, вход, приглашение, принятие приглашения, переключение компании, CRUD клиентов, расчёты и заказы.
 5. Проверить формы аккаунта, приглашений, CRM, заказов и облачное сохранение расчётов в Preview.
@@ -66,3 +80,30 @@
 7. Перед production проверить резервное копирование, защиту регистрации и правила обработки персональных данных.
 
 Production-ветка main и существующая рабочая D1 не изменялись.
+
+
+## Email delivery setup (Preview)
+
+Configure these Cloudflare Pages Preview environment variables/secrets before expecting emails to arrive:
+- Secret: `RESEND_API_KEY` — Resend API key.
+- Variable: `RESEND_FROM_EMAIL` — sender address on a domain verified in Resend.
+- Variable: `APP_BASE_URL` — optional public application base URL; defaults to the current request origin.
+
+The invitation flow remains usable with manual one-time token sharing if email delivery is not configured. Password reset intentionally returns HTTP 503 until email delivery is configured; it does not disclose whether an email address belongs to an account.
+
+Migration 0009 creates `password_reset_tokens`; raw reset tokens are never stored. Tokens expire after 30 minutes, can be used once, and successful password changes revoke all existing sessions. Email verification remains a separate release requirement.
+
+
+Preview D1 migration workflow is serialized with a shared GitHub Actions concurrency group across automatic and manual migration workflows. Automatic migration runs only when migration files, `wrangler.jsonc`, or its workflow change, preventing every documentation/UI commit from starting a remote migration job.
+
+
+## Production blocker
+
+См. [RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md](./RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md): российская локализация персональных данных, трансграничная передача и уведомления должны быть проверены до production. Не использовать реальные персональные данные в текущей Cloudflare Preview.
+
+
+## Russian infrastructure migration
+
+- Добавлен отдельный production blocker по 152-ФЗ и локализации: [RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md](./RU_PERSONAL_DATA_COMPLIANCE_BLOCKERS.md). До выбора российской инфраструктуры и юридической проверки не загружать реальные данные граждан РФ в Cloudflare D1 Preview и не запускать production.
+- Предварительный вариант российской инфраструктуры уточнён: Beget VPS 2 vCPU / 4 ГБ / 40 ГБ в Санкт-Петербурге, около 990 ₽ за 30 дней по опубликованной цене; тариф и место хранения резервных копий необходимо перепроверить до заказа. Прежняя оценка Timeweb 1 280 ₽/мес не подтверждена текущими ценами.
+- Подробный план поэтапной миграции на PostgreSQL вынесен в отдельную ветку `ru-postgres-migration-plan`, файл [POSTGRES_RU_MIGRATION_PLAN.md](https://github.com/cleaningcalc-project/cleaningcalc/blob/ru-postgres-migration-plan/docs/POSTGRES_RU_MIGRATION_PLAN.md).
