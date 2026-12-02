@@ -147,3 +147,52 @@ SQLite-зависимость health endpoint из раздела 2.1 устра
 [workflow run 46984886717](https://github.com/cleaningcalc-project/cleaningcalc/actions/runs/46984886717) — **SUCCESS**. Успешны: JavaScript syntax check, полные API integration tests на локальной D1, data access contract tests, adapter unit tests и реальные PostgreSQL 16 schema integration tests. PostgreSQL integration test дополнительно проверяет успешную и отрицательную проверку обязательной схемы.
 
 Это закрывает только несовместимость health endpoint. SQLite-миграции по-прежнему нельзя выполнять через adapter; PostgreSQL baseline/migrations, полная API parity, timestamp/timezone mapping, фактическая выгрузка Preview D1 и импорт данных остаются отдельными задачами. Adapter не подключён к API runtime, Preview или production.
+
+
+## 9. Сверка с фактической Preview D1 по скриншотам Cloudflare — 2026-12-03
+
+Пользователь выполнил read-only запросы в Cloudflare D1 Console для базы `cleaningcalc-saas-test`. Ниже фиксируются только сведения, читаемые на предоставленных скриншотах; это визуальная сверка, а не машинный экспорт.
+
+### 9.1. История миграций
+
+В фактическом `d1_migrations` видны 11 записей с id 1–11, в том числе:
+- `0001_initial.sql`;
+- `0001_initial_saas_schema.sql`;
+- миграции `0002`–`0009`;
+- `0010_one_time_token_claims.sql` с датой применения 2026-12-02 21:46:46.
+
+При этом в ветке `ru-postgres-migration-plan` на момент проверки каталог `migrations/` содержит только файлы `0001`–`0009`; файл `0010_one_time_token_claims.sql` отсутствует. Workflow `.github/workflows/postgres-adapter-tests.yml` также применяет в локальном D1 только `0001`–`0009`.
+
+**Это подтверждённое расхождение репозитория и тестовой D1.** Нельзя считать локальные API integration tests точным воспроизведением текущей Preview D1, пока не восстановлено и не сверено точное содержимое migration 0010. Не создавать migration 0010 заново по догадке: она уже отмечена применённой в Cloudflare и её точный SQL пока не получен.
+
+### 9.2. Колонки одноразового claim
+
+На визуально показанном DDL Cloudflare:
+- таблица `invitations` содержит колонку `claim_nonce TEXT`;
+- таблица `password_reset_tokens` содержит колонку `claim_nonce TEXT`.
+
+Черновая PostgreSQL-схема также содержит эти колонки. Однако runtime-файлы `functions/api/invitations/accept.js` и `functions/api/auth/password/reset.js`, просмотренные на этой ветке, используют `accepted_at` / `used_at` с timestamp-маркером и не используют `claim_nonce`. Значит, наличие колонок само по себе ещё не устраняет конкурентный race в API.
+
+### 9.3. Визуально подтверждённые внешние ключи
+
+В общих результатах `pragma_foreign_key_list` видны связи:
+- `audit_logs.actor_user_id → users.id` (`SET NULL`) и `audit_logs.company_id → companies.id` (`CASCADE`);
+- `company_members.user_id → users.id` и `company_members.company_id → companies.id` (оба `CASCADE`);
+- `company_settings.updated_by → users.id` (`SET NULL`) и `company_settings.company_id → companies.id` (`CASCADE`);
+- `customers.created_by → users.id` (`SET NULL`) и `customers.company_id → companies.id` (`CASCADE`);
+- `invitations.invited_by → users.id` (`SET NULL`) и `invitations.company_id → companies.id` (`CASCADE`);
+- `orders.created_by → users.id`, `assigned_to → company_members.id`, `quote_id → quotes.id`, `customer_id → customers.id` (все `SET NULL`), а `company_id → companies.id` (`CASCADE`);
+- `password_reset_tokens.user_id → users.id` (`CASCADE`);
+- `quotes.created_by → users.id` и `customer_id → customers.id` (`SET NULL`), `company_id → companies.id` (`CASCADE`);
+- `sessions.active_company_id → companies.id` (`SET NULL`) и `sessions.user_id → users.id` (`CASCADE`).
+
+Скриншоты общего результата показывают строки с `FOREIGN_KEY`, но нижняя часть вывода с возможными строками `FK_VIOLATION` не попала в кадр. Поэтому отсутствие нарушений внешних ключей **пока не подтверждено**.
+
+### 9.4. Следующие обязательные действия
+
+1. Получить точный SQL migration `0010_one_time_token_claims.sql` из исходного места, откуда она применялась, либо получить полный DDL экспорт текущей Preview D1. Не восстанавливать её наугад.
+2. Согласовать локальный CI migration chain с фактической D1 schema, включая оба claim_nonce поля.
+3. Исправить API принятия приглашений и сброса пароля так, чтобы уникальный nonce подтверждал право конкретного запроса на завершение операции; обеспечить откат/атомарность всех зависимых записей и конкурентные API-тесты на D1 и PostgreSQL.
+4. Получить нижнюю часть результата `pragma_foreign_key_check`, чтобы подтвердить отсутствие фактических нарушений.
+5. Не запускать новые миграции на Preview/production, не подключать PostgreSQL adapter к runtime и не менять production до завершения сверки и отдельного согласования.
+
