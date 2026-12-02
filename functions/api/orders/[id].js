@@ -46,13 +46,14 @@ export async function onRequestPatch({request,env,params}) {
       if (body.scheduledAt!==undefined && body.scheduledAt!==null && body.scheduledAt!=="" && !validDateTimeLocal(body.scheduledAt)) return json({error:"Invalid scheduled date"},400);
       const assignedTo=body.assignedTo===undefined?order.assigned_to:(body.assignedTo||null);
       if (assignedTo && !await data.fetchOne("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active' AND role='cleaner'", [assignedTo,auth.session.company_id])) return json({error:"Assignee not found"},404);
-      await data.execute("UPDATE orders SET status=?,assigned_to=?,scheduled_at=CASE WHEN ?=1 THEN ? ELSE scheduled_at END,address=CASE WHEN ?=1 THEN ? ELSE address END,notes=CASE WHEN ?=1 THEN ? ELSE notes END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND company_id=?", [
+      const updated = await data.execute("UPDATE orders SET status=?,assigned_to=?,scheduled_at=CASE WHEN ?=1 THEN ? ELSE scheduled_at END,address=CASE WHEN ?=1 THEN ? ELSE address END,notes=CASE WHEN ?=1 THEN ? ELSE notes END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND company_id=? AND (? IS NULL OR EXISTS (SELECT 1 FROM company_members WHERE id=? AND company_id=? AND status='active' AND role='cleaner'))", [
         body.status||order.status,assignedTo,
         body.scheduledAt!==undefined?1:0,body.scheduledAt||null,
         body.address!==undefined?1:0,body.address===undefined?null:(cleanText(body.address,300)||null),
         body.notes!==undefined?1:0,body.notes===undefined?null:(cleanText(body.notes,2000)||null),
-        params.id,auth.session.company_id
+        params.id,auth.session.company_id,assignedTo,assignedTo,auth.session.company_id
       ]);
+      if (Number(updated.meta?.changes || 0) !== 1) return json({error:"Assignee is no longer active or order has changed"},409);
     }
     await audit(env,auth.session,"order.updated","order",params.id,{status:body.status||order.status});
     return json({ok:true});
