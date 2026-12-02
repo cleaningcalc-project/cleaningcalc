@@ -132,3 +132,18 @@ functions/api/health.js проверяет sqlite_master и PRAGMA table_info. �
 ### 7.5. Границы текущих тестов
 
 Новый GitHub Actions workflow запускает настоящий PostgreSQL 16 service, применяет draft schema и проверяет основные ограничения, FK delete behavior, case-insensitive unique email, конкурентное потребление reset token, а также D1-shaped adapter. Эти тесты повышают уверенность в DDL и адаптере, но пока не исполняют все API endpoints и не доказывают production readiness.
+
+
+## 8. Обновление: backend-neutral health check — 2026-12-03
+
+SQLite-зависимость health endpoint из раздела 2.1 устранена в исходниках ветки:
+
+- `functions/api/health.js` больше не выполняет `sqlite_master` и `PRAGMA` напрямую; он вызывает `createDataAccess(env.DB).checkSchema(REQUIRED_COLUMNS)`.
+- `functions/_lib/data-access.js` добавляет контракт `checkSchema`. Для штатного D1 используется SQLite metadata fallback; имена таблиц и столбцов валидируются до формирования PRAGMA.
+- `functions/_lib/postgres-d1-adapter.js` реализует `inspectSchema()` через `information_schema.tables` и `information_schema.columns`.
+- Проверка сохраняет обязательный список таблиц/столбцов health endpoint, а не сводится к простому `SELECT 1`.
+
+Проверки GitHub Actions для commit `c72e5dc9f81608a18ee56f4c2242453c5bb34757`:
+[workflow run 46984886717](https://github.com/cleaningcalc-project/cleaningcalc/actions/runs/46984886717) — **SUCCESS**. Успешны: JavaScript syntax check, полные API integration tests на локальной D1, data access contract tests, adapter unit tests и реальные PostgreSQL 16 schema integration tests. PostgreSQL integration test дополнительно проверяет успешную и отрицательную проверку обязательной схемы.
+
+Это закрывает только несовместимость health endpoint. SQLite-миграции по-прежнему нельзя выполнять через adapter; PostgreSQL baseline/migrations, полная API parity, timestamp/timezone mapping, фактическая выгрузка Preview D1 и импорт данных остаются отдельными задачами. Adapter не подключён к API runtime, Preview или production.
