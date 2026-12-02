@@ -87,7 +87,7 @@ export async function enforceRateLimit(request, env, scope, maxAttempts) {
     INSERT INTO auth_rate_limits (rate_key, window_started_at, attempts) VALUES (?, unixepoch(), 1)
     ON CONFLICT(rate_key) DO UPDATE SET
       attempts = CASE WHEN window_started_at < unixepoch() - 900 THEN 1 ELSE attempts + 1 END,
-      window_started_at = CASE WHEN window_started_at < unixepoch() - 900 THEN unixepoch() ELSE attempts + 1 END,
+      window_started_at = CASE WHEN window_started_at < unixepoch() - 900 THEN unixepoch() ELSE window_started_at END,
       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
   `, [key]);
   const row = await data.fetchOne("SELECT attempts FROM auth_rate_limits WHERE rate_key = ?", [key]);
