@@ -1,15 +1,18 @@
 import { json, readJson, requireSameOrigin, cleanText } from "../../_lib/http.js";
 import { requireSession, hasRole, forbidden, audit } from "../../_lib/permissions.js";
+import { createDataAccess } from "../../_lib/data-access.js";
 const STAFF = ["owner","admin","manager"];
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return json({error:"Database is not configured"},503);
   const auth = await requireSession(request,env);
   if (auth.response) return auth.response;
   if (!hasRole(auth.session,STAFF)) return forbidden();
-  const result = await env.DB.prepare(
-    "SELECT id,name,phone,email,address,notes,created_at,updated_at FROM customers WHERE company_id = ? ORDER BY created_at DESC LIMIT 500"
-  ).bind(auth.session.company_id).all();
-  return json({customers:result.results || []});
+  const data = createDataAccess(env.DB);
+  const customers = await data.fetchMany(
+    "SELECT id,name,phone,email,address,notes,created_at,updated_at FROM customers WHERE company_id = ? ORDER BY created_at DESC LIMIT 500",
+    [auth.session.company_id]
+  );
+  return json({customers});
 }
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({error:"Database is not configured"},503);
@@ -25,9 +28,11 @@ export async function onRequestPost({ request, env }) {
     if (!name) return json({error:"Customer name is required"},400);
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({error:"Invalid email address"},400);
     const id = crypto.randomUUID();
-    await env.DB.prepare(
-      "INSERT INTO customers (id,company_id,name,phone,email,address,notes,created_by) VALUES (?,?,?,?,?,?,?,?)"
-    ).bind(id,auth.session.company_id,name,phone||null,email||null,address||null,notes||null,auth.session.user_id).run();
+    const data = createDataAccess(env.DB);
+    await data.execute(
+      "INSERT INTO customers (id,company_id,name,phone,email,address,notes,created_by) VALUES (?,?,?,?,?,?,?,?)",
+      [id,auth.session.company_id,name,phone||null,email||null,address||null,notes||null,auth.session.user_id]
+    );
     await audit(env,auth.session,"customer.created","customer",id);
     return json({ok:true,customer:{id,name,phone,email,address,notes}},201);
   } catch (error) {
