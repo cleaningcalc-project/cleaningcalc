@@ -22,11 +22,13 @@ export async function onRequestPost({ request, env }) {
     if (!record) return json({ error: "Reset link is invalid or expired" }, 410);
 
     const passwordHash = await hashPassword(password);
-    const usedAt = new Date().toISOString();
+    // A unique per-request nonce proves which request claimed this one-time token.
+    // Timestamp equality is not an ownership check: concurrent requests can share it.
+    const claimNonce = crypto.randomUUID();
     const results = await data.executeBatch([
-      {sql:"UPDATE password_reset_tokens SET used_at=? WHERE id=? AND token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')",params:[usedAt,record.id,tokenHash]},
-      {sql:"UPDATE users SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)",params:[passwordHash,record.user_id,record.id,usedAt]},
-      {sql:"DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)",params:[record.user_id,record.id,usedAt]}
+      {sql:"UPDATE password_reset_tokens SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),claim_nonce=? WHERE id=? AND token_hash=? AND used_at IS NULL AND claim_nonce IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')",params:[claimNonce,record.id,tokenHash]},
+      {sql:"UPDATE users SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND claim_nonce=?)",params:[passwordHash,record.user_id,record.id,claimNonce]},
+      {sql:"DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND claim_nonce=?)",params:[record.user_id,record.id,claimNonce]}
     ]);
     if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) {
       return json({ error: "Reset link is invalid or expired" }, 410);
