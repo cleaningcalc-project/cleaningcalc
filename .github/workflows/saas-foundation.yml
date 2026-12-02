@@ -51,6 +51,7 @@ jobs:
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0007_saas_constraints_and_relationships.sql
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0008_rate_limit_schema_alignment.sql
           npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0009_password_reset_tokens.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0010_one_time_token_claims.sql
           npx --yes wrangler@4 pages dev . --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
           echo $! > /tmp/cleaningcalc-pages-dev.pid
           trap 'kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" 2>/dev/null || true; rm -f wrangler.jsonc' EXIT
