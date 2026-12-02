@@ -55,7 +55,7 @@ jobs:
           EOF
           state_dir=/tmp/cleaningcalc-wrangler-state
           mkdir -p "$state_dir"
-          for migration in migrations/0001_initial.sql migrations/0002_auth_rate_limits.sql migrations/0003_session_company_context.sql migrations/0004_company_settings.sql migrations/0005_legacy_schema_compatibility.sql migrations/0006_order_amount_compatibility.sql migrations/0007_saas_constraints_and_relationships.sql migrations/0008_rate_limit_schema_alignment.sql migrations/0009_password_reset_tokens.sql; do
+          for migration in migrations/0001_initial.sql migrations/0002_auth_rate_limits.sql migrations/0003_session_company_context.sql migrations/0004_company_settings.sql migrations/0005_legacy_schema_compatibility.sql migrations/0006_order_amount_compatibility.sql migrations/0007_saas_constraints_and_relationships.sql migrations/0008_rate_limit_schema_alignment.sql migrations/0009_password_reset_tokens.sql migrations/0010_one_time_token_claims.sql; do
             npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file "$migration"
           done
           npx --yes wrangler@4 pages dev . --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
