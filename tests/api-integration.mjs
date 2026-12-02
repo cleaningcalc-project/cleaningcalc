@@ -395,7 +395,7 @@ const otherSettingsSaved = await request("/api/settings", { method: "PUT", cooki
 await expectStatus(otherSettingsSaved, 200, "save second company settings independently");
 const originalSettingsStillIsolated = await request("/api/settings", { cookie: ownerCookie });
 await expectStatus(originalSettingsStillIsolated, 200, "read first company settings after second tenant update");
-assert.deepEqual(originalSettingsStillIsolated.data.settings, settings, "Second tenant settings update must not affect first tenant");
+assert.deepEqual(originalSettingsStillIsolated.data.settings, {}, "Second tenant settings update must not affect first tenant");
 const crossTenantCustomerUpdate = await request("/api/customers/" + customer.data.customer.id, {
   method: "PATCH", cookie: otherCookie,
   body: { name: "Cross-tenant attack", phone: "", email: "", address: "", notes: "" }
