@@ -1,5 +1,18 @@
 // Cloudflare Pages Function: GET /api/health
-// Confirms that the Pages deployment can reach its configured D1 binding.
+// Confirms the Pages deployment can reach D1 and that the SaaS schema is installed.
+const REQUIRED_TABLES = [
+  "companies",
+  "users",
+  "company_memberships",
+  "sessions",
+  "invitations",
+  "company_settings",
+  "customers",
+  "calculations",
+  "email_verification_tokens",
+  "auth_rate_limits",
+];
+
 export async function onRequestGet({ env }) {
   const headers = {
     "content-type": "application/json; charset=utf-8",
@@ -15,12 +28,25 @@ export async function onRequestGet({ env }) {
 
   try {
     const result = await env.DB.prepare("SELECT 1 AS ok").first();
+    if (result?.ok !== 1) {
+      return new Response(
+        JSON.stringify({ ok: false, database: "unavailable" }),
+        { status: 503, headers }
+      );
+    }
+
+    const schema = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ).all();
+    const present = new Set((schema.results || []).map((row) => row.name));
+    const schemaReady = REQUIRED_TABLES.every((name) => present.has(name));
+
     return new Response(
       JSON.stringify({
-        ok: result?.ok === 1,
-        database: result?.ok === 1 ? "connected" : "unavailable",
+        ok: schemaReady,
+        database: schemaReady ? "connected" : "schema_not_ready",
       }),
-      { status: result?.ok === 1 ? 200 : 503, headers }
+      { status: schemaReady ? 200 : 503, headers }
     );
   } catch {
     return new Response(
