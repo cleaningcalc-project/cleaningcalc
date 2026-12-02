@@ -1,4 +1,5 @@
 import { json, readJson, requireSameOrigin } from "../_lib/http.js";
+import { createDataAccess } from "../_lib/data-access.js";
 import { requireSession, hasRole, forbidden, audit } from "../_lib/permissions.js";
 
 function validSettings(value) {
@@ -22,7 +23,8 @@ export async function onRequestGet({request,env}) {
   const auth=await requireSession(request,env);
   if (auth.response) return auth.response;
   try {
-    const row=await env.DB.prepare("SELECT settings_json,updated_at FROM company_settings WHERE company_id=?").bind(auth.session.company_id).first();
+    const data=createDataAccess(env.DB);
+    const row=await data.fetchOne("SELECT settings_json,updated_at FROM company_settings WHERE company_id=?", [auth.session.company_id]);
     let settings={};
     if (row?.settings_json) { try { settings=JSON.parse(row.settings_json); } catch { return json({error:"Stored company settings are invalid"},500); } }
     return json({settings,updatedAt:row?.updated_at||null});
@@ -40,9 +42,11 @@ export async function onRequestPut({request,env}) {
     const body=await readJson(request);
     if (!validSettings(body.settings)) return json({error:"Invalid calculator settings"},400);
     const serialized=JSON.stringify(body.settings);
-    await env.DB.prepare(
-      "INSERT INTO company_settings (company_id,settings_json,updated_by) VALUES (?,?,?) ON CONFLICT(company_id) DO UPDATE SET settings_json=excluded.settings_json,updated_by=excluded.updated_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-    ).bind(auth.session.company_id,serialized,auth.session.user_id).run();
+    const data=createDataAccess(env.DB);
+    await data.execute(
+      "INSERT INTO company_settings (company_id,settings_json,updated_by) VALUES (?,?,?) ON CONFLICT(company_id) DO UPDATE SET settings_json=excluded.settings_json,updated_by=excluded.updated_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+      [auth.session.company_id,serialized,auth.session.user_id]
+    );
     await audit(env,auth.session,"company.settings_updated","company",auth.session.company_id);
     return json({ok:true});
   } catch {
