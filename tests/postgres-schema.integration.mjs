@@ -88,18 +88,28 @@ test("draft schema installs and enforces core SaaS constraints in real PostgreSQ
   assert.equal(nulledRefs.rows[0].customer_id, null);
 
   await pool.query("INSERT INTO password_reset_tokens(id,user_id,token_hash,expires_at) VALUES ('r1','u1','token-hash',CURRENT_TIMESTAMP + INTERVAL '30 minutes')");
-  const consume = () => pool.query(
-    "UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP WHERE id='r1' AND used_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING id"
+  const claimReset = async (nonce) => pool.query(
+    "UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP,claim_nonce=$1 WHERE id='r1' AND used_at IS NULL AND claim_nonce IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING id,claim_nonce",
+    [nonce]
   );
-  const consumed = await Promise.all([consume(), consume()]);
-  assert.equal(consumed.reduce((sum, result) => sum + result.rowCount, 0), 1);
+  const resetClaims = await Promise.all([claimReset("reset-claim-a"), claimReset("reset-claim-b")]);
+  assert.equal(resetClaims.reduce((sum, result) => sum + result.rowCount, 0), 1);
+  const winningResetNonce = resetClaims.find(result => result.rowCount === 1).rows[0].claim_nonce;
+  assert.ok(["reset-claim-a","reset-claim-b"].includes(winningResetNonce));
+  const resetOwners = await pool.query("SELECT id FROM password_reset_tokens WHERE id='r1' AND claim_nonce=$1", [winningResetNonce]);
+  assert.equal(resetOwners.rowCount, 1);
 
   await pool.query("INSERT INTO invitations(id,company_id,email,role,token_hash,expires_at) VALUES ('i1','c1','invite@example.test','cleaner','invite-hash',CURRENT_TIMESTAMP + INTERVAL '1 day')");
-  const acceptInvite = () => pool.query(
-    "UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE id='i1' AND accepted_at IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING id"
+  const claimInvite = async (nonce) => pool.query(
+    "UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP,claim_nonce=$1 WHERE id='i1' AND accepted_at IS NULL AND claim_nonce IS NULL AND expires_at>CURRENT_TIMESTAMP RETURNING id,claim_nonce",
+    [nonce]
   );
-  const accepted = await Promise.all([acceptInvite(), acceptInvite()]);
-  assert.equal(accepted.reduce((sum, result) => sum + result.rowCount, 0), 1);
+  const inviteClaims = await Promise.all([claimInvite("invite-claim-a"), claimInvite("invite-claim-b")]);
+  assert.equal(inviteClaims.reduce((sum, result) => sum + result.rowCount, 0), 1);
+  const winningInviteNonce = inviteClaims.find(result => result.rowCount === 1).rows[0].claim_nonce;
+  assert.ok(["invite-claim-a","invite-claim-b"].includes(winningInviteNonce));
+  const inviteOwners = await pool.query("SELECT id FROM invitations WHERE id='i1' AND claim_nonce=$1", [winningInviteNonce]);
+  assert.equal(inviteOwners.rowCount, 1);
 
   const incrementRate = () => pool.query(
     "INSERT INTO auth_rate_limits(rate_key,window_started_at,attempts) VALUES ('concurrent-rk',EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)::bigint,1) ON CONFLICT(rate_key) DO UPDATE SET attempts=auth_rate_limits.attempts+1"
