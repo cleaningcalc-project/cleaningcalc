@@ -35,6 +35,34 @@ export function createDataAccess(db) {
         throw new TypeError("Batch must be an array of { sql, params } statements");
       }
       return db.batch(statements.map(item => db.prepare(item.sql).bind(...(item.params ?? []))));
+    },
+
+    async checkSchema(requiredColumns) {
+      if (!requiredColumns || typeof requiredColumns !== "object" || Array.isArray(requiredColumns)) {
+        throw new TypeError("Required schema must be a table-to-columns object");
+      }
+      for (const [table, columns] of Object.entries(requiredColumns)) {
+        if (!/^[a-z_][a-z0-9_]*$/i.test(table) || !Array.isArray(columns) ||
+            columns.some(column => typeof column !== "string" || !/^[a-z_][a-z0-9_]*$/i.test(column))) {
+          throw new TypeError("Invalid required schema identifier");
+        }
+      }
+
+      if (typeof db.inspectSchema === "function") {
+        return Boolean(await db.inspectSchema(requiredColumns));
+      }
+
+      // Native Cloudflare D1 fallback. Identifiers are validated above and
+      // originate from the application's static required-schema definition.
+      const tableResult = await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
+      const existingTables = new Set((tableResult.results || []).map(row => row.name));
+      for (const [table, required] of Object.entries(requiredColumns)) {
+        if (!existingTables.has(table)) return false;
+        const info = await db.prepare("PRAGMA table_info(" + table + ")").all();
+        const existingColumns = new Set((info.results || []).map(row => row.name));
+        if (!required.every(column => existingColumns.has(column))) return false;
+      }
+      return true;
     }
   });
 }
