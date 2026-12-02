@@ -48,7 +48,11 @@ export async function onRequestPost({request,env}) {
     if (quoteId && !await data.fetchOne("SELECT id FROM quotes WHERE id=? AND company_id=?", [quoteId,auth.session.company_id])) return json({error:"Quote not found"},404);
     if (assignedTo && !await data.fetchOne("SELECT id FROM company_members WHERE id=? AND company_id=? AND status='active' AND role='cleaner'", [assignedTo,auth.session.company_id])) return json({error:"Assignee not found"},404);
     const id=crypto.randomUUID();
-    await data.execute("INSERT INTO orders (id,company_id,quote_id,customer_id,assigned_to,created_by,scheduled_at,address,notes,amount_rub) VALUES (?,?,?,?,?,?,?,?,?,?)", [id,auth.session.company_id,quoteId,customerId,assignedTo,auth.session.user_id,body.scheduledAt||null,cleanText(body.address,300)||null,cleanText(body.notes,2000)||null,amount]);
+    const inserted = await data.execute(
+      "INSERT INTO orders (id,company_id,quote_id,customer_id,assigned_to,created_by,scheduled_at,address,notes,amount_rub) SELECT ?,?,?,?,?,?,?,?,?,? WHERE ? IS NULL OR EXISTS (SELECT 1 FROM company_members WHERE id=? AND company_id=? AND status='active' AND role='cleaner')",
+      [id,auth.session.company_id,quoteId,customerId,assignedTo,auth.session.user_id,body.scheduledAt||null,cleanText(body.address,300)||null,cleanText(body.notes,2000)||null,amount,assignedTo,assignedTo,auth.session.company_id]
+    );
+    if (Number(inserted.meta?.changes || 0) !== 1) return json({error:"Assignee is no longer active"},404);
     await audit(env,auth.session,"order.created","order",id);
     return json({ok:true,order:{id,customerId,quoteId,assignedTo,amountRub:amount,status:"new"}},201);
   } catch { return json({error:"Unable to create order"},400); }
