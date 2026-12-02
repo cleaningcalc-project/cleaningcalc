@@ -84,6 +84,27 @@ const reusedInvitation = await request("/api/invitations/accept", {
   body: { token: invite.data.invitation.token, fullName: "Second Cleaner", password }
 });
 await expectStatus(reusedInvitation, 410, "invitation token cannot be reused");
+
+const concurrentInvite = await request("/api/invitations", {
+  method: "POST", cookie: ownerCookie,
+  body: { email: `concurrent-cleaner-${suffix}@example.test`, role: "cleaner" }
+});
+await expectStatus(concurrentInvite, 201, "create invitation for concurrent acceptance test");
+const concurrentAccepts = await Promise.all([
+  request("/api/invitations/accept", {
+    method: "POST",
+    body: { token: concurrentInvite.data.invitation.token, fullName: "Concurrent Cleaner A", password }
+  }),
+  request("/api/invitations/accept", {
+    method: "POST",
+    body: { token: concurrentInvite.data.invitation.token, fullName: "Concurrent Cleaner B", password }
+  })
+]);
+assert.equal(concurrentAccepts.filter(result => result.status === 200).length, 1, "exactly one concurrent invitation acceptance must succeed");
+assert.equal(concurrentAccepts.filter(result => result.status === 410).length, 1, "the losing concurrent invitation acceptance must be rejected");
+const concurrentTeam = await request("/api/team", { cookie: ownerCookie });
+await expectStatus(concurrentTeam, 200, "inspect team after concurrent invitation acceptance");
+assert.equal(concurrentTeam.data.members.filter(member => member.email === `concurrent-cleaner-${suffix}@example.test`).length, 1, "concurrent invitation acceptance must create exactly one company member");
 const duplicateCleanerInvite = await request("/api/invitations", {
   method: "POST", cookie: ownerCookie,
   body: { email: `cleaner-${suffix}@example.test`, role: "cleaner" }
