@@ -118,6 +118,28 @@ export function createPostgresD1Adapter(pool) {
     throw new TypeError("A node-postgres Pool-compatible object is required");
   }
   return {
+    async inspectSchema(requiredColumns) {
+      const tables = Object.keys(requiredColumns);
+      const tableResult = await pool.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
+        [tables]
+      );
+      const existingTables = new Set(tableResult.rows.map(row => row.table_name));
+      if (!tables.every(table => existingTables.has(table))) return false;
+
+      const columnResult = await pool.query(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ANY($1::text[])",
+        [tables]
+      );
+      const columnsByTable = new Map();
+      for (const row of columnResult.rows) {
+        if (!columnsByTable.has(row.table_name)) columnsByTable.set(row.table_name, new Set());
+        columnsByTable.get(row.table_name).add(row.column_name);
+      }
+      return Object.entries(requiredColumns).every(([table, required]) =>
+        required.every(column => columnsByTable.get(table)?.has(column))
+      );
+    },
     prepare(sql) {
       return new PostgresPreparedStatement(pool, sql);
     },
