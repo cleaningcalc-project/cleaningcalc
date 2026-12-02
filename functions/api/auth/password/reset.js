@@ -23,10 +23,11 @@ export async function onRequestPost({ request, env }) {
 
     const passwordHash = await hashPassword(password);
     const usedAt = new Date().toISOString();
+    const claimNonce = crypto.randomUUID();
     const results = await env.DB.batch([
-      env.DB.prepare("UPDATE password_reset_tokens SET used_at=? WHERE id=? AND token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(usedAt,record.id,tokenHash),
-      env.DB.prepare("UPDATE users SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)").bind(passwordHash,record.user_id,record.id,usedAt),
-      env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND used_at=?)").bind(record.user_id,record.id,usedAt)
+      env.DB.prepare("UPDATE password_reset_tokens SET used_at=?,claim_nonce=? WHERE id=? AND token_hash=? AND used_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(usedAt,claimNonce,record.id,tokenHash),
+      env.DB.prepare("UPDATE users SET password_hash=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND claim_nonce=?)").bind(passwordHash,record.user_id,record.id,claimNonce),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id=? AND EXISTS (SELECT 1 FROM password_reset_tokens WHERE id=? AND claim_nonce=?)").bind(record.user_id,record.id,claimNonce)
     ]);
     if (Number(results[0]?.meta?.changes || 0) !== 1 || Number(results[1]?.meta?.changes || 0) !== 1) {
       return json({ error: "Reset link is invalid or expired" }, 410);
