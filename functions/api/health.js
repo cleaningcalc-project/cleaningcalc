@@ -1,3 +1,5 @@
+import { createDataAccess } from "../_lib/data-access.js";
+
 const REQUIRED_COLUMNS = {
   companies: ["id","name","slug","status","plan","created_at","updated_at"],
   users: ["id","email","password_hash","full_name","phone","status","last_login_at","updated_at"],
@@ -16,29 +18,17 @@ const REQUIRED_COLUMNS = {
 export async function onRequestGet({ env }) {
   if (!env.DB) {
     return Response.json(
-      { ok:false, database:"disconnected", error:"D1 binding DB is not configured" },
+      { ok:false, database:"disconnected", error:"Database binding DB is not configured" },
       { status:503 }
     );
   }
   try {
-    const result = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-    const existing = new Set((result.results || []).map(row => row.name));
-    const tableNames = Object.keys(REQUIRED_COLUMNS);
-    if (!tableNames.every(table => existing.has(table))) {
+    const schemaReady = await createDataAccess(env.DB).checkSchema(REQUIRED_COLUMNS);
+    if (!schemaReady) {
       return Response.json({ ok:false, database:"connected", schema:"pending" }, { status:503 });
     }
-
-    for (const [table, required] of Object.entries(REQUIRED_COLUMNS)) {
-      // Table names come only from the static allowlist above.
-      const info = await env.DB.prepare("PRAGMA table_info(" + table + ")").all();
-      const columns = new Set((info.results || []).map(column => column.name));
-      if (!required.every(column => columns.has(column))) {
-        return Response.json({ ok:false, database:"connected", schema:"pending" }, { status:503 });
-      }
-    }
-
     return Response.json({ ok:true, database:"connected", schema:"ready" });
   } catch {
-    return Response.json({ ok:false, database:"connected", error:"D1 health check failed" }, { status:500 });
+    return Response.json({ ok:false, database:"connected", error:"Database health check failed" }, { status:500 });
   }
 }
