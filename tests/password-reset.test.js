@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { onRequestPost as resetPassword } from "../functions/api/auth/reset-password.js";
+
+function resetDb(changes = 1) {
+  const statements = [];
+  return {
+    statements,
+    prepare(sql) {
+      let values = [];
+      const statement = {
+        bind(...args) { values = args; return statement; },
+        async first() {
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
+          return null;
+        },
+        async run() { statements.push({ sql, values }); return { success: true }; },
+      };
+      return statement;
+    },
+    async batch(batch) {
+      statements.push(...batch.map((statement) => ({ batched: true })));
+      return [{ meta: { changes } }, { meta: { changes } }, { meta: { changes } }, { meta: { changes } }];
+    },
+  };
+}
+
+function request(body) {
+  return new Request("https://preview.example.test/api/auth/reset-password", {
+    method: "POST",
+    headers: {
+      Origin: "https://preview.example.test",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "192.0.2.20",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+test("password reset updates the password and revokes existing sessions", async () => {
+  const db = resetDb(1);
+  const response = await resetPassword({
+    request: request({ token: "a".repeat(40), password: "a-very-long-test-password" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).ok, true);
+  assert.equal(db.statements.length, 4);
+});
+
+test("password reset rejects an expired or already-used token", async () => {
+  const response = await resetPassword({
+    request: request({ token: "b".repeat(40), password: "a-very-long-test-password" }),
+    env: { DB: resetDb(0) },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "reset_link_invalid_or_expired" });
+});
+
+test("password reset enforces the minimum password length", async () => {
+  const response = await resetPassword({
+    request: request({ token: "c".repeat(40), password: "short" }),
+    env: { DB: resetDb() },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "password_must_be_12_to_128_characters" });
+});
