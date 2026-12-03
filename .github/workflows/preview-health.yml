@@ -46,7 +46,7 @@ jobs:
         env:
           PREVIEW_URL: https://feature-saas-foundation.cleaningcalc.pages.dev
         run: |
-          page_code=$(curl --silent --show-error --max-time 15 \
+          page_code=$(curl --location --silent --show-error --max-time 15 \
             --output /tmp/auth.html --write-out '%{http_code}' \
             "$PREVIEW_URL/auth.html")
           page_has_title=false
@@ -57,7 +57,7 @@ jobs:
             exit 1
           fi
 
-          api_code=$(curl --silent --show-error --max-time 15 \
+          api_code=$(curl --location --silent --show-error --max-time 15 \
             --output /tmp/auth-me.json --write-out '%{http_code}' \
             "$PREVIEW_URL/api/auth/me")
           api_body=$(cat /tmp/auth-me.json 2>/dev/null || true)
