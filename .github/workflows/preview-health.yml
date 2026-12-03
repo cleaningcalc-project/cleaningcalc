@@ -56,6 +56,6 @@ jobs:
             --output /tmp/auth-me.json --write-out '%{http_code}' \
             "$PREVIEW_URL/api/auth/me")
           test "$api_code" = "401"
-          grep -q '"authenticated":false' /tmp/auth-me.json
+          grep -Eq '"authenticated"[[:space:]]*:[[:space:]]*false' /tmp/auth-me.json
 
           echo "Auth page and unauthenticated API routing passed."
