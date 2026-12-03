@@ -46,7 +46,7 @@ test("password reset updates the password and revokes existing sessions", async 
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).ok, true);
-  assert.equal(db.statements.length, 4);
+  assert.equal(db.statements.length, 5);
 });
 
 test("password reset rejects an expired or already-used token", async () => {
