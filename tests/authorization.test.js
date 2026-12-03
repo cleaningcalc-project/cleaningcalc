@@ -227,3 +227,39 @@ test("owner may grant administrator role", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("manager and executor cannot invite team members", async () => {
+  for (const role of ["manager", "executor"]) {
+    const response = await createInvitation({
+      request: invitationRequest("manager"),
+      env: {
+        DB: invitationDb(role),
+        RESEND_API_KEY: "test-key",
+        EMAIL_FROM: "test@example.test",
+      },
+    });
+    assert.equal(response.status, 403, `${role} must not invite team members`);
+  }
+});
+
+test("administrator can invite managers and executors", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("{}", { status: 200 });
+  try {
+    for (const invitedRole of ["manager", "executor"]) {
+      const response = await createInvitation({
+        request: invitationRequest(invitedRole),
+        env: {
+          DB: invitationDb("administrator"),
+          RESEND_API_KEY: "test-key",
+          EMAIL_FROM: "test@example.test",
+          APP_ORIGIN: "https://preview.example.test",
+        },
+      });
+      assert.equal(response.status, 201);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
