@@ -22,3 +22,5 @@ jobs:
         run: npm run check:js
       - name: Apply migrations and test tenant isolation
         run: npm run check:schema
+      - name: Test API role authorization
+        run: npm test
