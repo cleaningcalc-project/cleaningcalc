@@ -49,13 +49,21 @@ jobs:
           page_code=$(curl --silent --show-error --max-time 15 \
             --output /tmp/auth.html --write-out '%{http_code}' \
             "$PREVIEW_URL/auth.html")
-          test "$page_code" = "200"
-          grep -q "Кабинет компании" /tmp/auth.html
+          page_has_title=false
+          if grep -q "Кабинет компании" /tmp/auth.html; then page_has_title=true; fi
+          echo "Auth page diagnostic: HTTP $page_code; expected title present: $page_has_title"
+          if [ "$page_code" != "200" ] || [ "$page_has_title" != "true" ]; then
+            head -c 1000 /tmp/auth.html || true
+            exit 1
+          fi
 
           api_code=$(curl --silent --show-error --max-time 15 \
             --output /tmp/auth-me.json --write-out '%{http_code}' \
             "$PREVIEW_URL/api/auth/me")
-          test "$api_code" = "401"
-          grep -Eq '"authenticated"[[:space:]]*:[[:space:]]*false' /tmp/auth-me.json
+          api_body=$(cat /tmp/auth-me.json 2>/dev/null || true)
+          echo "Auth API diagnostic: HTTP $api_code; response: $api_body"
+          if [ "$api_code" != "401" ] || ! printf '%s' "$api_body" | grep -Eq '"authenticated"[[:space:]]*:[[:space:]]*false'; then
+            exit 1
+          fi
 
           echo "Auth page and unauthenticated API routing passed."
