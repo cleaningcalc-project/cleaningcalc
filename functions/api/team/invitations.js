@@ -36,6 +36,10 @@ export async function onRequestPost({ request, env }) {
   if (!member || !["owner", "administrator"].includes(member.role)) {
     return json({ error: "forbidden" }, 403);
   }
+  // Granting administrator privileges is reserved for the company owner.
+  if (role === "administrator" && member.role !== "owner") {
+    return json({ error: "forbidden" }, 403);
+  }
 
   const existing = await env.DB.prepare(
     `SELECT m.is_active FROM company_memberships m
