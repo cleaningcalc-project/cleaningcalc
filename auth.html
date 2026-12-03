@@ -50,6 +50,18 @@ a{color:var(--green)}
       <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
       <button class="primary" type="submit">Войти</button>
       <button id="resendButton" class="primary hidden" type="button">Отправить письмо подтверждения повторно</button>
+      <button id="forgotPasswordButton" type="button" style="border:0;background:none;color:var(--green);padding:4px;text-align:left">Забыли пароль?</button>
+    </form>
+
+    <form id="resetRequestForm" class="hidden">
+      <label>Электронная почта<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <button class="primary" type="submit">Отправить ссылку для восстановления</button>
+      <button id="backToLogin" type="button">Вернуться ко входу</button>
+    </form>
+
+    <form id="resetPasswordForm" class="hidden">
+      <label>Новый пароль (не менее 12 символов)<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <button class="primary" type="submit">Сохранить новый пароль</button>
     </form>
 
     <form id="registerForm" class="hidden">
@@ -71,6 +83,8 @@ a{color:var(--green)}
 const $ = (id) => document.getElementById(id);
 const loginForm = $("loginForm");
 const registerForm = $("registerForm");
+const resetRequestForm = $("resetRequestForm");
+const resetPasswordForm = $("resetPasswordForm");
 const message = $("message");
 const account = $("account");
 let lastEmail = "";
@@ -91,6 +105,8 @@ function showTab(which) {
   const isLogin = which === "login";
   loginForm.classList.toggle("hidden", !isLogin);
   registerForm.classList.toggle("hidden", isLogin);
+  resetRequestForm.classList.add("hidden");
+  resetPasswordForm.classList.add("hidden");
   $("loginTab").classList.toggle("active", isLogin);
   $("registerTab").classList.toggle("active", !isLogin);
   $("resendButton").classList.add("hidden");
@@ -108,6 +124,7 @@ function errorText(code) {
     invalid_name: "Укажите ваше имя.",
     invalid_company: "Укажите название компании.",
     password_must_be_12_to_128_characters: "Пароль должен содержать от 12 до 128 символов.",
+    reset_link_invalid_or_expired: "Ссылка восстановления недействительна или истекла. Запросите новую.",
     verification_link_invalid_or_expired: "Ссылка подтверждения недействительна или уже истекла. Запросите новое письмо."
   };
   return messages[code] || "Не удалось выполнить запрос. Попробуйте ещё раз.";
@@ -123,6 +140,46 @@ async function api(path, body) {
   if (!response.ok) throw new Error(data.error || "request_failed");
   return data;
 }
+
+$("forgotPasswordButton").addEventListener("click", () => {
+  loginForm.classList.add("hidden");
+  registerForm.classList.add("hidden");
+  resetRequestForm.classList.remove("hidden");
+  resetPasswordForm.classList.add("hidden");
+  clearMessage();
+});
+$("backToLogin").addEventListener("click", () => showTab("login"));
+resetRequestForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = resetRequestForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const values = Object.fromEntries(new FormData(resetRequestForm));
+    const result = await api("/api/auth/request-password-reset", values);
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
+resetPasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = resetPasswordForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const values = Object.fromEntries(new FormData(resetPasswordForm));
+    values.token = new URLSearchParams(location.search).get("reset_password") || "";
+    const result = await api("/api/auth/reset-password", values);
+    history.replaceState({}, "", location.pathname);
+    showTab("login");
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $("loginTab").addEventListener("click", () => showTab("login"));
 $("registerTab").addEventListener("click", () => showTab("register"));
@@ -236,6 +293,16 @@ if (invitationToken) {
   registerForm.elements.companyName.disabled = true;
   registerForm.elements.companyName.required = false;
   showMessage("Вас пригласили в компанию. Укажите почту, на которую пришло приглашение, и создайте пароль.");
+}
+const resetToken = new URLSearchParams(location.search).get("reset_password");
+if (resetToken) {
+  loginForm.classList.add("hidden");
+  registerForm.classList.add("hidden");
+  resetRequestForm.classList.add("hidden");
+  resetPasswordForm.classList.remove("hidden");
+  $("loginTab").classList.remove("active");
+  $("registerTab").classList.remove("active");
+  showMessage("Введите новый пароль. Ссылка действует 30 минут.");
 }
 loadAccount();
 verifyFromLink();
