@@ -30,6 +30,7 @@ required = {
     "calculations",
     "email_verification_tokens",
     "auth_rate_limits",
+    "password_reset_tokens",
 }
 missing = required - tables
 if missing:
