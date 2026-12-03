@@ -157,3 +157,73 @@ test("membership in a different company does not grant access", async () => {
     403,
   );
 });
+
+
+import { onRequestPost as createInvitation } from "../functions/api/team/invitations.js";
+
+function invitationDb(memberRole) {
+  return {
+    prepare(sql) {
+      let values = [];
+      const statement = {
+        bind(...args) { values = args; return statement; },
+        async first() {
+          if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
+          if (sql.includes("FROM company_memberships") && sql.includes("is_active = 1")) {
+            return { role: memberRole };
+          }
+          if (sql.includes("FROM company_memberships m")) return null;
+          if (sql.includes("SELECT name FROM companies")) return { name: "Test Company" };
+          return null;
+        },
+        async run() { return { success: true }; },
+      };
+      return statement;
+    },
+  };
+}
+
+function invitationRequest(role) {
+  return new Request("https://preview.example.test/api/team/invitations", {
+    method: "POST",
+    headers: {
+      Cookie: "__Host-ck_session=test-session",
+      Origin: "https://preview.example.test",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ companyId: COMPANY, email: "new@example.test", role }),
+  });
+}
+
+test("administrator cannot grant administrator role", async () => {
+  const response = await createInvitation({
+    request: invitationRequest("administrator"),
+    env: {
+      DB: invitationDb("administrator"),
+      RESEND_API_KEY: "test-key",
+      EMAIL_FROM: "test@example.test",
+    },
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "forbidden" });
+});
+
+test("owner may grant administrator role", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("{}", { status: 200 });
+  try {
+    const response = await createInvitation({
+      request: invitationRequest("administrator"),
+      env: {
+        DB: invitationDb("owner"),
+        RESEND_API_KEY: "test-key",
+        EMAIL_FROM: "test@example.test",
+        APP_ORIGIN: "https://preview.example.test",
+      },
+    });
+    assert.equal(response.status, 201);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
