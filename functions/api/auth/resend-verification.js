@@ -47,7 +47,7 @@ export async function onRequestPost({ request, env }) {
     const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
     const link = `${origin}/auth.html?verify_email=${encodeURIComponent(rawToken)}`;
     try {
-      await fetch("https://api.resend.com/emails", {
+      const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           "authorization": `Bearer ${env.RESEND_API_KEY}`,
@@ -60,8 +60,16 @@ export async function onRequestPost({ request, env }) {
           html: `<p>Для подтверждения адреса электронной почты перейдите по ссылке:</p><p><a href="${link}">Подтвердить почту</a></p><p>Ссылка действует 30 минут.</p>`,
         }),
       });
+      if (!response.ok) {
+        await env.DB.prepare(
+          "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
+        ).bind(tokenHash).run();
+      }
     } catch {
-      // Keep the response generic to avoid account enumeration.
+      // Invalidate a token whose email could not be sent; keep the response generic.
+      await env.DB.prepare(
+        "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
+      ).bind(tokenHash).run();
     }
   }
 
