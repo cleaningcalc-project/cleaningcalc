@@ -41,7 +41,7 @@ async function sendVerification(env, email, companyName, token, origin, isInvita
   return response.ok;
 }
 
-export async function onRequestPost({ request, env }) {
+async function registerRequest({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
@@ -159,4 +159,20 @@ export async function onRequestPost({ request, env }) {
       ? "Проверьте почту и подтвердите адрес, чтобы активировать аккаунт."
       : "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.",
   }, 202);
+}
+
+
+// Keep unexpected runtime failures inside the API response so Preview diagnostics
+// can inspect them without exposing internal details to the browser.
+export async function onRequestPost(context) {
+  try {
+    return await registerRequest(context);
+  } catch (error) {
+    console.error("[api/auth/register] Unhandled registration error", {
+      name: error?.name || "Error",
+      message: error?.message || String(error),
+      stack: error?.stack || null,
+    });
+    return json({ error: "internal_server_error" }, 500);
+  }
 }
