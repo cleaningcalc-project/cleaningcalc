@@ -72,9 +72,8 @@ a{color:var(--green)}
       <label>Телефон компании (необязательно)<input name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
       <label>Пароль (не менее 12 символов)<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
       <button class="primary" type="submit">Создать компанию</button>
+      <button id="resendRegistrationButton" class="primary" type="button">Не пришло письмо? Отправить подтверждение повторно</button>
     </form>
-
-    <button id="resendRegistrationButton" class="primary hidden" type="button">Отправить письмо подтверждения повторно</button>
 
     <div id="message" class="message" role="status" aria-live="polite"></div>
     <div id="account" class="account hidden"></div>
@@ -112,7 +111,6 @@ function showTab(which) {
   $("loginTab").classList.toggle("active", isLogin);
   $("registerTab").classList.toggle("active", !isLogin);
   $("resendButton").classList.add("hidden");
-  $("resendRegistrationButton").classList.add("hidden");
   account.classList.add("hidden");
   clearMessage();
 }
@@ -219,7 +217,6 @@ registerForm.addEventListener("submit", async (event) => {
   try {
     const result = await api("/api/auth/register", values);
     showMessage(result.message || "Проверьте почту для подтверждения регистрации.");
-    $("resendRegistrationButton").classList.toggle("hidden", result.verificationEmailSent !== false);
   } catch (error) {
     showMessage(errorText(error.message), true);
   } finally {
@@ -238,6 +235,12 @@ $("resendButton").addEventListener("click", async () => {
 
 $("resendRegistrationButton").addEventListener("click", async () => {
   const button = $("resendRegistrationButton");
+  const email = String(registerForm.elements.email.value || "").trim();
+  if (!email) {
+    showMessage("Сначала укажите электронную почту.", true);
+    return;
+  }
+  lastEmail = email;
   button.disabled = true;
   try {
     const result = await api("/api/auth/resend-verification", { email: lastEmail });
