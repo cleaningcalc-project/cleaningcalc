@@ -11,6 +11,7 @@ const REQUIRED_TABLES = [
   "calculations",
   "email_verification_tokens",
   "auth_rate_limits",
+  "password_reset_tokens",
 ];
 
 export async function onRequestGet({ env }) {
