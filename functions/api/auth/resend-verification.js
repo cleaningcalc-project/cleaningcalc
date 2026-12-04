@@ -61,12 +61,33 @@ export async function onRequestPost({ request, env }) {
         }),
       });
       if (!response.ok) {
+        let providerError = null;
+        try {
+          const payload = await response.clone().json();
+          providerError = {
+            name: typeof payload.name === "string" ? payload.name.slice(0, 100) : null,
+            message: typeof payload.message === "string" ? payload.message.slice(0, 300) : null,
+          };
+        } catch {
+          providerError = { message: "Provider returned a non-JSON error response" };
+        }
         console.error("[api/auth/resend-verification] Email provider rejected message", {
           status: response.status,
+          providerError,
         });
         await env.DB.prepare(
           "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
         ).bind(tokenHash).run();
+      } else {
+        let providerId = null;
+        try {
+          const payload = await response.clone().json();
+          providerId = typeof payload.id === "string" ? payload.id : null;
+        } catch {}
+        console.log("[api/auth/resend-verification] Email accepted by provider", {
+          status: response.status,
+          providerId,
+        });
       }
     } catch (error) {
       console.error("[api/auth/resend-verification] Email request failed", {
