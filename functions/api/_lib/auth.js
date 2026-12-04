@@ -1,6 +1,8 @@
 const encoder = new TextEncoder();
 const SESSION_COOKIE = "__Host-ck_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
+// Cloudflare Workers Web Crypto rejects PBKDF2 iteration counts above 100,000.
+// Keep this value aligned in creation and verification; revisit with Argon2id before raising it.
 
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -54,7 +56,7 @@ export async function sha256(value) {
 }
 
 export async function hashPassword(password) {
-  const iterations = 310000;
+  const iterations = 100000;
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
@@ -70,7 +72,7 @@ export async function verifyPassword(password, stored) {
     const [algorithm, iterationsText, saltText, hashText] = stored.split("$");
     if (algorithm !== "pbkdf2-sha256") return false;
     const iterations = Number(iterationsText);
-    if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) return false;
+    if (!Number.isInteger(iterations) || iterations !== 100000) return false;
     const salt = fromBase64Url(saltText);
     const expected = fromBase64Url(hashText);
     const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
