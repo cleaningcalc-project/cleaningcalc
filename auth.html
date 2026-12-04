@@ -74,6 +74,8 @@ a{color:var(--green)}
       <button class="primary" type="submit">Создать компанию</button>
     </form>
 
+    <button id="resendRegistrationButton" class="primary hidden" type="button">Отправить письмо подтверждения повторно</button>
+
     <div id="message" class="message" role="status" aria-live="polite"></div>
     <div id="account" class="account hidden"></div>
     <div class="small">После регистрации необходимо подтвердить электронную почту. Уже есть аккаунт? <a href="/">Открыть калькулятор</a>.</div>
@@ -110,6 +112,7 @@ function showTab(which) {
   $("loginTab").classList.toggle("active", isLogin);
   $("registerTab").classList.toggle("active", !isLogin);
   $("resendButton").classList.add("hidden");
+  $("resendRegistrationButton").classList.add("hidden");
   account.classList.add("hidden");
   clearMessage();
 }
@@ -216,6 +219,7 @@ registerForm.addEventListener("submit", async (event) => {
   try {
     const result = await api("/api/auth/register", values);
     showMessage(result.message || "Проверьте почту для подтверждения регистрации.");
+    $("resendRegistrationButton").classList.toggle("hidden", result.verificationEmailSent !== false);
   } catch (error) {
     showMessage(errorText(error.message), true);
   } finally {
@@ -229,6 +233,19 @@ $("resendButton").addEventListener("click", async () => {
     showMessage(result.message);
   } catch (error) {
     showMessage(errorText(error.message), true);
+  }
+});
+
+$("resendRegistrationButton").addEventListener("click", async () => {
+  const button = $("resendRegistrationButton");
+  button.disabled = true;
+  try {
+    const result = await api("/api/auth/resend-verification", { email: lastEmail });
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
   }
 });
 
