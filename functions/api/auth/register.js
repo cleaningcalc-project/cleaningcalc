@@ -39,8 +39,29 @@ async function sendVerification(env, email, companyName, token, origin, isInvita
     }),
   });
   if (!response.ok) {
+    let providerError = null;
+    try {
+      const payload = await response.clone().json();
+      providerError = {
+        name: typeof payload.name === "string" ? payload.name.slice(0, 100) : null,
+        message: typeof payload.message === "string" ? payload.message.slice(0, 300) : null,
+      };
+    } catch {
+      providerError = { message: "Provider returned a non-JSON error response" };
+    }
     console.error("[api/auth/register] Verification email provider rejected message", {
       status: response.status,
+      providerError,
+    });
+  } else {
+    let providerId = null;
+    try {
+      const payload = await response.clone().json();
+      providerId = typeof payload.id === "string" ? payload.id : null;
+    } catch {}
+    console.log("[api/auth/register] Verification email accepted by provider", {
+      status: response.status,
+      providerId,
     });
   }
   return response.ok;
