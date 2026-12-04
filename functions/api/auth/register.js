@@ -38,6 +38,11 @@ async function sendVerification(env, email, companyName, token, origin, isInvita
       </div>`,
     }),
   });
+  if (!response.ok) {
+    console.error("[api/auth/register] Verification email provider rejected message", {
+      status: response.status,
+    });
+  }
   return response.ok;
 }
 
@@ -148,7 +153,11 @@ async function registerRequest({ request, env }) {
       origin,
       Boolean(invitation)
     );
-  } catch {
+  } catch (error) {
+    console.error("[api/auth/register] Verification email request failed", {
+      name: error?.name || "Error",
+      message: error?.message || String(error),
+    });
     emailSent = false;
   }
 
