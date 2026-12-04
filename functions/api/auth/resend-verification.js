@@ -61,11 +61,18 @@ export async function onRequestPost({ request, env }) {
         }),
       });
       if (!response.ok) {
+        console.error("[api/auth/resend-verification] Email provider rejected message", {
+          status: response.status,
+        });
         await env.DB.prepare(
           "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
         ).bind(tokenHash).run();
       }
-    } catch {
+    } catch (error) {
+      console.error("[api/auth/resend-verification] Email request failed", {
+        name: error?.name || "Error",
+        message: error?.message || String(error),
+      });
       // Invalidate a token whose email could not be sent; keep the response generic.
       await env.DB.prepare(
         "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
