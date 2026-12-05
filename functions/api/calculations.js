@@ -25,7 +25,7 @@ export async function onRequestGet({ request, env }) {
 
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
   const rows = await env.DB.prepare(
-    `SELECT x.id, x.cleaning_type AS cleaningType, x.area, x.rooms, x.bathrooms,
+    `SELECT x.id, x.customer_id AS customerId, x.cleaning_type AS cleaningType, x.area, x.rooms, x.bathrooms,
             x.windows_count AS windowsCount, x.base_amount AS baseAmount,
             x.extras_amount AS extrasAmount, x.adjustment_amount AS adjustmentAmount,
             x.total_amount AS totalAmount, x.details_json AS details,
@@ -148,7 +148,7 @@ export async function onRequestPost({ request, env }) {
   return json({
     ok: true,
     calculation: {
-      id: calculationId, type, area, rooms, bathrooms, windowsCount,
+      id: calculationId, customerId, type, area, rooms, bathrooms, windowsCount,
       baseAmount, extrasAmount, adjustmentAmount, totalAmount, extras: items,
       client, phone, city,
     },
