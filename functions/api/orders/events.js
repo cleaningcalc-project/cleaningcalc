@@ -22,10 +22,16 @@ export async function onRequestGet({ request, env }) {
   const result = await env.DB.prepare(
     `SELECT e.id, e.event_type AS eventType, e.old_value AS oldValue,
             e.new_value AS newValue, e.created_at AS createdAt,
-            u.full_name AS actorName, u.email AS actorEmail
+            u.full_name AS actorName, u.email AS actorEmail,
+            COALESCE(old_u.full_name, old_u.email, e.old_value) AS oldLabel,
+            COALESCE(new_u.full_name, new_u.email, e.new_value) AS newLabel
        FROM order_events e
        LEFT JOIN company_memberships m ON m.company_id = e.company_id AND m.user_id = e.actor_id
        LEFT JOIN users u ON u.id = m.user_id
+       LEFT JOIN company_memberships old_m ON old_m.company_id = e.company_id AND old_m.user_id = e.old_value
+       LEFT JOIN users old_u ON old_u.id = old_m.user_id
+       LEFT JOIN company_memberships new_m ON new_m.company_id = e.company_id AND new_m.user_id = e.new_value
+       LEFT JOIN users new_u ON new_u.id = new_m.user_id
       WHERE e.company_id = ? AND e.order_id = ?
       ORDER BY e.created_at DESC, e.rowid DESC
       LIMIT 100`
