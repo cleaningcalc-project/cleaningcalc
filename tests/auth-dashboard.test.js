@@ -108,3 +108,11 @@ test("order history button shows loading and a visible result or error", () => {
   assert.ok(handler.includes("aria-live"));
   assert.ok(handler.includes("finally{historyButton.disabled=false;}"));
 });
+
+
+test("order workspace exposes scheduling fields and manager rescheduling controls", () => {
+  assert.ok(appHtml.includes('id="orderScheduledAt" type="datetime-local"'));
+  assert.ok(appHtml.includes("Запланировано:"));
+  assert.ok(appHtml.includes("Сохранить время"));
+  assert.ok(appHtml.includes("scheduledAt:"));
+});
