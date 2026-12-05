@@ -295,6 +295,11 @@ async function loadAccount() {
     if (refreshed.ok) data = await refreshed.json();
   }
 
+  // Авторизованный пользователь должен попадать сразу на главную страницу — калькулятор.
+  // Страница аккаунта остаётся резервной только если позже понадобится отдельный маршрут.
+  location.replace("/");
+  return true;
+
   $("authControls").classList.add("hidden");
   account.classList.remove("hidden");
   account.replaceChildren();
