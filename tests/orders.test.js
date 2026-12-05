@@ -22,7 +22,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
-            if (sql.includes("SELECT role")) return values[0] === COMPANY && values[1] === USER.id ? { role } : null;
+            if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
             return { role: "executor" };
           }
           if (sql.includes("FROM orders WHERE")) return order && values[0] === order.id && values[1] === COMPANY ? order : null;
