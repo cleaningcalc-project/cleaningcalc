@@ -77,7 +77,7 @@ test("password reset request invalidates old tokens and creates a hashed short-l
 
 test("password reset request returns the same public response when the account does not exist", async () => {
   const db = makeDb({ user: null });
-  const response = await requestPasswordReset({ request("missing@example.test"), env: { ...env, DB: db } });
+  const response = await requestPasswordReset({ request: request("missing@example.test"), env: { ...env, DB: db } });
   assert.equal(response.status, 202);
   assert.deepEqual(await response.json(), {
     ok: true,
