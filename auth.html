@@ -285,117 +285,19 @@ async function loadAccount() {
   }
   if (!response.ok) throw new Error("Не удалось загрузить данные аккаунта.");
 
-  let data = await response.json();
+  // Если пользователь пришёл по приглашению, сначала активируем членство в компании.
   if (invitationToken && !invitationHandled) {
     await acceptInvitationIfNeeded();
     const refreshed = await fetch("/api/auth/me", {
       credentials: "same-origin",
       cache: "no-store"
     });
-    if (refreshed.ok) data = await refreshed.json();
+    if (!refreshed.ok) throw new Error("Не удалось обновить данные аккаунта.");
   }
 
-  // Авторизованный пользователь должен попадать сразу на главную страницу — калькулятор.
-  // Страница аккаунта остаётся резервной только если позже понадобится отдельный маршрут.
+  // Калькулятор — главная страница приложения. После входа, подтверждения
+  // почты или открытия страницы с активной сессией направляем пользователя туда.
   location.replace("/");
-  return true;
-
-  $("authControls").classList.add("hidden");
-  account.classList.remove("hidden");
-  account.replaceChildren();
-
-  const heading = document.createElement("h1");
-  heading.textContent = "Мой аккаунт";
-  const lead = document.createElement("p");
-  lead.className = "account-lead";
-  lead.textContent = "Вы вошли в КлинингКальк. Здесь находятся данные вашего аккаунта и доступные компании.";
-
-  const profile = document.createElement("div");
-  profile.className = "account-profile";
-  const name = document.createElement("strong");
-  name.textContent = data.user.fullName || "Пользователь";
-  const email = document.createElement("div");
-  email.textContent = data.user.email || "";
-  const state = document.createElement("div");
-  state.className = "company-role";
-  state.textContent = "Почта подтверждена · Сессия активна";
-  profile.append(name, email, state);
-
-  const companiesHeading = document.createElement("h2");
-  companiesHeading.textContent = "Мои компании";
-  const companiesBox = document.createElement("div");
-  companiesBox.className = "account-companies";
-  const roleNames = {
-    owner: "Владелец",
-    administrator: "Администратор",
-    manager: "Менеджер",
-    executor: "Исполнитель"
-  };
-  (data.companies || []).forEach((company) => {
-    const item = document.createElement("div");
-    item.className = "company-item";
-    const companyName = document.createElement("strong");
-    companyName.textContent = company.companyName || "Компания";
-    const role = document.createElement("div");
-    role.className = "company-role";
-    role.textContent = "Ваша роль: " + (roleNames[company.role] || company.role || "участник");
-    item.append(companyName, role);
-    if (["owner", "administrator"].includes(company.role)) {
-      const companySettings = document.createElement("a");
-      companySettings.className = "account-link secondary-link";
-      companySettings.href = "/?page=cabinet&companyId=" + encodeURIComponent(company.companyId);
-      companySettings.textContent = "Настройки этой компании";
-      companySettings.style.marginTop = "8px";
-      item.append(companySettings);
-    }
-    companiesBox.append(item);
-  });
-  if (!(data.companies || []).length) {
-    const empty = document.createElement("div");
-    empty.className = "company-item";
-    empty.textContent = "У аккаунта пока нет активных компаний.";
-    companiesBox.append(empty);
-  }
-
-  const actions = document.createElement("div");
-  actions.className = "account-actions";
-  const calculatorLink = document.createElement("a");
-  calculatorLink.className = "account-link primary-link";
-  calculatorLink.href = "/";
-  calculatorLink.textContent = "Открыть калькулятор";
-  actions.append(calculatorLink);
-
-  const logout = document.createElement("button");
-  logout.type = "button";
-  logout.className = "account-logout";
-  logout.textContent = "Выйти из аккаунта";
-  logout.addEventListener("click", async () => {
-    logout.disabled = true;
-    try {
-      const result = await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "same-origin"
-      });
-      if (!result.ok) throw new Error("logout_failed");
-      account.classList.add("hidden");
-      account.replaceChildren();
-      $("authControls").classList.remove("hidden");
-      loginForm.reset();
-      showTab("login");
-      showMessage("Вы вышли из аккаунта.");
-    } catch (error) {
-      logout.disabled = false;
-      const note = account.querySelector(".account-note");
-      if (note) note.textContent = "Не удалось завершить сеанс. Попробуйте ещё раз.";
-    }
-  });
-  actions.append(logout);
-
-  const note = document.createElement("div");
-  note.className = "account-note";
-  note.textContent = "Настройки тарифов, профиля компании и сотрудников доступны в разделе «Настройки компании» в зависимости от вашей роли.";
-
-  account.append(heading, lead, profile, companiesHeading, companiesBox, actions, note);
   return true;
 }
 
