@@ -84,7 +84,7 @@ test("window washing is charged per explicit window count using the company's sa
   const savedCalculation = db.batches[0][0];
   assert.match(savedCalculation.sql, /INSERT INTO calculations/);
   assert.equal(savedCalculation.values[8], 4, "the submitted number of windows is persisted");
-  assert.equal(savedCalculation.values[11], 1400, "the server-computed window price is persisted");
+  assert.equal(savedCalculation.values[10], 1400, "the server-computed window price is persisted");
   assert.equal(savedCalculation.values[12], 5900, "the server-computed total is persisted");
 });
 
