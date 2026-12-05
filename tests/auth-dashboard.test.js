@@ -30,8 +30,5 @@ test("successful login and email verification remain on the account dashboard", 
   const loginEnd = authScript.indexOf('registerForm.addEventListener("submit"');
   const loginHandler = authScript.slice(loginStart, loginEnd);
   assert.ok(loginHandler.includes("await loadAccount();"));
-  const verifyStart = authScript.indexOf("async function verifyFromLink()");
-  const verifyEnd = authScript.indexOf("if (invitationToken)");
-  const verifyHandler = authScript.slice(verifyStart, verifyEnd);
-  assert.ok(verifyHandler.includes("await loadAccount();"));
+  assert.ok(authScript.includes('await api("/api/auth/verify", { token });\n    await loadAccount();'));
 });
