@@ -1,0 +1,31 @@
+import { json, getSession } from "../_lib/auth.js";
+const ALLOWED_ROLES = new Set(["owner", "administrator", "manager", "executor"]);
+export async function onRequestGet({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  const user = await getSession(request, env.DB);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const companyId = new URL(request.url).searchParams.get("companyId");
+  if (!companyId || companyId.length > 64) return json({ error: "company_id_required" }, 400);
+  const access = await env.DB.prepare(
+    `SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1`
+  ).bind(companyId, user.id).first();
+  if (!access || !["owner", "administrator"].includes(access.role)) return json({ error: "forbidden" }, 403);
+  const [membersResult, invitationsResult] = await Promise.all([
+    env.DB.prepare(
+      `SELECT u.id AS userId, u.full_name AS fullName, u.email, m.role, m.created_at AS joinedAt
+         FROM company_memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.company_id = ? AND m.is_active = 1
+        ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'administrator' THEN 1 WHEN 'manager' THEN 2 ELSE 3 END,
+                 u.email COLLATE NOCASE`
+    ).bind(companyId).all(),
+    env.DB.prepare(
+      `SELECT id, email, role, created_at AS invitedAt, expires_at AS expiresAt
+         FROM invitations WHERE company_id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+        ORDER BY created_at DESC`
+    ).bind(companyId).all(),
+  ]);
+  return json({
+    members: (membersResult.results || []).filter(member => ALLOWED_ROLES.has(member.role)),
+    invitations: (invitationsResult.results || []).filter(invite => ALLOWED_ROLES.has(invite.role)),
+  });
+}
