@@ -319,6 +319,7 @@ try{details=typeof row.details==='string'?JSON.parse(row.details):row.details||{
 const extras=Array.isArray(details.extras)?details.extras:[];
 return {
 id:row.id,
+customerId:row.customerId||null,
 type:row.cleaningType,
 area:row.area,
 rooms:row.rooms,
@@ -678,6 +679,7 @@ $('baths').value=r.baths;
 $('client').value=r.client||'';
 $('phone').value=r.phone||'';
 $('city').value=r.city||'';
+selectedCustomerId=r.customerId||null;
 $('windowsCount').value=r.windowsCount||1;
 
 type=r.type;
@@ -790,6 +792,7 @@ windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,cus
 })
 });
 await loadCloudHistory();
+if(selectedCustomerId)await loadCloudCustomers($('customerSearch').value);
 toast('Расчёт сохранён в облаке');
 }catch(error){toast('Не удалось сохранить: '+error.message);}
 return;
