@@ -119,7 +119,7 @@ export async function onRequestPatch({ request, env }) {
 
   if (auth.role === "executor") {
     if (current.assignedTo !== auth.user.id || !["assigned", "in_progress"].includes(current.status)) return json({ error: "forbidden" }, 403);
-    if (body.assignedTo !== undefined || body.address !== undefined || body.notes !== undefined) return json({ error: "forbidden" }, 403);
+    if (body.assignedTo !== undefined || body.address !== undefined || body.notes !== undefined || body.scheduledAt !== undefined) return json({ error: "forbidden" }, 403);
     const allowed = current.status === "assigned" ? ["in_progress", "cancelled"] : ["completed", "cancelled"];
     if (!allowed.includes(body.status)) return json({ error: "invalid_status_transition" }, 400);
   } else if (MANAGERS.has(auth.role)) {
