@@ -65,9 +65,22 @@ export async function onRequestGet({ request, env }) {
       WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ?
       ORDER BY p.paid_at DESC LIMIT 100`
   ).bind(companyId, range.start, range.end).all();
+  const balances = await env.DB.prepare(
+    `SELECT o.id AS orderId, o.price_amount AS orderAmount,
+            COALESCE(SUM(p.amount), 0) AS paidAmount,
+            o.price_amount - COALESCE(SUM(p.amount), 0) AS balanceAmount,
+            c.name AS customerName, o.status
+       FROM orders o
+       LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
+       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+      WHERE o.company_id = ? AND o.status != 'cancelled'
+      GROUP BY o.company_id, o.id
+     HAVING balanceAmount > 0
+      ORDER BY o.created_at DESC LIMIT 100`
+  ).bind(companyId).all();
   return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
-    payments: rows.results || [] });
+    payments: rows.results || [], balances: balances.results || [] });
 }
 
 export async function onRequestPost({ request, env }) {
