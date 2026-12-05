@@ -11,7 +11,7 @@ function makeDb({ user = { id: "user-1", email: "person@example.test" } } = {}) 
       let values = [];
       const statement = {
         sql,
-        bind(...args) { values = args; return statement; },
+        bind(...args) { values = args; statement.values = values; return statement; },
         async first() {
           calls.push({ kind: "first", sql, values });
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
