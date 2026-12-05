@@ -103,3 +103,35 @@ test("payment writes require same-origin request", async () => {
   assert.equal(response.status, 403);
   assert.equal(db.batches.length, 0);
 });
+
+
+test("payment reversal requires a reason and writes an immutable audit row", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb();
+  const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
+    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry",
+  }), env: { DB: db } });
+  assert.equal(response.status, 201);
+  assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
+  assert.match(db.batches[0][0].sql, /NOT EXISTS/);
+});
+
+test("payment reversal rejects missing reason", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb();
+  const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
+    companyId: COMPANY, paymentId: "payment-1", reason: "x",
+  }), env: { DB: db } });
+  assert.equal(response.status, 400);
+  assert.equal(db.batches.length, 0);
+});
+
+test("payment reversal rejects duplicate or foreign payment without modifying original row", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb({ changes: 0 });
+  const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
+    companyId: COMPANY, paymentId: "missing", reason: "Wrong amount",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
+});
