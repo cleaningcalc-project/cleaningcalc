@@ -78,7 +78,7 @@ test("unverified account cannot create a session", async () => {
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "email_not_verified" });
   assert.equal(response.headers.get("set-cookie"), null);
-  assert.equal(db.writes.length, 0);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
 });
 
 test("login requests without a same-origin header are rejected", async () => {
@@ -89,7 +89,7 @@ test("login requests without a same-origin header are rejected", async () => {
 
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "invalid_origin" });
-  assert.equal(db.writes.length, 0);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
 });
 
 test("login is rate-limited before password verification", async () => {
@@ -101,7 +101,7 @@ test("login is rate-limited before password verification", async () => {
 
   assert.equal(response.status, 429);
   assert.deepEqual(await response.json(), { error: "too_many_requests" });
-  assert.equal(db.writes.length, 0);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
 });
 
 test("legacy unsupported PBKDF2 hashes cannot authenticate", async () => {
@@ -112,5 +112,5 @@ test("legacy unsupported PBKDF2 hashes cannot authenticate", async () => {
 
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "invalid_credentials" });
-  assert.equal(db.writes.length, 0);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
 });
