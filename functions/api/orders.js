@@ -124,6 +124,7 @@ export async function onRequestPatch({ request, env }) {
   const statements = [];
   if (body.assignedTo !== undefined) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+    if (!["new", "assigned"].includes(current.status)) return json({ error: "invalid_assignment_transition" }, 400);
     const assignedTo = body.assignedTo === null || body.assignedTo === "" ? null : String(body.assignedTo);
     if (assignedTo && !validId(assignedTo)) return json({ error: "invalid_assignee" }, 400);
     if (assignedTo) {
