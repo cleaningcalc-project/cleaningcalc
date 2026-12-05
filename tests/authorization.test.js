@@ -263,3 +263,35 @@ test("administrator can invite managers and executors", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("settings GET rejects access to another company's settings", async () => {
+  const response = await getSettings({
+    request: request(`/api/settings?companyId=another-company`),
+    env: { DB: fakeDb("owner", COMPANY) },
+  });
+  assert.equal(response.status, 403);
+});
+
+test("settings PUT rejects cross-company updates without writing", async () => {
+  const db = fakeDb("owner", COMPANY);
+  const payload = {
+    companyId: "another-company",
+    rates: { regular: 90, general: 160, after: 220 },
+    extras: { windows: 350, fridge: 700, oven: 800, balcony: 900, ironing: 600, supplies: 400 },
+    validDays: 7,
+  };
+  const response = await updateSettings({
+    request: request("/api/settings", "PUT", payload),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+});
+
+test("calculations GET rejects access to another company's history", async () => {
+  const response = await getCalculations({
+    request: request("/api/calculations?companyId=another-company"),
+    env: { DB: fakeDb("owner", COMPANY) },
+  });
+  assert.equal(response.status, 403);
+});
