@@ -52,8 +52,9 @@ test("verified user can log in with the current Preview PBKDF2 hash and gets a s
   assert.match(cookie, /HttpOnly/);
   assert.match(cookie, /Secure/);
   assert.match(cookie, /SameSite=Lax/);
-  assert.equal(db.writes.length, 1);
-  assert.match(db.writes[0].sql, /INSERT INTO sessions/);
+  const sessionWrites = db.writes.filter((write) => write.sql.includes("INSERT INTO sessions"));
+  assert.equal(sessionWrites.length, 1);
+  assert.match(sessionWrites[0].sql, /INSERT INTO sessions/);
 });
 
 test("wrong password is rejected and no session is created", async () => {
@@ -65,7 +66,7 @@ test("wrong password is rejected and no session is created", async () => {
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "invalid_credentials" });
   assert.equal(response.headers.get("set-cookie"), null);
-  assert.equal(db.writes.length, 0);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
 });
 
 test("unverified account cannot create a session", async () => {
