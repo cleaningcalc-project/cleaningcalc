@@ -1,4 +1,6 @@
 -- Immutable audit trail for reversing erroneous payments. Original payment rows are never edited.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_order_payments_company_id
+  ON order_payments(company_id, id);
 CREATE TABLE IF NOT EXISTS order_payment_reversals (
   id TEXT PRIMARY KEY,
   company_id TEXT NOT NULL,
