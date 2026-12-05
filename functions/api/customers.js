@@ -10,11 +10,11 @@ async function getMembership(db, userId, companyId) {
   ).bind(userId, companyId).first();
 }
 
-function cleanField(value, maxLength) {
+function cleanField(value) {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string") return null;
   const cleaned = value.trim();
-  return cleaned ? cleaned.slice(0, maxLength) : null;
+  return cleaned || null;
 }
 
 function validProfile(name, phone, city) {
@@ -72,9 +72,9 @@ export async function onRequestPost({ request, env }) {
   const access = await authorize(request, env, companyId);
   if (access.response) return access.response;
 
-  const name = cleanField(body.name, MAX_NAME);
-  const phone = cleanField(body.phone, MAX_PHONE);
-  const city = cleanField(body.city, MAX_CITY);
+  const name = cleanField(body.name);
+  const phone = cleanField(body.phone);
+  const city = cleanField(body.city);
   if (!validProfile(name, phone, city)) return json({ error: "invalid_customer" }, 400);
 
   const id = crypto.randomUUID();
