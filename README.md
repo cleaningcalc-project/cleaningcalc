@@ -50,7 +50,7 @@ SaaS-платформа для клининговых компаний. Теку
 
 1. Создать отдельную тестовую D1 `cleaningcalc-v2-preview`.
 2. Установить Preview binding `DB` на эту базу.
-3. Применить миграции `0001_init.sql`–`0003_verification_invitation_binding.sql` строго один раз и по порядку.
+3. Применить миграции `0001_init.sql`–`0004_password_reset_tokens.sql` строго один раз и по порядку.
 4. Добавить Preview secrets/environment variables.
 5. Развернуть Preview и проверить `/api/health`.
 6. Проверить регистрацию, подтверждение email, вход и изоляцию компаний.
