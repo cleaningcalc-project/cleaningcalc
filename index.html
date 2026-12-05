@@ -404,6 +404,7 @@ function renderCustomers(){
 const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
 let cloudExecutors=[];
 async function loadCloudExecutors(){
+ if(!['owner','administrator','manager'].includes(currentRole)){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  cloudExecutors=data.executors||[];
 }
