@@ -335,6 +335,14 @@ async function loadAccount() {
     role.className = "company-role";
     role.textContent = "Ваша роль: " + (roleNames[company.role] || company.role || "участник");
     item.append(companyName, role);
+    if (["owner", "administrator"].includes(company.role)) {
+      const companySettings = document.createElement("a");
+      companySettings.className = "account-link secondary-link";
+      companySettings.href = "/?page=cabinet&companyId=" + encodeURIComponent(company.companyId);
+      companySettings.textContent = "Настройки этой компании";
+      companySettings.style.marginTop = "8px";
+      item.append(companySettings);
+    }
     companiesBox.append(item);
   });
   if (!(data.companies || []).length) {
@@ -351,17 +359,6 @@ async function loadAccount() {
   calculatorLink.href = "/";
   calculatorLink.textContent = "Открыть калькулятор";
   actions.append(calculatorLink);
-
-  const canManageCompany = (data.companies || []).some((company) =>
-    ["owner", "administrator"].includes(company.role)
-  );
-  if (canManageCompany) {
-    const settingsLink = document.createElement("a");
-    settingsLink.className = "account-link secondary-link";
-    settingsLink.href = "/?page=cabinet";
-    settingsLink.textContent = "Настройки компании";
-    actions.append(settingsLink);
-  }
 
   const logout = document.createElement("button");
   logout.type = "button";
