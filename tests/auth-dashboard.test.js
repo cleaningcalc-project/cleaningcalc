@@ -126,3 +126,9 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
   assert.ok(appHtml.includes("renderOrderCalendar(data.orders||[])"));
   assert.ok(appHtml.includes("Запланированные работы на неделю"));
 });
+
+
+test("finance tab is exposed to authorized cloud roles and hidden from executors", () => {
+  assert.ok(appHtml.includes("$('financeTab').style.display=cloudMode&&canCalculate?'':'none'"));
+  assert.ok(appHtml.includes("if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator')"));
+});
