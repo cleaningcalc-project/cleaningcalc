@@ -44,15 +44,29 @@ export async function onRequestPost({ request, env }) {
         WHERE user_id = (
           SELECT user_id FROM password_reset_tokens
            WHERE token_hash = ? AND used_at IS NOT NULL
+             AND expires_at > unixepoch()
            LIMIT 1
-        ) AND revoked_at IS NULL`
-    ).bind(tokenHash),
+        ) AND revoked_at IS NULL
+          AND EXISTS (
+            SELECT 1 FROM users
+             WHERE users.id = sessions.user_id
+               AND users.password_hash = ?
+          )`
+    ).bind(tokenHash, passwordHash),
     env.DB.prepare(
       `UPDATE password_reset_tokens SET used_at = unixepoch()
         WHERE user_id = (
-          SELECT user_id FROM password_reset_tokens WHERE token_hash = ? LIMIT 1
-        ) AND used_at IS NULL`
-    ).bind(tokenHash),
+          SELECT user_id FROM password_reset_tokens
+           WHERE token_hash = ? AND used_at IS NOT NULL
+             AND expires_at > unixepoch()
+           LIMIT 1
+        ) AND used_at IS NULL
+          AND EXISTS (
+            SELECT 1 FROM users
+             WHERE users.id = password_reset_tokens.user_id
+               AND users.password_hash = ?
+          )`
+    ).bind(tokenHash, passwordHash),
   ]);
 
   const changed = Number(result?.[0]?.meta?.changes || 0);
