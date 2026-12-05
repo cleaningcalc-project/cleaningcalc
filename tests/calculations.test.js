@@ -21,7 +21,9 @@ function makeDb({ role = "owner", rates = { regular: 90, general: 160, after: 22
         },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) return { role };
+          if (sql.includes("FROM company_memberships")) {
+            return values[1] === COMPANY ? { role } : null;
+          }
           if (sql.includes("FROM company_settings")) {
             return { rates_json: JSON.stringify(rates), extras_json: JSON.stringify(prices) };
           }
@@ -106,6 +108,32 @@ test("calculation ignores client-supplied prices and totals", async () => {
   const body = await response.json();
   assert.equal(body.calculation.extrasAmount, 1050);
   assert.equal(body.calculation.totalAmount, 5550);
+});
+
+test("windows are not charged when the windows service is unchecked", async () => {
+  const db = makeDb();
+  const response = await createCalculation({
+    request: request(payload({ windowsCount: 6, extras: { windows: false } })),
+    env: { DB: db },
+  });
+
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.calculation.extrasAmount, 0);
+  assert.equal(body.calculation.totalAmount, 4500);
+  assert.deepEqual(body.calculation.extras, []);
+});
+
+test("a user cannot save a calculation for a different company", async () => {
+  const db = makeDb();
+  const response = await createCalculation({
+    request: request(payload({ companyId: "another-company" })),
+    env: { DB: db },
+  });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "forbidden" });
+  assert.equal(db.batches.length, 0, "cross-company data must not be written");
 });
 
 test("window count above the supported maximum is rejected", async () => {
