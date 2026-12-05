@@ -66,3 +66,17 @@ test("account dashboard escapes user and company-provided text before rendering 
   assert.ok(authScript.includes("escapeHTML(company.companyName)"));
   assert.ok(authScript.includes("encodeURIComponent(company.companyId)"));
 });
+
+
+test("customer directory is role-gated and connected to the calculator and cloud API", () => {
+  assert.ok(appHtml.includes('id="customersTab"'));
+  assert.ok(appHtml.includes('id="customers"'));
+  assert.ok(appHtml.includes('id="customerSearch"'));
+  assert.ok(appHtml.includes('id="createCustomer"'));
+  assert.ok(appHtml.includes("function loadCloudCustomers(query='')"));
+  assert.ok(appHtml.includes("function renderCustomers()"));
+  assert.ok(appHtml.includes("customerId:selectedCustomerId||undefined"));
+  assert.ok(appHtml.includes("await loadCloudCustomers($('customerSearch').value)"));
+  assert.ok(appHtml.includes("selectedCustomerId=r.customerId||null"));
+  assert.ok(appHtml.includes("cloudMode&&canCalculate"));
+});
