@@ -144,7 +144,7 @@ export async function onRequestPatch({ request, env }) {
   }
   if (body.status !== undefined && body.assignedTo === undefined && body.status !== current.status) {
     const managerTransitions = {
-      new: ["assigned", "cancelled"],
+      new: ["cancelled"],
       assigned: ["new", "in_progress", "cancelled"],
       in_progress: ["assigned", "completed", "cancelled"],
       completed: [],
