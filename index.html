@@ -423,6 +423,25 @@ function renderOrders(orders){
   const notes=document.createElement('small');notes.textContent=order.notes||'';
   details.append(title,meta,notes);card.append(details);
   const controls=document.createElement('div');controls.style.display='flex';controls.style.gap='7px';controls.style.flexWrap='wrap';
+  const historyButton=document.createElement('button');historyButton.type='button';historyButton.textContent='История';
+  historyButton.addEventListener('click',async()=>{
+   historyButton.disabled=true;
+   try{
+    const data=await apiRequest('/api/orders/events?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id));
+    let historyBox=card.querySelector('.order-events');
+    if(!historyBox){historyBox=document.createElement('div');historyBox.className='order-events';historyBox.style.flexBasis='100%';historyBox.style.fontSize='12px';historyBox.style.color='var(--muted)';card.append(historyBox);}
+    historyBox.innerHTML='';
+    (data.events||[]).forEach(event=>{
+     const line=document.createElement('div');
+     const labels={created:'Создан',assigned:'Назначение исполнителя',status_changed:'Изменение статуса',updated:'Изменение деталей'};
+     line.textContent=[new Date(Number(event.createdAt)*1000).toLocaleString('ru-RU'),labels[event.eventType]||event.eventType,event.oldValue||'',event.newValue||'',event.actorName||event.actorEmail||''].filter(Boolean).join(' · ');
+     historyBox.append(line);
+    });
+    if(!data.events?.length)historyBox.textContent='История пока пуста.';
+   }catch(error){toast('Не удалось загрузить историю: '+error.message);}
+   finally{historyButton.disabled=false;}
+  });
+  controls.append(historyButton);
   if(['owner','administrator','manager'].includes(currentRole)){
    const select=document.createElement('select');select.setAttribute('aria-label','Назначить исполнителя');select.style.padding='8px';select.style.border='1px solid var(--line)';select.style.borderRadius='8px';
    const empty=document.createElement('option');empty.value='';empty.textContent='Не назначен';select.append(empty);
