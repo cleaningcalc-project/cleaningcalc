@@ -1,0 +1,26 @@
+name: Validate SaaS foundation
+
+on:
+  push:
+    branches:
+      - main
+      - feature/saas-foundation
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check JavaScript syntax
+        run: npm run check:js
+      - name: Apply migrations and test tenant isolation
+        run: npm run check:schema
+      - name: Test API role authorization
+        run: npm test

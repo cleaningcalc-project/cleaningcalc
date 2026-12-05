@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const authHtml = readFileSync(new URL("../auth.html", import.meta.url), "utf8");
+const appHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const scriptStart = authHtml.lastIndexOf("<script>");
+const scriptEnd = authHtml.lastIndexOf("</script>");
+const authScript = authHtml.slice(scriptStart + "<script>".length, scriptEnd);
+
+test("authenticated users see their account dashboard instead of the login form", () => {
+  assert.ok(authScript.includes("function renderAccount(data)"));
+  assert.ok(authScript.includes("account.classList.remove(\"hidden\")"));
+  assert.ok(authScript.includes("user.fullName"));
+  assert.ok(authScript.includes("user.email"));
+  assert.ok(authScript.includes("company.companyName"));
+  assert.ok(authScript.includes("logoutButton"));
+  assert.ok(authScript.includes('fetch("/api/auth/me"'));
+  assert.ok(authScript.includes('if (response.status === 401)'));
+});
+
+test("successful login and email verification load the account dashboard", () => {
+  assert.ok(authScript.includes("renderAccount(data)"));
+  const loginStart = authScript.indexOf('loginForm.addEventListener("submit"');
+  const loginEnd = authScript.indexOf('registerForm.addEventListener("submit"');
+  const loginHandler = authScript.slice(loginStart, loginEnd);
+  assert.ok(loginHandler.includes("await loadAccount();"));
+  assert.ok(authScript.includes('await api("/api/auth/verify", { token });\n    await loadAccount();'));
+});
+
+test("calculator is the default application page and company settings remain available", () => {
+  assert.ok(appHtml.includes('class="page active" id="calculator"'));
+  assert.ok(appHtml.includes("requestedPage==='cabinet'"));
+  assert.ok(appHtml.includes("showPage('cabinet')"));
+});
+
+
+test("company switching clears previous records and restores the previous company on failure", () => {
+  const selectorStart = appHtml.indexOf("$('companySelector').addEventListener('change'");
+  const selectorEnd = appHtml.indexOf("await loadCloudSettings();", selectorStart);
+  const selectorHandler = appHtml.slice(selectorStart, appHtml.indexOf("\n});", selectorStart) + 4);
+  assert.ok(selectorHandler.includes("history=[];"));
+  assert.ok(selectorHandler.includes("renderHistory();"));
+  assert.ok(selectorHandler.includes("const previous="));
+  assert.ok(selectorHandler.includes("catch(error)"));
+  assert.ok(selectorHandler.includes("currentCompanyId=previous.companyId"));
+  assert.ok(selectorHandler.includes("selector.value=previous.companyId"));
+  assert.ok(selectorHandler.includes("selector.disabled=true"));
+  assert.ok(selectorHandler.includes("selector.disabled=false"));
+});
+
+
+test("invited users cannot replace the invitation company and must match the invited email", () => {
+  assert.ok(authScript.includes('if (invitationToken) delete values.companyName;'));
+  assert.ok(authScript.includes('if (invitationToken) values.invitationToken = invitationToken;'));
+  assert.ok(authScript.includes('registerForm.elements.companyName.disabled = true;'));
+  assert.ok(authScript.includes('registerForm.elements.companyName.required = false;'));
+  assert.ok(authScript.includes('await acceptInvitationIfNeeded();\n    await loadAccount();'));
+  assert.ok(authScript.includes('await api("/api/team/accept", { token: invitationToken });'));
+});
+
+test("account dashboard escapes user and company-provided text before rendering HTML", () => {
+  assert.ok(authScript.includes("function escapeHTML(value)"));
+  assert.ok(authScript.includes('escapeHTML(user.fullName || "Пользователь")'));
+  assert.ok(authScript.includes('escapeHTML(user.email || "")'));
+  assert.ok(authScript.includes("escapeHTML(company.companyName)"));
+  assert.ok(authScript.includes("encodeURIComponent(company.companyId)"));
+});
+
+
+test("customer directory is role-gated and connected to the calculator and cloud API", () => {
+  assert.ok(appHtml.includes('id="customersTab"'));
+  assert.ok(appHtml.includes('id="customers"'));
+  assert.ok(appHtml.includes('id="customerSearch"'));
+  assert.ok(appHtml.includes('id="createCustomer"'));
+  assert.ok(appHtml.includes("function loadCloudCustomers(query='')"));
+  assert.ok(appHtml.includes("function renderCustomers()"));
+  assert.ok(appHtml.includes("customerId:selectedCustomerId||undefined"));
+  assert.ok(appHtml.includes("await loadCloudCustomers($('customerSearch').value)"));
+  assert.ok(appHtml.includes("selectedCustomerId=r.customerId||null"));
+  assert.ok(appHtml.includes("cloudMode&&canCalculate"));
+});
+
+test("orders workspace is connected to the cloud dashboard and role-specific actions", () => {
+  assert.ok(appHtml.includes('data-page="orders"'));
+  assert.ok(appHtml.includes('id="orders"'));
+  assert.ok(appHtml.includes('id="createOrder"'));
+  assert.ok(appHtml.includes("function loadCloudOrders()"));
+  assert.ok(appHtml.includes("function loadCloudExecutors()"));
+  assert.ok(appHtml.includes("function renderOrders(orders)"));
+  assert.ok(appHtml.includes("createCloudOrder"));
+  assert.ok(appHtml.includes("orderStatusLabels"));
+  assert.ok(appHtml.includes("currentRole==='executor'"));
+  assert.ok(appHtml.includes("assignedTo:select.value||null"));
+  assert.ok(appHtml.includes("ordersTab"));
+});
