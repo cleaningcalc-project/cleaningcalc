@@ -106,13 +106,27 @@ export async function onRequestPost({ request, env }) {
   const adjustmentAmount = Math.max(0, rooms - 2) * 250 + Math.max(0, bathrooms - 1) * 350;
   const totalAmount = baseAmount + extrasAmount + adjustmentAmount;
   const calculationId = crypto.randomUUID();
-  const client = String(body.client || "").trim().slice(0, 100);
-  const phone = String(body.phone || "").trim().slice(0, 40);
-  const city = String(body.city || "").trim().slice(0, 80);
-  const customerId = client || phone || city ? crypto.randomUUID() : null;
+  let client = String(body.client || "").trim().slice(0, 100);
+  let phone = String(body.phone || "").trim().slice(0, 40);
+  let city = String(body.city || "").trim().slice(0, 80);
+  let customerId = null;
+
+  if (body.customerId !== undefined && body.customerId !== null && body.customerId !== "") {
+    customerId = String(body.customerId);
+    if (customerId.length > 64) return json({ error: "customer_not_found" }, 404);
+    const customer = await env.DB.prepare(
+      "SELECT id, name, phone, city FROM customers WHERE id = ? AND company_id = ? LIMIT 1"
+    ).bind(customerId, companyId).first();
+    if (!customer) return json({ error: "customer_not_found" }, 404);
+    client = customer.name || "";
+    phone = customer.phone || "";
+    city = customer.city || "";
+  } else if (client || phone || city) {
+    customerId = crypto.randomUUID();
+  }
 
   const statements = [];
-  if (customerId) {
+  if (customerId && body.customerId == null) {
     statements.push(env.DB.prepare(
       "INSERT INTO customers (id, company_id, name, phone, city, created_by) VALUES (?, ?, ?, ?, ?, ?)"
     ).bind(customerId, companyId, client || null, phone || null, city || null, user.id));
