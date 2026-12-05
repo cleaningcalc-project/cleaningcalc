@@ -35,10 +35,39 @@ export async function onRequestGet({ request, env }) {
   const orderId = url.searchParams.get("orderId") || "";
   if (orderId && !validId(orderId)) return json({ error: "invalid_order_id" }, 400);
   if (!validId(companyId)) return json({ error: "company_id_required" }, 400);
-  const auth = await access(request, env, companyId);
-  if (auth.response) return auth.response;
+  const user = await getSession(request, env.DB);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const member = await env.DB.prepare(
+    "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1"
+  ).bind(companyId, user.id).first();
+  if (!member) return json({ error: "forbidden" }, 403);
   const range = monthRange(url.searchParams.get("month") || "");
   if (!range) return json({ error: "invalid_month" }, 400);
+  // Executors may see payment history only for their own assigned order.
+  // Never return company-wide balances or financial reports to this role.
+  if (member.role === "executor") {
+    if (!orderId) return json({ error: "forbidden" }, 403);
+    const assigned = await env.DB.prepare(
+      "SELECT id FROM orders WHERE id = ? AND company_id = ? AND assigned_to = ?"
+    ).bind(orderId, companyId, user.id).first();
+    if (!assigned) return json({ error: "forbidden" }, 403);
+    const rows = await env.DB.prepare(
+      `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
+              p.note, p.paid_at AS paidAt, o.price_amount AS orderAmount,
+              c.name AS customerName, u.full_name AS receivedBy,
+              r.reason AS reversalReason, r.reversed_at AS reversedAt
+         FROM order_payments p
+         JOIN orders o ON o.company_id = p.company_id AND o.id = p.order_id
+         LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+         LEFT JOIN users u ON u.id = p.received_by
+         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+        WHERE p.company_id = ? AND p.order_id = ?
+        ORDER BY p.paid_at DESC LIMIT 100`
+    ).bind(companyId, orderId).all();
+    return json({ month: range.month, payments: rows.results || [] });
+  }
+  if (!MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
+  const auth = { user, role: member.role };
   const summary = await env.DB.prepare(
     `SELECT COALESCE(SUM(amount), 0) AS receivedAmount,
             COUNT(*) AS paymentCount
