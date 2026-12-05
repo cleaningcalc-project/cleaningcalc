@@ -4,7 +4,7 @@ import { onRequestGet, onRequestPost } from "../functions/api/payments.js";
 
 const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
 const COMPANY = "company-1";
-function makeDb({ role = "manager", changes = 1 } = {}) {
+function makeDb({ role = "manager", changes = 1, assigned = true } = {}) {
   const calls = [], batches = [];
   return {
     calls, batches,
@@ -18,6 +18,7 @@ function makeDb({ role = "manager", changes = 1 } = {}) {
           calls.push({ sql, values });
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships")) return { role };
+          if (sql.includes("FROM orders WHERE id = ?")) return assigned ? { id: "order-1" } : null;
           if (sql.includes("AS outstandingAmount")) return { outstandingAmount: 7000, outstandingOrders: 1 };
           if (sql.includes("AS receivedAmount")) return { receivedAmount: 12500, paymentCount: 2 };
           return null;
@@ -58,6 +59,24 @@ test("finance summary rejects invalid month", async () => {
 test("executor cannot view company financial data", async () => {
   const db = makeDb({ role: "executor" });
   const response = await onRequestGet({ request: request("/api/payments?companyId=company-1"), env: { DB: db } });
+  assert.equal(response.status, 403);
+});
+
+test("executor can view payment history only for an assigned order without company reports", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&orderId=order-1"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.payments.length, 1);
+  assert.equal("summary" in body, false);
+  assert.equal("outstanding" in body, false);
+  assert.equal("employeeReport" in body, false);
+  assert.equal("orderReport" in body, false);
+});
+
+test("executor cannot view payment history for another employee's order", async () => {
+  const db = makeDb({ role: "executor", assigned: false });
+  const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&orderId=order-2"), env: { DB: db } });
   assert.equal(response.status, 403);
 });
 
