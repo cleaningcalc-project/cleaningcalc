@@ -34,6 +34,7 @@ required = {
     "orders",
     "order_events",
     "order_payments",
+    "order_payment_reversals",
 }
 missing = required - tables
 if missing:
@@ -122,6 +123,33 @@ connection.execute(
        (id, company_id, order_id, received_by, amount, payment_method)
        VALUES ('payment-a', 'company-a', 'order-a', 'user-a', 500, 'cash')"""
 )
+connection.execute(
+    """INSERT INTO order_payment_reversals
+       (id, company_id, payment_id, reversed_by, reason)
+       VALUES ('reversal-a', 'company-a', 'payment-a', 'user-a', 'Duplicate test payment')"""
+)
+try:
+    connection.execute(
+        """INSERT INTO order_payment_reversals
+           (id, company_id, payment_id, reversed_by, reason)
+           VALUES ('bad-reversal', 'company-b', 'payment-a', 'user-b', 'Cross-company reversal')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Cross-company payment reversal was incorrectly accepted")
+
+try:
+    connection.execute(
+        """INSERT INTO order_payment_reversals
+           (id, company_id, payment_id, reversed_by, reason)
+           VALUES ('duplicate-reversal', 'company-a', 'payment-a', 'user-a', 'Second reversal')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Duplicate payment reversal was incorrectly accepted")
+
 try:
     connection.execute(
         """INSERT INTO order_payments
@@ -170,4 +198,4 @@ violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
     raise SystemExit(f"Foreign key violations: {violations}")
 
-print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding and order and payment integrity passed.")
+print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding and order, payment and reversal integrity passed.")
