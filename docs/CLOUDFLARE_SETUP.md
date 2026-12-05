@@ -54,6 +54,18 @@
 
 Добавляйте значения только в Cloudflare Dashboard → Settings → Environment variables / Secrets → Preview. Не помещайте API-ключ в GitHub, код или переписку.
 
+### Проверенная конфигурация отправителя (2026-12-05)
+
+Домен отправки `auth.cleaningcalc.ru` добавлен и получил статус **Domain verified** в Resend (регион `eu-west-1`). Resend подтвердил DKIM TXT и обе SPF CNAME-записи. Обратите внимание: первая SPF-запись в Resend имеет имя `rsend.auth` (именно `rsend`, без второй буквы `e`) и указывает на `rsend-euw1.forge.rmta.net`; вторая — `send.auth` → `send.forge.rmta.net`. В Beget также добавлена рекомендация DMARC `_dmarc.auth` со значением `v=DMARC1; p=none;`.
+
+Для тестовой отправки в окружении **Preview** установлены следующие значения:
+
+- `EMAIL_FROM` — `noreply@auth.cleaningcalc.ru` (Secret).
+- `APP_ORIGIN` — `https://feature-saas-foundation.cleaningcalc.pages.dev` (Secret).
+- `RESEND_API_KEY` — существующий Secret; не заменять и не публиковать.
+
+После изменения Preview variables/secrets необходимо создать новый Pages deployment: новые значения применяются к следующему развёртыванию. Production environment остаётся без изменений. Если сохранение настроек Cloudflare не подтверждено, сначала проверьте значения в Dashboard — секретные значения после сохранения отображаются как зашифрованные.
+
 ## 6. Проверки после Preview deployment
 
 1. `/api/health` — D1 доступна.
