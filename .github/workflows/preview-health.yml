@@ -50,7 +50,7 @@ jobs:
             --output /tmp/auth.html --write-out '%{http_code}' \
             "$PREVIEW_URL/auth.html")
           page_has_title=false
-          if grep -q "Кабинет компании" /tmp/auth.html; then page_has_title=true; fi
+          if grep -q "Личный кабинет" /tmp/auth.html; then page_has_title=true; fi
           echo "Auth page diagnostic: HTTP $page_code; expected title present: $page_has_title"
           if [ "$page_code" != "200" ] || [ "$page_has_title" != "true" ]; then
             head -c 1000 /tmp/auth.html || true
