@@ -436,12 +436,38 @@ $('companySelector').value=currentCompanyId;
 $('companySelector').addEventListener('change',async()=>{
 const selected=cloudCompanies.find(x=>x.companyId===$('companySelector').value);
 if(!selected)return;
+const previous={companyId:currentCompanyId,role:currentRole,settings,history};
+const selector=$('companySelector');
+selector.disabled=true;
+try{
 currentCompanyId=selected.companyId;
 currentRole=selected.role;
+// Never leave the previous company's records visible while the new company loads.
+history=[];
+renderHistory();
 await loadCloudSettings();
-try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
+await loadCloudHistory();
 applyRolePermissions();
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
+else $('teamRoster').innerHTML='<div class="empty">Управление сотрудниками недоступно для вашей роли.</div>';
+toast('Компания переключена: '+selected.companyName);
+}catch(error){
+currentCompanyId=previous.companyId;
+currentRole=previous.role;
+settings=previous.settings;
+history=previous.history;
+selector.value=previous.companyId;
+fillSettings();
+updateRateLabels();
+$('brandTitle').textContent=settings.profile.company||'КлинингКальк';
+calc();
+renderHistory();
+applyRolePermissions();
+if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
+toast('Не удалось переключить компанию. Оставили прежние данные.');
+}finally{
+selector.disabled=false;
+}
 });
 await loadCloudSettings();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
