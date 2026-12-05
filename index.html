@@ -483,6 +483,8 @@ history=[];
 renderHistory();
 await loadCloudSettings();
 await loadCloudHistory();
+await loadCloudCustomers();
+selectedCustomerId=null;
 applyRolePermissions();
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 else $('teamRoster').innerHTML='<div class="empty">Управление сотрудниками недоступно для вашей роли.</div>';
@@ -498,6 +500,8 @@ updateRateLabels();
 $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 calc();
 renderHistory();
+try{await loadCloudCustomers();}catch(e){}
+selectedCustomerId=null;
 applyRolePermissions();
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 toast('Не удалось переключить компанию. Оставили прежние данные.');
@@ -735,6 +739,7 @@ calc();
 });
 
 
+['client','phone','city'].forEach(id=>$(id).addEventListener('input',()=>{selectedCustomerId=null;}));
 $('customerSearch').addEventListener('input',()=>{if(cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка поиска: '+error.message));});
 $('createCustomer').addEventListener('click',async()=>{
  const name=$('customerName').value.trim(),phone=$('customerPhone').value.trim(),city=$('customerCity').value.trim();
