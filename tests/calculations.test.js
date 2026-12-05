@@ -6,7 +6,7 @@ import { onRequestPost as createCalculation } from "../functions/api/calculation
 const USER = { id: "user-1", email: "owner@example.test", full_name: "Test Owner" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "owner", rates = { regular: 90, general: 160, after: 220 },
+function makeDb({ role = "owner", customer = null, rates = { regular: 90, general: 160, after: 220 },
   prices = { windows: 350, fridge: 700, oven: 800, balcony: 900, ironing: 600, supplies: 400 } } = {}) {
   const batches = [];
   return {
@@ -26,6 +26,9 @@ function makeDb({ role = "owner", rates = { regular: 90, general: 160, after: 22
           }
           if (sql.includes("FROM company_settings")) {
             return { rates_json: JSON.stringify(rates), extras_json: JSON.stringify(prices) };
+          }
+          if (sql.includes("FROM customers")) {
+            return customer && values[0] === customer.id && values[1] === COMPANY ? customer : null;
           }
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
           return null;
@@ -170,4 +173,32 @@ test("calculation writes reject requests without a same-origin header", async ()
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "invalid_origin" });
   assert.equal(db.batches.length, 0);
+});
+
+test("a calculation can link an existing customer in the same company without creating a duplicate", async () => {
+  const customer = { id: "customer-1", name: "Existing Client", phone: "+79990000000", city: "СПб" };
+  const db = makeDb({ customer });
+  const response = await createCalculation({
+    request: request(payload({ customerId: customer.id, client: "tampered", phone: "tampered" })),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.calculation.client, customer.name);
+  assert.equal(body.calculation.phone, customer.phone);
+  assert.equal(body.calculation.city, customer.city);
+  assert.equal(db.batches[0].length, 1, "only the calculation row is inserted");
+  assert.match(db.batches[0][0].sql, /INSERT INTO calculations/);
+  assert.equal(db.batches[0][0].values[3], customer.id);
+});
+
+test("a calculation cannot link a customer belonging to another company", async () => {
+  const db = makeDb({ customer: { id: "foreign-customer", name: "Foreign" } });
+  const response = await createCalculation({
+    request: request(payload({ customerId: "foreign-customer" })),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "customer_not_found" });
+  assert.equal(db.batches.length, 0, "foreign customer IDs must never be written");
 });
