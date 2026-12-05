@@ -28,7 +28,7 @@ function makeDb({ role = "owner", customer = null, rates = { regular: 90, genera
             return { rates_json: JSON.stringify(rates), extras_json: JSON.stringify(prices) };
           }
           if (sql.includes("FROM customers")) {
-            return customer && values[0] === customer.id && values[1] === COMPANY ? customer : null;
+            return customer && customer.companyId === COMPANY && values[0] === customer.id && values[1] === COMPANY ? customer : null;
           }
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
           return null;
@@ -176,7 +176,7 @@ test("calculation writes reject requests without a same-origin header", async ()
 });
 
 test("a calculation can link an existing customer in the same company without creating a duplicate", async () => {
-  const customer = { id: "customer-1", name: "Existing Client", phone: "+79990000000", city: "СПб" };
+  const customer = { id: "customer-1", companyId: COMPANY, name: "Existing Client", phone: "+79990000000", city: "СПб" };
   const db = makeDb({ customer });
   const response = await createCalculation({
     request: request(payload({ customerId: customer.id, client: "tampered", phone: "tampered" })),
@@ -193,7 +193,7 @@ test("a calculation can link an existing customer in the same company without cr
 });
 
 test("a calculation cannot link a customer belonging to another company", async () => {
-  const db = makeDb({ customer: { id: "foreign-customer", name: "Foreign" } });
+  const db = makeDb({ customer: { id: "foreign-customer", companyId: "another-company", name: "Foreign" } });
   const response = await createCalculation({
     request: request(payload({ customerId: "foreign-customer" })),
     env: { DB: db },
