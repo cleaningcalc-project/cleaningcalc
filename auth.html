@@ -404,7 +404,9 @@ if (resetToken) {
 } else if (hasVerificationToken) {
   verifyFromLink();
 } else {
-  loadAccount().catch(() => {
+  loadAccount().then((authenticated) => {
+    if (authenticated && !new URLSearchParams(location.search).has("account")) location.replace("/");
+  }).catch(() => {
     $("authControls").classList.remove("hidden");
     showMessage("Не удалось проверить сессию. Обновите страницу или войдите снова.", true);
   });
