@@ -8,15 +8,19 @@ const scriptStart = authHtml.lastIndexOf("<script>");
 const scriptEnd = authHtml.lastIndexOf("</script>");
 const authScript = authHtml.slice(scriptStart + "<script>".length, scriptEnd);
 
-test("authenticated users are redirected from the auth page to the calculator homepage", () => {
-  assert.ok(authScript.includes('location.replace("/")'));
-  assert.ok(authScript.includes('async function loadAccount()'));
+test("authenticated users see their account dashboard instead of the login form", () => {
+  assert.ok(authScript.includes("function renderAccount(data)"));
+  assert.ok(authScript.includes("account.classList.remove(\"hidden\")"));
+  assert.ok(authScript.includes("user.fullName"));
+  assert.ok(authScript.includes("user.email"));
+  assert.ok(authScript.includes("company.companyName"));
+  assert.ok(authScript.includes("logoutButton"));
   assert.ok(authScript.includes('fetch("/api/auth/me"'));
   assert.ok(authScript.includes('if (response.status === 401)'));
 });
 
-test("successful login and email verification return users to the calculator", () => {
-  assert.ok(authScript.includes('location.replace("/")'));
+test("successful login and email verification load the account dashboard", () => {
+  assert.ok(authScript.includes("renderAccount(data)"));
   const loginStart = authScript.indexOf('loginForm.addEventListener("submit"');
   const loginEnd = authScript.indexOf('registerForm.addEventListener("submit"');
   const loginHandler = authScript.slice(loginStart, loginEnd);
