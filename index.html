@@ -618,6 +618,8 @@ if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
+}else if(currentRole==='executor'){
+showPage('orders');
 }
 }catch(error){
 // A visitor without a session continues to use the local MVP.
