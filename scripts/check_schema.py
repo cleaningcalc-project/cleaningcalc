@@ -31,6 +31,8 @@ required = {
     "email_verification_tokens",
     "auth_rate_limits",
     "password_reset_tokens",
+    "orders",
+    "order_events",
 }
 missing = required - tables
 if missing:
@@ -103,4 +105,41 @@ violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
     raise SystemExit(f"Foreign key violations: {violations}")
 
-print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation and invitation binding passed.")
+# Order references must remain tenant-bound, including executor assignment and event history.
+connection.execute(
+    """INSERT INTO orders
+       (id, company_id, created_by, status, price_amount)
+       VALUES ('order-a', 'company-a', 'user-a', 'new', 1000)"""
+)
+connection.execute(
+    """INSERT INTO order_events
+       (id, company_id, order_id, actor_id, event_type, new_value)
+       VALUES ('event-a', 'company-a', 'order-a', 'user-a', 'created', 'new')"""
+)
+try:
+    connection.execute(
+        """INSERT INTO order_events
+           (id, company_id, order_id, actor_id, event_type)
+           VALUES ('bad-event', 'company-b', 'order-a', 'user-b', 'created')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Cross-company order event reference was incorrectly accepted")
+
+try:
+    connection.execute(
+        """INSERT INTO orders
+           (id, company_id, created_by, calculation_id, status)
+           VALUES ('bad-order', 'company-b', 'user-b', 'good-calculation', 'new')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Cross-company calculation reference in order was incorrectly accepted")
+
+violations = list(connection.execute("PRAGMA foreign_key_check"))
+if violations:
+    raise SystemExit(f"Foreign key violations: {violations}")
+
+print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding and order integrity passed.")
