@@ -57,7 +57,7 @@ test("invited users cannot replace the invitation company and must match the inv
   assert.ok(authScript.includes('if (invitationToken) values.invitationToken = invitationToken;'));
   assert.ok(authScript.includes('registerForm.elements.companyName.disabled = true;'));
   assert.ok(authScript.includes('registerForm.elements.companyName.required = false;'));
-  assert.ok(authScript.includes('await acceptInvitationIfNeeded();\n    await loadAccount();'));
+  assert.ok(authScript.includes('await acceptInvitationIfNeeded();\n    if (await loadAccount()) location.replace("/");'));
   assert.ok(authScript.includes('await api("/api/team/accept", { token: invitationToken });'));
 });
 
