@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { onRequestPost } from "../functions/api/team/manage.js";
+
+function makeDb({ actorRole = "owner", targetRole = "manager", invitationRole = "manager" } = {}) {
+ const calls=[];
+ return { calls, prepare(sql) {
+  let values=[];
+  const stmt={bind(...args){values=args;return stmt;},
+   async first(){
+    if(sql.includes("FROM sessions s"))return {id:"owner-1",email:"owner@example.test",full_name:"Owner"};
+    if(sql.includes("SELECT role FROM company_memberships") && values[1]==="owner-1")return {role:actorRole};
+    if(sql.includes("SELECT role FROM company_memberships"))return targetRole?{role:targetRole}:null;
+    if(sql.includes("SELECT role FROM invitations"))return invitationRole?{role:invitationRole}:null;
+    if(sql.includes("SELECT attempts"))return {attempts:1};
+    return null;
+   },
+   async run(){calls.push({sql,values});return {meta:{changes:1}};}
+  };return stmt;
+ }};
+}
+function req(body){return new Request("https://preview.example.test/api/team/manage",{method:"POST",headers:{Cookie:"__Host-ck_session=test-session",Origin:"https://preview.example.test","Content-Type":"application/json","CF-Connecting-IP":"127.0.0.1"},body:JSON.stringify({companyId:"company-1",...body})});}
+
+test("owner can change a manager role",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"change_role",userId:"worker-1",role:"executor"}),env:{DB:db}});assert.equal(r.status,200);assert.match(db.calls.at(-1).sql,/UPDATE company_memberships SET role/);});
+test("administrator cannot promote a manager to administrator",async()=>{const db=makeDb({actorRole:"administrator"});const r=await onRequestPost({request:req({action:"change_role",userId:"worker-1",role:"administrator"}),env:{DB:db}});assert.equal(r.status,403);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
+test("administrator cannot deactivate another administrator",async()=>{const db=makeDb({actorRole:"administrator",targetRole:"administrator"});const r=await onRequestPost({request:req({action:"deactivate_member",userId:"admin-2"}),env:{DB:db}});assert.equal(r.status,403);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
+test("owner cannot change their own role through the team endpoint",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"change_role",userId:"owner-1",role:"manager"}),env:{DB:db}});assert.equal(r.status,400);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
+test("owner can cancel a pending invitation",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});assert.equal(r.status,200);assert.match(db.calls.at(-1).sql,/DELETE FROM invitations/);});
+test("administrator cannot cancel an administrator invitation",async()=>{const db=makeDb({actorRole:"administrator",invitationRole:"administrator"});const r=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});assert.equal(r.status,403);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});

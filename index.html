@@ -230,6 +230,9 @@ main{padding:24px 0 50px}
 <div class="card" id="teamCard" style="display:none">
 <h2>Сотрудники компании</h2>
 <p class="sub">Пригласите сотрудника по электронной почте и назначьте ему роль.</p>
+<div id="teamRoster" class="list" aria-live="polite" style="margin:14px 0">
+<div class="empty">Загрузка списка сотрудников...</div>
+</div>
 <div class="grid2">
 <div class="field"><label for="inviteEmail">Электронная почта сотрудника</label><input id="inviteEmail" type="email" maxlength="254" placeholder="employee@example.com"></div>
 <div class="field"><label for="inviteRole">Роль сотрудника</label><select id="inviteRole" style="width:100%;padding:12px;border:1px solid #dbe5df;border-radius:11px;background:white;color:var(--ink)"><option value="administrator">Администратор</option><option value="manager" selected>Менеджер</option><option value="executor">Исполнитель</option></select></div>
@@ -338,9 +341,71 @@ calc();
 }
 
 async function loadCloudHistory(){
-const data=await apiRequest('/api/calculations?companyId='+encodeURIComponent(currentCompanyId));
-history=(data.calculations||[]).map(cloudRecord);
-renderHistory();
+ const data=await apiRequest('/api/calculations?companyId='+encodeURIComponent(currentCompanyId));
+ history=(data.calculations||[]).map(cloudRecord);
+ renderHistory();
+}
+function roleLabel(role){
+ return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
+}
+async function loadCloudTeam(){
+ const box=$('teamRoster'); if(!box)return;
+ box.innerHTML='<div class="empty">Загружаем сотрудников...</div>';
+ try{
+  const data=await apiRequest('/api/team/members?companyId='+encodeURIComponent(currentCompanyId));
+  box.innerHTML='';
+  const heading=document.createElement('strong'); heading.textContent='Участники компании ('+(data.members||[]).length+')'; box.append(heading);
+  (data.members||[]).forEach(member=>{
+   const row=document.createElement('div'); row.className='record'; row.style.flexWrap='wrap';
+   const details=document.createElement('div'), name=document.createElement('strong'), meta=document.createElement('small');
+   name.textContent=member.fullName||member.email; meta.textContent=member.email+' · '+roleLabel(member.role);
+   details.append(name,meta); row.append(details);
+   const canManageMember=member.role!=='owner' && (currentRole==='owner' || ['manager','executor'].includes(member.role));
+   if(canManageMember){
+    const controls=document.createElement('div'); controls.style.display='flex'; controls.style.gap='7px'; controls.style.flexWrap='wrap';
+    const select=document.createElement('select'); select.setAttribute('aria-label','Роль сотрудника');
+    ['administrator','manager','executor'].forEach(role=>{
+     if(currentRole==='administrator' && role==='administrator')return;
+     const option=document.createElement('option');option.value=role;option.textContent=roleLabel(role);option.selected=role===member.role;select.append(option);
+    });
+    const save=document.createElement('button');save.type='button';save.textContent='Сохранить роль';
+    save.addEventListener('click',async()=>{
+     save.disabled=true;
+     try{const result=await apiRequest('/api/team/manage',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,action:'change_role',userId:member.userId,role:select.value})});toast(result.message||'Роль обновлена');await loadCloudTeam();}
+     catch(error){toast('Не удалось изменить роль: '+String(error.message||error));save.disabled=false;}
+    });
+    const disable=document.createElement('button');disable.type='button';disable.textContent='Отключить доступ';disable.style.color='#a33';
+    disable.addEventListener('click',async()=>{
+     if(!confirm('Отключить сотруднику доступ к этой компании?'))return;
+     disable.disabled=true;
+     try{const result=await apiRequest('/api/team/manage',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,action:'deactivate_member',userId:member.userId})});toast(result.message||'Доступ отключён');await loadCloudTeam();}
+     catch(error){toast('Не удалось отключить доступ: '+String(error.message||error));disable.disabled=false;}
+    });
+    controls.append(select,save,disable);row.append(controls);
+   }
+   box.append(row);
+  });
+  const pending=document.createElement('strong'); pending.style.marginTop='10px';
+  pending.textContent='Ожидают принятия приглашения ('+(data.invitations||[]).length+')'; box.append(pending);
+  if(!(data.invitations||[]).length){const empty=document.createElement('div');empty.className='empty';empty.textContent='Нет ожидающих приглашений.';box.append(empty);}
+  (data.invitations||[]).forEach(invite=>{
+   const row=document.createElement('div');row.className='record';
+   const details=document.createElement('div'),email=document.createElement('strong'),meta=document.createElement('small');
+   email.textContent=invite.email;meta.textContent=roleLabel(invite.role)+' · приглашение отправлено';
+   details.append(email,meta);row.append(details);
+   if(currentRole==='owner' || invite.role!=='administrator'){
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Отменить приглашение';cancel.style.color='#a33';
+    cancel.addEventListener('click',async()=>{
+     if(!confirm('Отменить приглашение для '+invite.email+'?'))return;
+     cancel.disabled=true;
+     try{const result=await apiRequest('/api/team/manage',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,action:'cancel_invitation',invitationId:invite.id})});toast(result.message||'Приглашение отменено');await loadCloudTeam();}
+     catch(error){toast('Не удалось отменить приглашение: '+String(error.message||error));cancel.disabled=false;}
+    });
+    row.append(cancel);
+   }
+   box.append(row);
+  });
+ }catch(error){box.innerHTML='';const msg=document.createElement('div');msg.className='empty';msg.textContent='Не удалось загрузить список сотрудников: '+String(error.message||error);box.append(msg);}
 }
 
 async function initializeCloudSession(){
@@ -376,10 +441,12 @@ currentRole=selected.role;
 await loadCloudSettings();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 applyRolePermissions();
+if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 });
 await loadCloudSettings();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 applyRolePermissions();
+if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
@@ -612,6 +679,7 @@ body:JSON.stringify({companyId:currentCompanyId,email,role})
 });
 $('inviteStatus').textContent=result.message||'Приглашение отправлено.';
 $('inviteEmail').value='';
+await loadCloudTeam();
 }catch(error){
 const messages={
 already_a_member:'Этот пользователь уже состоит в компании.',
