@@ -138,8 +138,12 @@ export async function onRequestPost({ request, env }) {
      SELECT ?, ?, o.id, ?, ?, ?, ?
        FROM orders o
       WHERE o.id = ? AND o.company_id = ? AND o.status != 'cancelled'
-        AND (SELECT COALESCE(SUM(p.amount), 0) FROM order_payments p
-              WHERE p.company_id = o.company_id AND p.order_id = o.id) + ? <= o.price_amount`
+        AND (SELECT COALESCE(SUM(p.amount), 0)
+               FROM order_payments p
+               LEFT JOIN order_payment_reversals r
+                 ON r.company_id = p.company_id AND r.payment_id = p.id
+              WHERE p.company_id = o.company_id AND p.order_id = o.id
+                AND r.id IS NULL) + ? <= o.price_amount`
   ).bind(id, companyId, auth.user.id, amount, method, note === null ? null : note.trim(), orderId, companyId, amount);
   const results = await env.DB.batch([statement]);
   const changes = results?.[0]?.meta?.changes;
