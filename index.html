@@ -441,6 +441,7 @@ currentRole=selected.role;
 await loadCloudSettings();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 applyRolePermissions();
+if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 });
 await loadCloudSettings();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
