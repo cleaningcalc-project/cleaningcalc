@@ -137,3 +137,15 @@ test("customer writes reject requests without a same-origin header", async () =>
   assert.equal(response.status, 403);
   assert.equal(db.calls.length, 0);
 });
+
+
+test("customer fields above their documented limits are rejected without writes", async () => {
+  const db = makeDb();
+  const response = await createCustomer({
+    request: request("/api/customers", "POST", { ...profile, name: "N".repeat(101) }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_customer" });
+  assert.equal(db.calls.length, 0);
+});
