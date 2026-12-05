@@ -29,7 +29,9 @@ export async function onRequestPost({ request, env }) {
          FROM invitations
         WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
        ON CONFLICT(company_id, user_id) DO UPDATE SET
-         role = excluded.role, is_active = 1`
+         role = excluded.role, is_active = 1
+       -- A pending invitation must never overwrite the role of an active member.
+       WHERE company_memberships.is_active = 0`
     ).bind(user.id, invitation.id),
     env.DB.prepare(
       `UPDATE invitations
