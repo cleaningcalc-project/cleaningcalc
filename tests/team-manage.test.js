@@ -27,3 +27,21 @@ test("administrator cannot deactivate another administrator",async()=>{const db=
 test("owner cannot change their own role through the team endpoint",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"change_role",userId:"owner-1",role:"manager"}),env:{DB:db}});assert.equal(r.status,400);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
 test("owner can cancel a pending invitation",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});assert.equal(r.status,200);assert.match(db.calls.at(-1).sql,/DELETE FROM invitations/);});
 test("administrator cannot cancel an administrator invitation",async()=>{const db=makeDb({actorRole:"administrator",invitationRole:"administrator"});const r=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});assert.equal(r.status,403);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
+
+
+test("deactivating a member disables only their membership in the selected company", async () => {
+ const db=makeDb({actorRole:"owner",targetRole:"manager"});
+ const r=await onRequestPost({
+  request:req({action:"deactivate_member",userId:"worker-1"}),
+  env:{DB:db}
+ });
+ assert.equal(r.status,200);
+ const update=db.calls.find(call=>call.sql.includes("UPDATE company_memberships SET is_active = 0"));
+ assert.ok(update,"membership must be deactivated");
+ assert.match(update.sql,/company_id = \?/);
+ assert.match(update.sql,/user_id = \?/);
+ assert.match(update.sql,/is_active = 1/);
+ assert.deepEqual(update.values,["company-1","worker-1","manager"]);
+ assert.equal(db.calls.some(call=>call.sql.includes("UPDATE sessions")||call.sql.includes("DELETE FROM sessions")),false,
+  "deactivation must not revoke the user's sessions for other companies");
+});
