@@ -94,3 +94,15 @@ test("orders workspace is connected to the cloud dashboard and role-specific act
   assert.ok(appHtml.includes("assignedTo:select.value||null"));
   assert.ok(appHtml.includes("ordersTab"));
 });
+
+test("order history button shows loading and a visible result or error", () => {
+  const start = appHtml.indexOf("historyButton.addEventListener('click'");
+  const end = appHtml.indexOf("controls.append(historyButton)", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0);
+  assert.ok(handler.includes("Загружаем историю заказа..."));
+  assert.ok(handler.includes("История пока пуста."));
+  assert.ok(handler.includes("Не удалось загрузить историю: "));
+  assert.ok(handler.includes("aria-live"));
+  assert.ok(handler.includes("finally{historyButton.disabled=false;}"));
+});
