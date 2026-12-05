@@ -116,3 +116,13 @@ test("order workspace exposes scheduling fields and manager rescheduling control
   assert.ok(appHtml.includes("Сохранить время"));
   assert.ok(appHtml.includes("scheduledAt:"));
 });
+
+
+test("orders workspace includes a weekly calendar and navigation controls", () => {
+  assert.ok(appHtml.includes('id="ordersCalendar"'));
+  assert.ok(appHtml.includes('id="calendarPrev"'));
+  assert.ok(appHtml.includes('id="calendarNext"'));
+  assert.ok(appHtml.includes('id="calendarToday"'));
+  assert.ok(appHtml.includes("renderOrderCalendar(data.orders||[])"));
+  assert.ok(appHtml.includes("Запланированные работы на неделю"));
+});
