@@ -376,6 +376,10 @@ applyRolePermissions();
 await loadCloudSettings();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 applyRolePermissions();
+const requestedPage = new URLSearchParams(window.location.search).get('page');
+if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
+showPage('cabinet');
+}
 }catch(error){
 // A visitor without a session continues to use the local MVP.
 }
