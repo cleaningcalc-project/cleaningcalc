@@ -107,3 +107,25 @@ test("order writes require same-origin requests", async () => {
   assert.equal(response.status, 403);
   assert.equal(db.batches.length, 0);
 });
+
+
+test("manager cannot set assigned status without selecting an executor", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "new", assignedTo: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", status: "assigned" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.equal(db.batches.length, 0);
+});
+
+test("manager assigns an active executor and status becomes assigned atomically", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "new", assignedTo: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", assignedTo: "executor-2" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 3);
+});
