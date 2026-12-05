@@ -38,3 +38,13 @@ test("order history does not disclose orders from another company",async()=>{
  const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=foreign-order"),env:{DB:db({orderExists:false})}});
  assert.equal(response.status,404);
 });
+
+test("order history resolves executor ids to names and returns readable event values",async()=>{
+ const database=db();
+ const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
+ assert.equal(response.status,200);
+ assert.match(database.calls[0].sql,/old_u\.full_name/);
+ assert.match(database.calls[0].sql,/new_u\.full_name/);
+ assert.match(database.calls[0].sql,/oldLabel/);
+ assert.match(database.calls[0].sql,/newLabel/);
+});
