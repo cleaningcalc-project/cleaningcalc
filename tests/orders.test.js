@@ -19,6 +19,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
       const stmt = {
         sql,
         bind(...args) { values = args; return stmt; },
+        boundValues() { return values; },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
@@ -128,4 +129,58 @@ test("manager assigns an active executor and status becomes assigned atomically"
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
   assert.equal(db.batches[0].length, 3);
+});
+
+
+test("creating an order from a calculation inherits its customer and server total", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+  });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", {
+      companyId: COMPANY,
+      calculationId: "calc-1",
+      address: "СПб",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 2);
+  assert.match(db.batches[0][0].sql, /INSERT INTO orders/);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(1, 5), [
+    COMPANY, "customer-1", "calc-1", USER.id,
+  ]);
+  assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
+});
+
+test("creating an order rejects a calculation linked to a different customer", async () => {
+  const db = makeDb({
+    role: "manager",
+    customer: { id: "customer-2" },
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+  });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", {
+      companyId: COMPANY,
+      customerId: "customer-2",
+      calculationId: "calc-1",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "calculation_customer_mismatch" });
+  assert.equal(db.batches.length, 0);
+});
+
+test("creating an order rejects a calculation from another company without writes", async () => {
+  const db = makeDb({ role: "manager", calculation: null });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", { companyId: COMPANY, calculationId: "foreign-calc" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "calculation_not_found" });
+  assert.equal(db.batches.length, 0);
 });
