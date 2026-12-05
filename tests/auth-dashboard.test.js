@@ -48,3 +48,21 @@ test("company switching clears previous records and restores the previous compan
   assert.ok(selectorHandler.includes("selector.disabled=true"));
   assert.ok(selectorHandler.includes("selector.disabled=false"));
 });
+
+
+test("invited users cannot replace the invitation company and must match the invited email", () => {
+  assert.ok(authScript.includes('if (invitationToken) delete values.companyName;'));
+  assert.ok(authScript.includes('if (invitationToken) values.invitationToken = invitationToken;'));
+  assert.ok(authScript.includes('registerForm.elements.companyName.disabled = true;'));
+  assert.ok(authScript.includes('registerForm.elements.companyName.required = false;'));
+  assert.ok(authScript.includes('await acceptInvitationIfNeeded();\n    await loadAccount();'));
+  assert.ok(authScript.includes('await api("/api/team/accept", { token: invitationToken });'));
+});
+
+test("account dashboard escapes user and company-provided text before rendering HTML", () => {
+  assert.ok(authScript.includes("function escapeHTML(value)"));
+  assert.ok(authScript.includes('escapeHTML(user.fullName || "Пользователь")'));
+  assert.ok(authScript.includes('escapeHTML(user.email || "")'));
+  assert.ok(authScript.includes("escapeHTML(company.companyName)"));
+  assert.ok(authScript.includes("encodeURIComponent(company.companyId)"));
+});
