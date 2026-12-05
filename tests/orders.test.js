@@ -200,3 +200,48 @@ test("manager can clear an order address and notes explicitly", async () => {
   assert.match(update.sql, /CASE WHEN \? = 1 THEN \?/);
   assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY]);
 });
+
+
+test("manager can schedule an order and the change is recorded", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "assigned", assignedTo: USER.id, scheduledAt: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1790000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 2);
+  assert.match(db.batches[0][0].sql, /SET scheduled_at = \?/);
+  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY]);
+});
+
+test("manager can clear an order schedule", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "assigned", assignedTo: USER.id, scheduledAt: 1790000000 } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: null }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches[0][0].boundValues()[0], null);
+});
+
+test("executor cannot change the order schedule", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1790000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
+});
+
+test("invalid order schedule is rejected without writes", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: "not-a-time" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_schedule" });
+  assert.equal(db.batches.length, 0);
+});
