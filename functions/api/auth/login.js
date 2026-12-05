@@ -1,0 +1,37 @@
+import {
+  json, sameOrigin, readJson, verifyPassword, createSession, sessionCookie, rateLimit
+} from "../_lib/auth.js";
+
+export async function onRequestPost({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  if (!(await rateLimit(env.DB, request, "login", 10, 900))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
+
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid_json" }, 400);
+  const email = String(body.email || "").trim().toLowerCase();
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!email || email.length > 254 || !password || password.length > 128) {
+    return json({ error: "invalid_credentials" }, 400);
+  }
+
+  const user = await env.DB.prepare(
+    "SELECT id, password_hash, email_verified_at FROM users WHERE email = ? LIMIT 1"
+  ).bind(email).first();
+
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    return json({ error: "invalid_credentials" }, 401);
+  }
+  if (!user.email_verified_at) {
+    return json({ error: "email_not_verified" }, 403);
+  }
+
+  const token = await createSession(env.DB, user.id);
+  return json(
+    { ok: true, message: "Вход выполнен." },
+    200,
+    { "set-cookie": sessionCookie(token) }
+  );
+}

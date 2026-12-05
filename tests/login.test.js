@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { onRequestPost as login } from "../functions/api/auth/login.js";
+import { hashPassword } from "../functions/api/_lib/auth.js";
+
+function makeDb({ user, attempts = 1 } = {}) {
+  const writes = [];
+  return {
+    writes,
+    prepare(sql) {
+      let values = [];
+      const statement = {
+        sql,
+        bind(...args) { values = args; return statement; },
+        async first() {
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts };
+          if (sql.includes("SELECT id, password_hash, email_verified_at FROM users")) return user || null;
+          return null;
+        },
+        async run() { writes.push({ sql, values }); return { success: true, meta: { changes: 1 } }; },
+      };
+      return statement;
+    },
+  };
+}
+
+function request({ email = "owner@example.test", password = "a-secure-test-password-2026", origin = "https://preview.example.test" } = {}) {
+  const headers = {
+    "Content-Type": "application/json",
+    "CF-Connecting-IP": "192.0.2.40",
+  };
+  if (origin) headers.Origin = origin;
+  return new Request("https://preview.example.test/api/auth/login", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+test("verified user can log in with the current Preview PBKDF2 hash and gets a secure session", async () => {
+  const password = "a-secure-test-password-2026";
+  const db = makeDb({
+    user: { id: "user-1", password_hash: await hashPassword(password), email_verified_at: 1700000000 },
+  });
+  const response = await login({ request: request({ password }), env: { DB: db } });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, message: "Вход выполнен." });
+  const cookie = response.headers.get("set-cookie");
+  assert.match(cookie, /^__Host-ck_session=/);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /Secure/);
+  assert.match(cookie, /SameSite=Lax/);
+  const sessionWrites = db.writes.filter((write) => write.sql.includes("INSERT INTO sessions"));
+  assert.equal(sessionWrites.length, 1);
+  assert.match(sessionWrites[0].sql, /INSERT INTO sessions/);
+});
+
+test("wrong password is rejected and no session is created", async () => {
+  const db = makeDb({
+    user: { id: "user-1", password_hash: await hashPassword("different-password-2026"), email_verified_at: 1700000000 },
+  });
+  const response = await login({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "invalid_credentials" });
+  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
+});
+
+test("unverified account cannot create a session", async () => {
+  const db = makeDb({
+    user: { id: "user-1", password_hash: await hashPassword("a-secure-test-password-2026"), email_verified_at: null },
+  });
+  const response = await login({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "email_not_verified" });
+  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
+});
+
+test("login requests without a same-origin header are rejected", async () => {
+  const db = makeDb({
+    user: { id: "user-1", password_hash: await hashPassword("a-secure-test-password-2026"), email_verified_at: 1700000000 },
+  });
+  const response = await login({ request: request({ origin: null }), env: { DB: db } });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "invalid_origin" });
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
+});
+
+test("login is rate-limited before password verification", async () => {
+  const db = makeDb({
+    attempts: 11,
+    user: { id: "user-1", password_hash: "not-used", email_verified_at: 1700000000 },
+  });
+  const response = await login({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), { error: "too_many_requests" });
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
+});
+
+test("legacy unsupported PBKDF2 hashes cannot authenticate", async () => {
+  const db = makeDb({
+    user: { id: "user-1", password_hash: "pbkdf2-sha256$310000$c2FsdA$ZGlnaWVzdA", email_verified_at: 1700000000 },
+  });
+  const response = await login({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "invalid_credentials" });
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
+});

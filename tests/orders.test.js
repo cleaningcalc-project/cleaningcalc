@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  onRequestGet as listOrders,
+  onRequestPost as createOrder,
+  onRequestPatch as updateOrder,
+} from "../functions/api/orders.js";
+
+const USER = { id: "user-1", email: "user@example.test", full_name: "Test User" };
+const COMPANY = "company-1";
+
+function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null } = {}) {
+  const calls = [];
+  const batches = [];
+  return {
+    calls, batches,
+    prepare(sql) {
+      let values = [];
+      const stmt = {
+        sql,
+        bind(...args) { values = args; return stmt; },
+        boundValues() { return values; },
+        async first() {
+          if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
+            if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
+            return { role: "executor" };
+          }
+          if (sql.includes("FROM orders WHERE")) return order && values[0] === order.id && values[1] === COMPANY ? order : null;
+          if (sql.includes("FROM customers WHERE")) return customer;
+          if (sql.includes("FROM calculations WHERE")) return calculation;
+          return null;
+        },
+        async all() { calls.push({ sql, values }); return { results: [{ id: "order-1" }] }; },
+        async run() { calls.push({ sql, values }); return { success: true, meta: { changes: 1 } }; },
+      };
+      return stmt;
+    },
+    async batch(statements) { batches.push(statements); return []; },
+  };
+}
+
+function request(path, method = "GET", body) {
+  const headers = { Cookie: "__Host-ck_session=session", Origin: "https://preview.example.test" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return new Request("https://preview.example.test" + path, {
+    method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+test("executor order list is restricted to their own assignment", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  assert.match(db.calls[0].sql, /o\.assigned_to = \?/);
+  assert.deepEqual(db.calls[0].values, [COMPANY, "", "", 1, USER.id, 50]);
+});
+
+test("executor cannot update an order assigned to another employee", async () => {
+  const db = makeDb({ role: "executor", order: { id: "order-1", status: "assigned", assignedTo: "someone-else" } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", status: "in_progress" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
+});
+
+test("executor can start only their assigned order and event is written atomically", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", status: "in_progress" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 2);
+});
+
+test("executor cannot change order details or assign work", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", address: "New address" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
+});
+
+test("manager cannot reassign a completed order", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "completed", assignedTo: USER.id } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", assignedTo: "executor-2" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.equal(db.batches.length, 0);
+});
+
+test("order writes require same-origin requests", async () => {
+  const db = makeDb();
+  const req = new Request("https://preview.example.test/api/orders", {
+    method: "POST",
+    headers: { Cookie: "__Host-ck_session=session", "Content-Type": "application/json" },
+    body: JSON.stringify({ companyId: COMPANY }),
+  });
+  const response = await createOrder({ request: req, env: { DB: db } });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
+});
+
+
+test("manager cannot set assigned status without selecting an executor", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "new", assignedTo: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", status: "assigned" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.equal(db.batches.length, 0);
+});
+
+test("manager assigns an active executor and status becomes assigned atomically", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "new", assignedTo: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", assignedTo: "executor-2" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 3);
+});
+
+
+test("creating an order from a calculation inherits its customer and server total", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+  });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", {
+      companyId: COMPANY,
+      calculationId: "calc-1",
+      address: "СПб",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 2);
+  assert.match(db.batches[0][0].sql, /INSERT INTO orders/);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(1, 5), [
+    COMPANY, "customer-1", "calc-1", USER.id,
+  ]);
+  assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
+});
+
+test("creating an order rejects a calculation linked to a different customer", async () => {
+  const db = makeDb({
+    role: "manager",
+    customer: { id: "customer-2" },
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+  });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", {
+      companyId: COMPANY,
+      customerId: "customer-2",
+      calculationId: "calc-1",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "calculation_customer_mismatch" });
+  assert.equal(db.batches.length, 0);
+});
+
+test("creating an order rejects a calculation from another company without writes", async () => {
+  const db = makeDb({ role: "manager", calculation: null });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", { companyId: COMPANY, calculationId: "foreign-calc" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "calculation_not_found" });
+  assert.equal(db.batches.length, 0);
+});
+
+
+test("manager can clear an order address and notes explicitly", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", address: "", notes: "",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  const update = db.batches[0][0];
+  assert.match(update.sql, /CASE WHEN \? = 1 THEN \?/);
+  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY]);
+});
+
+
+test("manager can schedule an order and the change is recorded", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "assigned", assignedTo: USER.id, scheduledAt: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1790000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 2);
+  assert.match(db.batches[0][0].sql, /SET scheduled_at = \?/);
+  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY]);
+});
+
+test("manager can clear an order schedule", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "assigned", assignedTo: USER.id, scheduledAt: 1790000000 } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: null }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches[0][0].boundValues()[0], null);
+});
+
+test("executor cannot change the order schedule", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1790000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
+});
+
+test("invalid order schedule is rejected without writes", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: "not-a-time" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_schedule" });
+  assert.equal(db.batches.length, 0);
+});

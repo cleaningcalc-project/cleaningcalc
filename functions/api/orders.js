@@ -1,0 +1,189 @@
+import { json, sameOrigin, readJson, getSession } from "./_lib/auth.js";
+
+const MANAGERS = new Set(["owner", "administrator", "manager"]);
+const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
+const MAX_ADDRESS = 240;
+const MAX_NOTES = 2000;
+const MAX_SCHEDULE_TIMESTAMP = 4102444800;
+
+async function access(request, env, companyId) {
+  const user = await getSession(request, env.DB);
+  if (!user) return { response: json({ error: "unauthorized" }, 401) };
+  const member = await env.DB.prepare(
+    "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1"
+  ).bind(companyId, user.id).first();
+  if (!member) return { response: json({ error: "forbidden" }, 403) };
+  return { user, role: member.role };
+}
+function cleanText(value, max) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") return undefined;
+  const result = value.trim();
+  return result.length <= max ? (result || null) : undefined;
+}
+function validId(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 64;
+}
+function event(db, companyId, orderId, actorId, type, oldValue, newValue) {
+  return db.prepare(
+    "INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).bind(crypto.randomUUID(), companyId, orderId, actorId, type, oldValue, newValue);
+}
+
+export async function onRequestGet({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  const url = new URL(request.url);
+  const companyId = url.searchParams.get("companyId") || "";
+  if (!validId(companyId)) return json({ error: "company_id_required" }, 400);
+  const auth = await access(request, env, companyId);
+  if (auth.response) return auth.response;
+  const executor = auth.role === "executor";
+  const status = url.searchParams.get("status") || "";
+  if (status && !STATUSES.has(status)) return json({ error: "invalid_status" }, 400);
+  const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
+  const rows = await env.DB.prepare(
+    `SELECT o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
+            o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
+            o.address, o.notes, o.price_amount AS priceAmount,
+            o.created_at AS createdAt, o.updated_at AS updatedAt,
+            c.name AS customerName, c.phone AS customerPhone,
+            u.full_name AS executorName, u.email AS executorEmail
+       FROM orders o
+       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+       LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
+       LEFT JOIN users u ON u.id = m.user_id
+      WHERE o.company_id = ?
+        AND (? = '' OR o.status = ?)
+        AND (? = 0 OR o.assigned_to = ?)
+      ORDER BY o.scheduled_at IS NULL, o.scheduled_at, o.created_at DESC
+      LIMIT ?`
+  ).bind(companyId, status, status, executor ? 1 : 0, auth.user.id, limit).all();
+  return json({ orders: rows.results || [] });
+}
+
+export async function onRequestPost({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid_json" }, 400);
+  const companyId = String(body.companyId || "");
+  if (!validId(companyId)) return json({ error: "company_id_required" }, 400);
+  const auth = await access(request, env, companyId);
+  if (auth.response) return auth.response;
+  if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+  const address = cleanText(body.address, MAX_ADDRESS);
+  const notes = cleanText(body.notes, MAX_NOTES);
+  const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
+  if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
+  if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
+  const price = body.priceAmount === undefined ? 0 : Number(body.priceAmount);
+  if (!Number.isSafeInteger(price) || price < 0 || price > 100000000) return json({ error: "invalid_price" }, 400);
+  let customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
+  const calculationId = body.calculationId == null || body.calculationId === "" ? null : String(body.calculationId);
+  if ((customerId && !validId(customerId)) || (calculationId && !validId(calculationId))) return json({ error: "invalid_order" }, 400);
+  if (customerId) {
+    const row = await env.DB.prepare("SELECT id FROM customers WHERE id = ? AND company_id = ?").bind(customerId, companyId).first();
+    if (!row) return json({ error: "customer_not_found" }, 404);
+  }
+  let calculation = null;
+  if (calculationId) {
+    calculation = await env.DB.prepare("SELECT id, customer_id, total_amount FROM calculations WHERE id = ? AND company_id = ?").bind(calculationId, companyId).first();
+    if (!calculation) return json({ error: "calculation_not_found" }, 404);
+    if (customerId && calculation.customer_id && calculation.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
+    if (!customerId) customerId = calculation.customer_id || null;
+  }
+  const id = crypto.randomUUID();
+  const statements = [
+    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)")
+      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, calculation && body.priceAmount === undefined ? Number(calculation.total_amount || 0) : price),
+    event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
+  ];
+  await env.DB.batch(statements);
+  return json({ ok: true, order: { id, status: "new" } }, 201);
+}
+
+export async function onRequestPatch({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid_json" }, 400);
+  const companyId = String(body.companyId || "");
+  const orderId = String(body.orderId || "");
+  if (!validId(companyId) || !validId(orderId)) return json({ error: "invalid_order_id" }, 400);
+  const auth = await access(request, env, companyId);
+  if (auth.response) return auth.response;
+  const current = await env.DB.prepare(
+    "SELECT id, status, assigned_to AS assignedTo, scheduled_at AS scheduledAt FROM orders WHERE id = ? AND company_id = ?"
+  ).bind(orderId, companyId).first();
+  if (!current) return json({ error: "order_not_found" }, 404);
+
+  if (auth.role === "executor") {
+    if (current.assignedTo !== auth.user.id || !["assigned", "in_progress"].includes(current.status)) return json({ error: "forbidden" }, 403);
+    if (body.assignedTo !== undefined || body.address !== undefined || body.notes !== undefined || body.scheduledAt !== undefined) return json({ error: "forbidden" }, 403);
+    const allowed = current.status === "assigned" ? ["in_progress", "cancelled"] : ["completed", "cancelled"];
+    if (!allowed.includes(body.status)) return json({ error: "invalid_status_transition" }, 400);
+  } else if (MANAGERS.has(auth.role)) {
+    if (body.status !== undefined && !STATUSES.has(body.status)) return json({ error: "invalid_status" }, 400);
+  } else return json({ error: "forbidden" }, 403);
+
+  const statements = [];
+  if (body.assignedTo !== undefined) {
+    if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+    if (!["new", "assigned"].includes(current.status)) return json({ error: "invalid_assignment_transition" }, 400);
+    const assignedTo = body.assignedTo === null || body.assignedTo === "" ? null : String(body.assignedTo);
+    if (assignedTo && !validId(assignedTo)) return json({ error: "invalid_assignee" }, 400);
+    if (assignedTo) {
+      const member = await env.DB.prepare(
+        "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1"
+      ).bind(companyId, assignedTo).first();
+      if (!member || member.role !== "executor") return json({ error: "invalid_assignee" }, 400);
+    }
+    const nextStatus = assignedTo ? "assigned" : "new";
+    statements.push(env.DB.prepare(
+      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+    ).bind(assignedTo, nextStatus, orderId, companyId));
+    statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, assignedTo));
+    if (current.status !== nextStatus) statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, nextStatus));
+  }
+  if (body.status !== undefined && body.assignedTo === undefined && body.status !== current.status) {
+    const managerTransitions = {
+      new: ["cancelled"],
+      assigned: ["new", "in_progress", "cancelled"],
+      in_progress: ["assigned", "completed", "cancelled"],
+      completed: [],
+      cancelled: ["new"],
+    };
+    const executorTransitions = {
+      assigned: ["in_progress", "cancelled"],
+      in_progress: ["completed", "cancelled"],
+    };
+    const allowed = auth.role === "executor" ? executorTransitions[current.status] || [] : managerTransitions[current.status] || [];
+    if (!allowed.includes(body.status)) return json({ error: "invalid_status_transition" }, 400);
+    statements.push(env.DB.prepare(
+      "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+    ).bind(body.status, orderId, companyId));
+    statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
+  }
+  if (body.scheduledAt !== undefined) {
+    if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+    const scheduledAt = body.scheduledAt === null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
+    if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
+    statements.push(env.DB.prepare(
+      "UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+    ).bind(scheduledAt, orderId, companyId));
+    statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", current.scheduledAt == null ? null : String(current.scheduledAt), scheduledAt == null ? null : String(scheduledAt)));
+  }
+  if (body.address !== undefined || body.notes !== undefined) {
+    if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+    const address = body.address === undefined ? null : cleanText(body.address, MAX_ADDRESS);
+    const notes = body.notes === undefined ? null : cleanText(body.notes, MAX_NOTES);
+    if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
+    statements.push(env.DB.prepare(
+      "UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId));
+    statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", null, "details"));
+  }
+  if (!statements.length) return json({ ok: true, unchanged: true });
+  await env.DB.batch(statements);
+  return json({ ok: true });
+}

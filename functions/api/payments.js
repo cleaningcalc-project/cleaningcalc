@@ -1,0 +1,115 @@
+import { json, sameOrigin, readJson, getSession } from "./_lib/auth.js";
+
+const MANAGERS = new Set(["owner", "administrator", "manager"]);
+const METHODS = new Set(["cash", "card", "transfer", "other"]);
+const MAX_NOTE = 500;
+
+async function access(request, env, companyId) {
+  const user = await getSession(request, env.DB);
+  if (!user) return { response: json({ error: "unauthorized" }, 401) };
+  const member = await env.DB.prepare(
+    "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1"
+  ).bind(companyId, user.id).first();
+  if (!member || !MANAGERS.has(member.role)) return { response: json({ error: "forbidden" }, 403) };
+  return { user, role: member.role };
+}
+function validId(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 64;
+}
+function monthRange(value) {
+  if (!value) {
+    const now = new Date();
+    value = now.getUTCFullYear() + "-" + String(now.getUTCMonth() + 1).padStart(2, "0");
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return null;
+  const [year, month] = value.split("-").map(Number);
+  const start = Math.floor(Date.UTC(year, month - 1, 1) / 1000);
+  const end = Math.floor(Date.UTC(year, month, 1) / 1000);
+  return { month: value, start, end };
+}
+
+export async function onRequestGet({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  const url = new URL(request.url);
+  const companyId = url.searchParams.get("companyId") || "";
+  if (!validId(companyId)) return json({ error: "company_id_required" }, 400);
+  const auth = await access(request, env, companyId);
+  if (auth.response) return auth.response;
+  const range = monthRange(url.searchParams.get("month") || "");
+  if (!range) return json({ error: "invalid_month" }, 400);
+  const summary = await env.DB.prepare(
+    `SELECT COALESCE(SUM(amount), 0) AS receivedAmount,
+            COUNT(*) AS paymentCount
+       FROM order_payments
+      WHERE company_id = ? AND paid_at >= ? AND paid_at < ?`
+  ).bind(companyId, range.start, range.end).first();
+  const outstanding = await env.DB.prepare(
+    `SELECT COALESCE(SUM(o.price_amount - COALESCE(p.paid, 0)), 0) AS outstandingAmount,
+            COUNT(*) AS outstandingOrders
+       FROM orders o
+       LEFT JOIN (
+         SELECT company_id, order_id, SUM(amount) AS paid
+           FROM order_payments GROUP BY company_id, order_id
+       ) p ON p.company_id = o.company_id AND p.order_id = o.id
+      WHERE o.company_id = ? AND o.status != 'cancelled'
+        AND o.price_amount > COALESCE(p.paid, 0)`
+  ).bind(companyId).first();
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
+            p.note, p.paid_at AS paidAt, o.price_amount AS orderAmount,
+            c.name AS customerName, u.full_name AS receivedBy
+       FROM order_payments p
+       JOIN orders o ON o.company_id = p.company_id AND o.id = p.order_id
+       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+       LEFT JOIN users u ON u.id = p.received_by
+      WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ?
+      ORDER BY p.paid_at DESC LIMIT 100`
+  ).bind(companyId, range.start, range.end).all();
+  const balances = await env.DB.prepare(
+    `SELECT o.id AS orderId, o.price_amount AS orderAmount,
+            COALESCE(SUM(p.amount), 0) AS paidAmount,
+            o.price_amount - COALESCE(SUM(p.amount), 0) AS balanceAmount,
+            c.name AS customerName, o.status
+       FROM orders o
+       LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
+       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+      WHERE o.company_id = ? AND o.status != 'cancelled'
+      GROUP BY o.company_id, o.id
+     HAVING balanceAmount > 0
+      ORDER BY o.created_at DESC LIMIT 100`
+  ).bind(companyId).all();
+  return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
+    outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
+    payments: rows.results || [], balances: balances.results || [] });
+}
+
+export async function onRequestPost({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid_json" }, 400);
+  const companyId = String(body.companyId || "");
+  const orderId = String(body.orderId || "");
+  if (!validId(companyId) || !validId(orderId)) return json({ error: "invalid_payment" }, 400);
+  const auth = await access(request, env, companyId);
+  if (auth.response) return auth.response;
+  const amount = body.amount;
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 100000000) return json({ error: "invalid_amount" }, 400);
+  const method = body.paymentMethod;
+  if (!METHODS.has(method)) return json({ error: "invalid_payment_method" }, 400);
+  const note = body.note === undefined || body.note === null || body.note === "" ? null : body.note;
+  if (note !== null && (typeof note !== "string" || note.trim().length > MAX_NOTE)) return json({ error: "invalid_note" }, 400);
+  const id = crypto.randomUUID();
+  const statement = env.DB.prepare(
+    `INSERT INTO order_payments (id, company_id, order_id, received_by, amount, payment_method, note)
+     SELECT ?, ?, o.id, ?, ?, ?, ?
+       FROM orders o
+      WHERE o.id = ? AND o.company_id = ? AND o.status != 'cancelled'
+        AND (SELECT COALESCE(SUM(p.amount), 0) FROM order_payments p
+              WHERE p.company_id = o.company_id AND p.order_id = o.id) + ? <= o.price_amount`
+  ).bind(id, companyId, auth.user.id, amount, method, note === null ? null : note.trim(), orderId, companyId, amount);
+  const results = await env.DB.batch([statement]);
+  const changes = results?.[0]?.meta?.changes;
+  if (changes === 0) return json({ error: "payment_exceeds_balance_or_order_unavailable" }, 409);
+  return json({ ok: true, payment: { id, orderId, amount, paymentMethod: method } }, 201);
+}

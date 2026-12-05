@@ -1,0 +1,85 @@
+name: Preview D1 smoke test
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+
+jobs:
+  preview-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Wait for Cloudflare Pages Preview and verify D1
+        env:
+          PREVIEW_URL: https://feature-saas-foundation.cleaningcalc.pages.dev
+        run: |
+          for attempt in $(seq 1 60); do
+            http_code=$(curl --silent --show-error --max-time 10 \
+              --output /tmp/health.json --write-out '%{http_code}' \
+              "$PREVIEW_URL/api/health" || true)
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+
+            if [ "$http_code" = "200" ] &&
+               printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' &&
+               printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
+              echo "Preview D1 schema health check passed: $body"
+              break
+            fi
+
+            if [ "$attempt" = "60" ]; then
+              echo "Preview D1 did not become healthy within 10 minutes."
+              exit 1
+            fi
+            echo "Attempt $attempt/60: HTTP $http_code; response: $body"
+            sleep 10
+          done
+
+      - name: Verify authentication page and API routing
+        env:
+          PREVIEW_URL: https://feature-saas-foundation.cleaningcalc.pages.dev
+        run: |
+          page_code=$(curl --location --silent --show-error --max-time 15 \
+            --output /tmp/auth.html --write-out '%{http_code}' \
+            "$PREVIEW_URL/auth.html")
+          page_has_title=false
+          if grep -q "Личный кабинет" /tmp/auth.html; then page_has_title=true; fi
+          echo "Auth page diagnostic: HTTP $page_code; expected title present: $page_has_title"
+          if [ "$page_code" != "200" ] || [ "$page_has_title" != "true" ]; then
+            head -c 1000 /tmp/auth.html || true
+            exit 1
+          fi
+          for expected in 'function renderAccount(data)' 'Личный кабинет' 'Мои компании' 'Выйти из аккаунта' 'renderAccount(data)'; do
+            if ! grep -Fq "$expected" /tmp/auth.html; then
+              echo "Account dashboard check failed: missing $expected"
+              exit 1
+            fi
+          done
+
+          root_code=$(curl --location --silent --show-error --max-time 15 \
+            --output /tmp/home.html --write-out '%{http_code}' \
+            "$PREVIEW_URL/")
+          if [ "$root_code" != "200" ] || ! grep -Fq 'id="calculator"' /tmp/home.html; then
+            echo "Calculator homepage did not load correctly: HTTP $root_code"
+            head -c 1000 /tmp/home.html || true
+            exit 1
+          fi
+          echo "Calculator homepage and account dashboard are present."
+
+          api_code=$(curl --location --silent --show-error --max-time 15 \
+            --output /tmp/auth-me.json --write-out '%{http_code}' \
+            "$PREVIEW_URL/api/auth/me")
+          api_body=$(cat /tmp/auth-me.json 2>/dev/null || true)
+          echo "Auth API diagnostic: HTTP $api_code; response: $api_body"
+          if [ "$api_code" != "401" ] || ! printf '%s' "$api_body" | grep -Eq '"authenticated"[[:space:]]*:[[:space:]]*false'; then
+            exit 1
+          fi
+
+          echo "Auth page and unauthenticated API routing passed."

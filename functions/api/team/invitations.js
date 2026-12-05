@@ -1,0 +1,104 @@
+import { json, sameOrigin, readJson, getSession, randomToken, sha256, rateLimit } from "../_lib/auth.js";
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+
+export async function onRequestPost({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  const user = await getSession(request, env.DB);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  if (!(await rateLimit(env.DB, request, "team-invitations", 20, 3600))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+    return json({ error: "email_service_not_configured" }, 503);
+  }
+
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid_json" }, 400);
+  const companyId = String(body.companyId || "");
+  const email = String(body.email || "").trim().toLowerCase();
+  const role = String(body.role || "");
+  if (!companyId || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return json({ error: "invalid_invitation" }, 400);
+  }
+  if (!["administrator", "manager", "executor"].includes(role)) {
+    return json({ error: "invalid_role" }, 400);
+  }
+
+  const member = await env.DB.prepare(
+    "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1"
+  ).bind(companyId, user.id).first();
+  if (!member || !["owner", "administrator"].includes(member.role)) {
+    return json({ error: "forbidden" }, 403);
+  }
+  // Granting administrator privileges is reserved for the company owner.
+  if (role === "administrator" && member.role !== "owner") {
+    return json({ error: "forbidden" }, 403);
+  }
+
+  const existing = await env.DB.prepare(
+    `SELECT m.is_active FROM company_memberships m
+       JOIN users u ON u.id = m.user_id
+      WHERE m.company_id = ? AND u.email = ? COLLATE NOCASE LIMIT 1`
+  ).bind(companyId, email).first();
+  if (existing?.is_active) return json({ error: "already_a_member" }, 409);
+
+  const company = await env.DB.prepare(
+    "SELECT name FROM companies WHERE id = ? LIMIT 1"
+  ).bind(companyId).first();
+  if (!company) return json({ error: "company_not_found" }, 404);
+
+  const id = crypto.randomUUID();
+  const rawToken = randomToken();
+  const tokenHash = await sha256(rawToken);
+  const expiresAt = Math.floor(Date.now() / 1000) + 7 * 86400;
+
+  try {
+    await env.DB.prepare(
+      `INSERT INTO invitations
+        (id, company_id, email, role, token_hash, invited_by, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt).run();
+  } catch {
+    return json({ error: "invitation_could_not_be_created" }, 409);
+  }
+
+  const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
+  const link = `${origin}/auth.html?invite=${encodeURIComponent(rawToken)}`;
+  let sent = false;
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "authorization": `Bearer ${env.RESEND_API_KEY}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM,
+        to: [email],
+        subject: `Приглашение в компанию «${company.name}» — КлинингКальк`,
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172b27">
+          <h2>Вас пригласили в КлинингКальк</h2>
+          <p>Компания «${escapeHtml(company.name)}» приглашает вас присоединиться с ролью «${role}».</p>
+          <p><a href="${link}">Принять приглашение и создать аккаунт</a></p>
+          <p>Приглашение действует 7 дней.</p>
+        </div>`,
+      }),
+    });
+    sent = response.ok;
+  } catch {
+    sent = false;
+  }
+
+  if (!sent) {
+    await env.DB.prepare("DELETE FROM invitations WHERE id = ?").bind(id).run();
+    return json({ error: "invitation_email_failed" }, 502);
+  }
+
+  return json({ ok: true, expiresAt, message: "Приглашение отправлено." }, 201);
+}

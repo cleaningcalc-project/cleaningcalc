@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Вход и регистрация в КлинингКальк.">
+<title>Личный кабинет — КлинингКальк</title>
+<style>
+:root{--ink:#172b27;--muted:#667873;--green:#13795b;--mint:#eaf6f0;--line:#e3ebe7;--bg:#f5f8f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(100% - 28px,520px);margin:48px auto}
+.brand{font-size:23px;font-weight:850;margin-bottom:20px;display:flex;align-items:center;gap:10px}
+.logo{width:40px;height:40px;border-radius:12px;background:var(--green);color:white;display:grid;place-items:center}
+.card{background:white;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 12px 34px rgba(24,55,43,.07)}
+h1{font-size:25px;margin:0 0 6px}
+p{color:var(--muted);margin:0 0 18px}
+.tabs{display:flex;gap:8px;margin:18px 0}
+.tabs button{flex:1;padding:11px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--muted);font:inherit;font-weight:750}
+.tabs button.active{background:var(--mint);border-color:#d8e9df;color:var(--green)}
+form{display:grid;gap:12px}
+label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--muted)}
+input{width:100%;padding:12px;border:1px solid #dbe5df;border-radius:10px;font:inherit;color:var(--ink)}
+input:focus{outline:2px solid #13795b30;border-color:var(--green)}
+button.primary{width:100%;border:0;border-radius:11px;background:var(--green);color:white;padding:13px;font:inherit;font-weight:850;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+.message{margin-top:14px;padding:12px;border-radius:10px;background:var(--mint);color:var(--green);display:none;white-space:pre-wrap}
+.message.error{background:#fff1ef;color:#a33b2c}
+.hidden{display:none!important}
+.small{font-size:12px;color:var(--muted);margin-top:12px}
+a{color:var(--green)}
+.account{margin-top:0;padding:4px 0;border:0}
+.account h1{margin-bottom:6px}
+.account-lead{color:var(--muted);margin:0 0 20px}
+.account-profile{display:grid;gap:6px;background:var(--mint);border:1px solid #d8e9df;border-radius:13px;padding:16px;margin:16px 0}
+.account-profile strong{font-size:18px}
+.account-companies{display:grid;gap:10px;margin:18px 0}
+.company-item{border:1px solid var(--line);border-radius:12px;padding:13px;display:grid;gap:5px}
+.company-role{font-size:13px;color:var(--muted)}
+.account-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+.account-link,.account-logout{display:flex;align-items:center;justify-content:center;text-align:center;min-height:46px;padding:11px 14px;border-radius:11px;font:inherit;font-weight:800;text-decoration:none}
+.account-link.primary-link{background:var(--green);color:white}
+.account-link.secondary-link{background:var(--mint);color:var(--green);border:1px solid #d8e9df}
+.account-logout{grid-column:1/-1;width:100%;border:1px solid #f0d7d3;background:#fff;color:#a33b2c;cursor:pointer}
+.account-note{font-size:12px;color:var(--muted);margin-top:16px}
+.account-email{overflow-wrap:anywhere;color:var(--muted)}
+.account-company-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.account-company-actions a{font-size:13px;font-weight:750;text-decoration:none;padding:7px 10px;border-radius:8px;background:var(--mint)}
+@media(max-width:480px){.account-actions{grid-template-columns:1fr}.account-logout{grid-column:auto}}
+@media(max-width:480px){main{margin:20px auto}.card{padding:18px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><div class="logo">К</div>КлинингКальк 2.0</div>
+  <section class="card">
+    <div id="authControls">
+    <h1>Вход в КлинингКальк</h1>
+    <p>Войдите в аккаунт или зарегистрируйте свою клининговую компанию.</p>
+    <div class="tabs">
+      <button id="loginTab" class="active" type="button">Войти</button>
+      <button id="registerTab" type="button">Регистрация</button>
+    </div>
+
+    <form id="loginForm">
+      <label>Электронная почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+      <label>Пароль<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <button class="primary" type="submit">Войти</button>
+      <button id="resendButton" class="primary hidden" type="button">Отправить письмо подтверждения повторно</button>
+      <button id="forgotPasswordButton" type="button" style="border:0;background:none;color:var(--green);padding:4px;text-align:left">Забыли пароль?</button>
+    </form>
+
+    <form id="resetRequestForm" class="hidden">
+      <label>Электронная почта<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <button class="primary" type="submit">Отправить ссылку для восстановления</button>
+      <button id="backToLogin" type="button">Вернуться ко входу</button>
+    </form>
+
+    <form id="resetPasswordForm" class="hidden">
+      <label>Новый пароль (не менее 12 символов)<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <button class="primary" type="submit">Сохранить новый пароль</button>
+    </form>
+
+    <form id="registerForm" class="hidden">
+      <label>Ваше имя<input name="fullName" autocomplete="name" maxlength="100" required></label>
+      <label id="companyField">Название компании<input name="companyName" autocomplete="organization" maxlength="120" required></label>
+      <label>Электронная почта<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label>Город (необязательно)<input name="city" autocomplete="address-level2" maxlength="80"></label>
+      <label>Телефон компании (необязательно)<input name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+      <label>Пароль (не менее 12 символов)<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <button class="primary" type="submit">Создать компанию</button>
+      <button id="resendRegistrationButton" class="primary" type="button">Не пришло письмо? Отправить подтверждение повторно</button>
+    </form>
+
+    <div id="message" class="message" role="status" aria-live="polite"></div>
+    <div class="small">После регистрации необходимо подтвердить электронную почту.</div>
+    </div>
+    <div id="account" class="account hidden"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const loginForm = $("loginForm");
+const registerForm = $("registerForm");
+const resetRequestForm = $("resetRequestForm");
+const resetPasswordForm = $("resetPasswordForm");
+const message = $("message");
+const account = $("account");
+let lastEmail = "";
+const invitationToken = new URLSearchParams(location.search).get("invite") || "";
+let invitationHandled = false;
+
+function showMessage(text, error = false) {
+  message.textContent = text;
+  message.classList.toggle("error", error);
+  message.style.display = "block";
+}
+function clearMessage() {
+  message.textContent = "";
+  message.style.display = "none";
+  message.classList.remove("error");
+}
+function showTab(which) {
+  $("authControls").classList.remove("hidden");
+  const isLogin = which === "login";
+  loginForm.classList.toggle("hidden", !isLogin);
+  registerForm.classList.toggle("hidden", isLogin);
+  resetRequestForm.classList.add("hidden");
+  resetPasswordForm.classList.add("hidden");
+  $("loginTab").classList.toggle("active", isLogin);
+  $("registerTab").classList.toggle("active", !isLogin);
+  $("resendButton").classList.add("hidden");
+  account.classList.add("hidden");
+  clearMessage();
+}
+function errorText(code) {
+  const messages = {
+    invalid_credentials: "Неверная почта или пароль.",
+    email_not_verified: "Сначала подтвердите электронную почту. Можно отправить письмо повторно.",
+    too_many_requests: "Слишком много попыток. Попробуйте позже.",
+    email_service_not_configured: "Отправка писем ещё не настроена. Администратору нужно подключить почтовый сервис.",
+    registration_could_not_be_completed: "Не удалось создать аккаунт. Возможно, эта почта уже зарегистрирована.",
+    invalid_email: "Проверьте адрес электронной почты.",
+    invalid_name: "Укажите ваше имя.",
+    invalid_company: "Укажите название компании.",
+    password_must_be_12_to_128_characters: "Пароль должен содержать от 12 до 128 символов.",
+    reset_link_invalid_or_expired: "Ссылка восстановления недействительна или истекла. Запросите новую.",
+    verification_link_invalid_or_expired: "Ссылка подтверждения недействительна или уже истекла. Запросите новое письмо."
+  };
+  return messages[code] || "Не удалось выполнить запрос. Попробуйте ещё раз.";
+}
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "request_failed");
+  return data;
+}
+
+$("forgotPasswordButton").addEventListener("click", () => {
+  loginForm.classList.add("hidden");
+  registerForm.classList.add("hidden");
+  resetRequestForm.classList.remove("hidden");
+  resetPasswordForm.classList.add("hidden");
+  clearMessage();
+});
+$("backToLogin").addEventListener("click", () => showTab("login"));
+resetRequestForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = resetRequestForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const values = Object.fromEntries(new FormData(resetRequestForm));
+    const result = await api("/api/auth/request-password-reset", values);
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
+resetPasswordForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = resetPasswordForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const values = Object.fromEntries(new FormData(resetPasswordForm));
+    values.token = new URLSearchParams(location.search).get("reset_password") || "";
+    const result = await api("/api/auth/reset-password", values);
+    history.replaceState({}, "", location.pathname);
+    showTab("login");
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("loginTab").addEventListener("click", () => showTab("login"));
+$("registerTab").addEventListener("click", () => showTab("register"));
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearMessage();
+  const values = Object.fromEntries(new FormData(loginForm));
+  lastEmail = values.email;
+  const button = loginForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    await api("/api/auth/login", values);
+    await acceptInvitationIfNeeded();
+    if (await loadAccount()) location.replace("/");
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+    if (error.message === "email_not_verified") $("resendButton").classList.remove("hidden");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+registerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearMessage();
+  const values = Object.fromEntries(new FormData(registerForm));
+  if (invitationToken) delete values.companyName;
+  if (invitationToken) values.invitationToken = invitationToken;
+  lastEmail = values.email;
+  const button = registerForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const result = await api("/api/auth/register", values);
+    showMessage(result.message || "Проверьте почту для подтверждения регистрации.");
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("resendButton").addEventListener("click", async () => {
+  try {
+    const result = await api("/api/auth/resend-verification", { email: lastEmail });
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  }
+});
+
+$("resendRegistrationButton").addEventListener("click", async () => {
+  const button = $("resendRegistrationButton");
+  const email = String(registerForm.elements.email.value || "").trim();
+  if (!email) {
+    showMessage("Сначала укажите электронную почту.", true);
+    return;
+  }
+  lastEmail = email;
+  button.disabled = true;
+  try {
+    const result = await api("/api/auth/resend-verification", { email: lastEmail });
+    showMessage(result.message);
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function acceptInvitationIfNeeded() {
+  if (!invitationToken || invitationHandled) return;
+  await api("/api/team/accept", { token: invitationToken });
+  invitationHandled = true;
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+function roleLabel(role) {
+  return ({
+    owner: "Владелец",
+    administrator: "Администратор",
+    manager: "Менеджер",
+    executor: "Исполнитель"
+  })[role] || "Участник";
+}
+function renderAccount(data) {
+  const user = data.user || {};
+  const companies = Array.isArray(data.companies) ? data.companies : [];
+  const companyMarkup = companies.length
+    ? companies.map((company) => {
+        const id = encodeURIComponent(company.companyId);
+        return `<div class="company-item">
+          <strong>${escapeHTML(company.companyName)}</strong>
+          <span class="company-role">${escapeHTML(roleLabel(company.role))}</span>
+          <div class="account-company-actions">
+            <a href="/?companyId=${id}">Открыть калькулятор</a>
+            ${["owner", "administrator"].includes(company.role)
+              ? `<a href="/?page=cabinet&amp;companyId=${id}">Настройки компании</a>`
+              : ""}
+          </div>
+        </div>`;
+      }).join("")
+    : '<div class="company-item">Пока нет активных компаний. Если вас пригласили, проверьте письмо-подтверждение.</div>';
+
+  $("authControls").classList.add("hidden");
+  account.classList.remove("hidden");
+  account.innerHTML = `
+    <h1>Личный кабинет</h1>
+    <p class="account-lead">Вы вошли в КлинингКальк 2.0.</p>
+    <div class="account-profile">
+      <strong>${escapeHTML(user.fullName || "Пользователь")}</strong>
+      <span class="account-email">${escapeHTML(user.email || "")}</span>
+    </div>
+    <h2 style="font-size:17px;margin:18px 0 8px">Мои компании</h2>
+    <div class="account-companies">${companyMarkup}</div>
+    <div class="account-actions">
+      <a class="account-link primary-link" href="/">Открыть калькулятор</a>
+      <button class="account-logout" id="logoutButton" type="button">Выйти из аккаунта</button>
+    </div>
+    <p class="account-note">Доступные действия зависят от вашей роли в каждой компании.</p>`;
+  $("logoutButton").addEventListener("click", async () => {
+    const button = $("logoutButton");
+    button.disabled = true;
+    try {
+      await api("/api/auth/logout", {});
+      history.replaceState({}, "", "/auth.html");
+      account.classList.add("hidden");
+      $("authControls").classList.remove("hidden");
+      showTab("login");
+      showMessage("Вы вышли из аккаунта.");
+    } catch (error) {
+      showMessage("Не удалось завершить сеанс. Попробуйте ещё раз.", true);
+      button.disabled = false;
+    }
+  });
+}
+async function loadAccount() {
+  let response = await fetch("/api/auth/me", {
+    credentials: "same-origin",
+    cache: "no-store"
+  });
+  if (response.status === 401) {
+    $("authControls").classList.remove("hidden");
+    account.classList.add("hidden");
+    return false;
+  }
+  if (!response.ok) throw new Error("Не удалось загрузить данные аккаунта.");
+
+  // Если пользователь пришёл по приглашению, сначала активируем членство в компании.
+  if (invitationToken && !invitationHandled) {
+    await acceptInvitationIfNeeded();
+    response = await fetch("/api/auth/me", {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+    if (!response.ok) throw new Error("Не удалось обновить данные аккаунта.");
+  }
+
+  const data = await response.json();
+  renderAccount(data);
+  return true;
+}
+
+async function verifyFromLink() {
+  const params = new URLSearchParams(location.search);
+  const token = params.get("verify_email");
+  if (!token) return;
+  history.replaceState({}, "", location.pathname);
+  showTab("login");
+  try {
+    await api("/api/auth/verify", { token });
+    if (await loadAccount()) location.replace("/");
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  }
+}
+
+if (invitationToken) {
+  showTab("register");
+  $("companyField").classList.add("hidden");
+  registerForm.elements.companyName.disabled = true;
+  registerForm.elements.companyName.required = false;
+  showMessage("Вас пригласили в компанию. Укажите почту, на которую пришло приглашение, и создайте пароль.");
+}
+const resetToken = new URLSearchParams(location.search).get("reset_password");
+if (resetToken) {
+  loginForm.classList.add("hidden");
+  registerForm.classList.add("hidden");
+  resetRequestForm.classList.add("hidden");
+  resetPasswordForm.classList.remove("hidden");
+  $("loginTab").classList.remove("active");
+  $("registerTab").classList.remove("active");
+  showMessage("Введите новый пароль. Ссылка действует 30 минут.");
+}
+const hasVerificationToken = new URLSearchParams(location.search).has("verify_email");
+if (resetToken) {
+  $("authControls").classList.remove("hidden");
+} else if (hasVerificationToken) {
+  verifyFromLink();
+} else {
+  loadAccount().then((authenticated) => {
+    if (authenticated && !new URLSearchParams(location.search).has("account")) location.replace("/");
+  }).catch(() => {
+    $("authControls").classList.remove("hidden");
+    showMessage("Не удалось проверить сессию. Обновите страницу или войдите снова.", true);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { onRequestGet } from "../functions/api/orders/events.js";
+
+const USER={id:"user-1",email:"user@example.test",full_name:"Test User"};
+function db({role="manager",assignedTo="user-1",orderExists=true}={}){
+ const calls=[];
+ return {calls,prepare(sql){let values=[];const stmt={
+  bind(...args){values=args;return stmt;},
+  async first(){
+   if(sql.includes("FROM sessions s"))return USER;
+   if(sql.includes("FROM company_memberships")&&sql.includes("is_active = 1"))return {role};
+   if(sql.includes("FROM orders WHERE"))return orderExists?{assignedTo}:null;
+   return null;
+  },
+  async all(){calls.push({sql,values});return {results:[{id:"event-1",eventType:"created"}]};}
+ };return stmt;}};
+}
+function req(url){return new Request("https://preview.example.test"+url,{headers:{Cookie:"__Host-ck_session=session"}});}
+
+test("manager can read activity history for an order in their company",async()=>{
+ const database=db();
+ const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).events[0].eventType,"created");
+ assert.match(database.calls[0].sql,/e\.company_id = \? AND e\.order_id = \?/);
+ assert.deepEqual(database.calls[0].values,["company-1","order-1"]);
+});
+
+test("executor can read history only for an order assigned to them",async()=>{
+ const denied=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:db({role:"executor",assignedTo:"other"})}});
+ assert.equal(denied.status,403);
+ const allowed=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:db({role:"executor"})}});
+ assert.equal(allowed.status,200);
+});
+
+test("order history does not disclose orders from another company",async()=>{
+ const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=foreign-order"),env:{DB:db({orderExists:false})}});
+ assert.equal(response.status,404);
+});
+
+test("order history resolves executor ids to names and returns readable event values",async()=>{
+ const database=db();
+ const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
+ assert.equal(response.status,200);
+ assert.match(database.calls[0].sql,/old_u\.full_name/);
+ assert.match(database.calls[0].sql,/new_u\.full_name/);
+ assert.match(database.calls[0].sql,/oldLabel/);
+ assert.match(database.calls[0].sql,/newLabel/);
+});
