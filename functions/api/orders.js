@@ -4,6 +4,7 @@ const MANAGERS = new Set(["owner", "administrator", "manager"]);
 const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
 const MAX_ADDRESS = 240;
 const MAX_NOTES = 2000;
+const MAX_SCHEDULE_TIMESTAMP = 4102444800;
 
 async function access(request, env, companyId) {
   const user = await getSession(request, env.DB);
@@ -72,7 +73,9 @@ export async function onRequestPost({ request, env }) {
   if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
   const address = cleanText(body.address, MAX_ADDRESS);
   const notes = cleanText(body.notes, MAX_NOTES);
+  const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
   if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
+  if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
   const price = body.priceAmount === undefined ? 0 : Number(body.priceAmount);
   if (!Number.isSafeInteger(price) || price < 0 || price > 100000000) return json({ error: "invalid_price" }, 400);
   let customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
@@ -91,8 +94,8 @@ export async function onRequestPost({ request, env }) {
   }
   const id = crypto.randomUUID();
   const statements = [
-    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?)")
-      .bind(id, companyId, customerId, calculationId, auth.user.id, address, notes, calculation && body.priceAmount === undefined ? Number(calculation.total_amount || 0) : price),
+    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)")
+      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, calculation && body.priceAmount === undefined ? Number(calculation.total_amount || 0) : price),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
   ];
   await env.DB.batch(statements);
@@ -110,7 +113,7 @@ export async function onRequestPatch({ request, env }) {
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
   const current = await env.DB.prepare(
-    "SELECT id, status, assigned_to AS assignedTo FROM orders WHERE id = ? AND company_id = ?"
+    "SELECT id, status, assigned_to AS assignedTo, scheduled_at AS scheduledAt FROM orders WHERE id = ? AND company_id = ?"
   ).bind(orderId, companyId).first();
   if (!current) return json({ error: "order_not_found" }, 404);
 
@@ -160,6 +163,15 @@ export async function onRequestPatch({ request, env }) {
       "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
     ).bind(body.status, orderId, companyId));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
+  }
+  if (body.scheduledAt !== undefined) {
+    if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+    const scheduledAt = body.scheduledAt === null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
+    if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
+    statements.push(env.DB.prepare(
+      "UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+    ).bind(scheduledAt, orderId, companyId));
+    statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", current.scheduledAt == null ? null : String(current.scheduledAt), scheduledAt == null ? null : String(scheduledAt)));
   }
   if (body.address !== undefined || body.notes !== undefined) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
