@@ -110,8 +110,9 @@ export async function onRequestPost({ request, env }) {
   let phone = String(body.phone || "").trim().slice(0, 40);
   let city = String(body.city || "").trim().slice(0, 80);
   let customerId = null;
+  const useExistingCustomer = body.customerId !== undefined && body.customerId !== null && body.customerId !== "";
 
-  if (body.customerId !== undefined && body.customerId !== null && body.customerId !== "") {
+  if (useExistingCustomer) {
     customerId = String(body.customerId);
     if (customerId.length > 64) return json({ error: "customer_not_found" }, 404);
     const customer = await env.DB.prepare(
@@ -126,7 +127,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const statements = [];
-  if (customerId && body.customerId == null) {
+  if (customerId && !useExistingCustomer) {
     statements.push(env.DB.prepare(
       "INSERT INTO customers (id, company_id, name, phone, city, created_by) VALUES (?, ?, ?, ?, ?, ?)"
     ).bind(customerId, companyId, client || null, phone || null, city || null, user.id));
