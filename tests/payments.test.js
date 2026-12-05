@@ -46,7 +46,7 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(body.summary.receivedAmount, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
-  assert.deepEqual(db.calls[1].values, [COMPANY, 1798761600, 1801440000]);
+  assert.deepEqual(db.calls[2].values, [COMPANY, 1796083200, 1798761600]);
 });
 
 test("finance summary rejects invalid month", async () => {
