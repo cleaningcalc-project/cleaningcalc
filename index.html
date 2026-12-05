@@ -270,10 +270,14 @@ main{padding:24px 0 50px}
 <p id="orderCreateStatus" class="success" aria-live="polite"></p>
 </div>
 <div class="card">
-<h2>Заказы компании</h2>
-<p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p>
-<div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div>
+<h2>Календарь заказов</h2>
+<p class="sub">Запланированные работы на неделю. Время показано по часовому поясу вашего устройства.</p>
+<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px">
+ <button class="btn ghost" type="button" id="calendarPrev">← Предыдущая</button><strong id="calendarWeekLabel" aria-live="polite"></strong>
+ <div style="display:flex;gap:8px"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext">Следующая →</button></div>
+</div><div id="ordersCalendar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 </div>
+<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div></div>
 </section>
 
 <section class="page" id="history">
@@ -411,7 +415,27 @@ async function loadCloudExecutors(){
 }
 async function loadCloudOrders(){
  const data=await apiRequest('/api/orders?companyId='+encodeURIComponent(currentCompanyId));
+ renderOrderCalendar(data.orders||[]);
  renderOrders(data.orders||[]);
+}
+let calendarWeekStart = null;
+function localDayKey(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');}
+function mondayOf(date){const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setDate(d.getDate()-(d.getDay()+6)%7);return d;}
+function renderOrderCalendar(orders){
+ const box=$('ordersCalendar');if(!box)return;if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
+ const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+6);
+ $('calendarWeekLabel').textContent=start.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' — '+end.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+ box.innerHTML='';const scheduled=(orders||[]).filter(o=>o.scheduledAt);
+ for(let i=0;i<7;i++){const day=new Date(start);day.setDate(day.getDate()+i);const items=scheduled.filter(o=>localDayKey(new Date(Number(o.scheduledAt)*1000))===localDayKey(day));
+ const cell=document.createElement('div');cell.style.cssText='border:1px solid var(--line);border-radius:12px;padding:10px;min-height:105px'+(day.toDateString()===new Date().toDateString()?';background:var(--soft)':'');
+ const heading=document.createElement('strong');heading.style.display='block';heading.textContent=day.toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'short'});
+ const count=document.createElement('small');count.style.cssText='display:block;margin:4px 0 8px;color:var(--muted)';count.textContent=items.length+' '+(items.length===1?'заказ':items.length>1&&items.length<5?'заказа':'заказов');cell.append(heading,count);
+ if(!items.length){const empty=document.createElement('small');empty.style.color='var(--muted)';empty.textContent='Нет заказов';cell.append(empty);}
+ items.sort((a,b)=>Number(a.scheduledAt)-Number(b.scheduledAt)).forEach(o=>{const item=document.createElement('div');item.style.cssText='padding:7px 0;border-top:1px solid var(--line)';
+ const time=document.createElement('strong');time.style.display='block';time.textContent=new Date(Number(o.scheduledAt)*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+ const name=document.createElement('small');name.style.display='block';name.textContent=o.customerName||'Без клиента';
+ const status=document.createElement('small');status.style.cssText='display:block;color:var(--muted)';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');item.append(time,name,status);cell.append(item);});box.append(cell);}
+ if(!scheduled.length){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
 }
 function formatOrderDateTime(timestamp){
  if(!timestamp)return '';
@@ -875,6 +899,10 @@ $('createCustomer').addEventListener('click',async()=>{
 });
 
 $('createOrder').addEventListener('click',createCloudOrder);
+$('calendarPrev')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()-7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
+$('calendarNext')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()+7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
+$('calendarToday')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(new Date());loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
+
 
 $('sendInvite').addEventListener('click',async()=>{
 const email=$('inviteEmail').value.trim();
