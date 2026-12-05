@@ -1,0 +1,40 @@
+import { json, getSession } from "../_lib/auth.js";
+
+export async function onRequestGet({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  const user = await getSession(request, env.DB);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const url = new URL(request.url);
+  const companyId = url.searchParams.get("companyId") || "";
+  const orderId = url.searchParams.get("orderId") || "";
+  if (!companyId || companyId.length > 64 || !orderId || orderId.length > 64) {
+    return json({ error: "order_id_required" }, 400);
+  }
+  const member = await env.DB.prepare(
+    "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1"
+  ).bind(companyId, user.id).first();
+  if (!member) return json({ error: "forbidden" }, 403);
+  const order = await env.DB.prepare(
+    "SELECT assigned_to AS assignedTo FROM orders WHERE id = ? AND company_id = ?"
+  ).bind(orderId, companyId).first();
+  if (!order) return json({ error: "order_not_found" }, 404);
+  if (member.role === "executor" && order.assignedTo !== user.id) return json({ error: "forbidden" }, 403);
+  const result = await env.DB.prepare(
+    `SELECT e.id, e.event_type AS eventType, e.old_value AS oldValue,
+            e.new_value AS newValue, e.created_at AS createdAt,
+            u.full_name AS actorName, u.email AS actorEmail,
+            COALESCE(old_u.full_name, old_u.email, e.old_value) AS oldLabel,
+            COALESCE(new_u.full_name, new_u.email, e.new_value) AS newLabel
+       FROM order_events e
+       LEFT JOIN company_memberships m ON m.company_id = e.company_id AND m.user_id = e.actor_id
+       LEFT JOIN users u ON u.id = m.user_id
+       LEFT JOIN company_memberships old_m ON old_m.company_id = e.company_id AND old_m.user_id = e.old_value
+       LEFT JOIN users old_u ON old_u.id = old_m.user_id
+       LEFT JOIN company_memberships new_m ON new_m.company_id = e.company_id AND new_m.user_id = e.new_value
+       LEFT JOIN users new_u ON new_u.id = new_m.user_id
+      WHERE e.company_id = ? AND e.order_id = ?
+      ORDER BY e.created_at DESC, e.rowid DESC
+      LIMIT 100`
+  ).bind(companyId, orderId).all();
+  return json({ events: result.results || [] });
+}
