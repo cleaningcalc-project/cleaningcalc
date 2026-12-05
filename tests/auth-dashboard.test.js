@@ -80,3 +80,17 @@ test("customer directory is role-gated and connected to the calculator and cloud
   assert.ok(appHtml.includes("selectedCustomerId=r.customerId||null"));
   assert.ok(appHtml.includes("cloudMode&&canCalculate"));
 });
+
+test("orders workspace is connected to the cloud dashboard and role-specific actions", () => {
+  assert.ok(appHtml.includes('data-page="orders"'));
+  assert.ok(appHtml.includes('id="orders"'));
+  assert.ok(appHtml.includes('id="createOrder"'));
+  assert.ok(appHtml.includes("function loadCloudOrders()"));
+  assert.ok(appHtml.includes("function loadCloudExecutors()"));
+  assert.ok(appHtml.includes("function renderOrders(orders)"));
+  assert.ok(appHtml.includes("createCloudOrder"));
+  assert.ok(appHtml.includes("orderStatusLabels"));
+  assert.ok(appHtml.includes("currentRole==='executor'"));
+  assert.ok(appHtml.includes("assignedTo:select.value||null"));
+  assert.ok(appHtml.includes("ordersTab"));
+});
