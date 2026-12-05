@@ -10,6 +10,7 @@ function resetDb(changes = 1) {
     prepare(sql) {
       let values = [];
       const statement = {
+        sql,
         bind(...args) { values = args; return statement; },
         async first() {
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
@@ -20,7 +21,7 @@ function resetDb(changes = 1) {
       return statement;
     },
     async batch(batch) {
-      statements.push(...batch.map((statement) => ({ batched: true })));
+      statements.push(...batch);
       return [{ meta: { changes } }, { meta: { changes } }, { meta: { changes } }, { meta: { changes } }];
     },
   };
@@ -65,4 +66,19 @@ test("password reset enforces the minimum password length", async () => {
   });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "password_must_be_12_to_128_characters" });
+});
+
+
+test("replaying an old reset token cannot revoke sessions or invalidate tokens again", async () => {
+  const db = resetDb(0);
+  const response = await resetPassword({
+    request: request({ token: "d".repeat(40), password: "a-different-long-password" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  const revokeSql = db.statements[2].sql;
+  const invalidateSql = db.statements[3].sql;
+  assert.match(revokeSql, /expires_at > unixepoch\(\)/);
+  assert.match(revokeSql, /users\.password_hash = \?/);
+  assert.match(invalidateSql, /users\.password_hash = \?/);
 });
