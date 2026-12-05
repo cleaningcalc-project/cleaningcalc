@@ -90,6 +90,7 @@ main{padding:24px 0 50px}
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
 <button class="tab" data-page="orders" id="ordersTab" style="display:none">Заказы</button>
+<button class="tab" data-page="finance" id="financeTab" style="display:none">Финансы</button>
 <button class="tab" data-page="history">История расчётов</button>
 <a class="tab" id="authLink" href="/auth.html?account=1">Вход / регистрация</a>
 <select id="companySelector" class="tab" style="display:none;max-width:210px" aria-label="Выбрать компанию"></select>
@@ -280,6 +281,29 @@ main{padding:24px 0 50px}
 <div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div></div>
 </section>
 
+<section class="page" id="finance">
+<div class="card">
+<h2>Финансы компании</h2><p class="sub">Учёт поступивших оплат по заказам и контроль задолженности.</p>
+<div class="field" style="max-width:240px"><label for="financeMonth">Месяц отчёта</label><input id="financeMonth" type="month"></div>
+<div class="grid2" style="margin-top:14px">
+ <div class="record"><div><small>Получено за месяц</small><h2 id="financeReceived">—</h2></div></div>
+ <div class="record"><div><small>Остаток к получению по заказам</small><h2 id="financeOutstanding">—</h2></div></div>
+</div>
+<p class="note" id="financeCounts" aria-live="polite"></p>
+</div>
+<div class="card">
+<h2>Зарегистрировать оплату</h2><p class="sub">Можно вносить предоплату и несколько платежей по одному заказу.</p>
+<div class="grid2">
+ <div class="field"><label for="paymentOrder">Заказ и остаток</label><select id="paymentOrder"><option value="">Выберите заказ</option></select></div>
+ <div class="field"><label for="paymentAmount">Сумма, ₽</label><input id="paymentAmount" type="number" min="1" step="1" placeholder="Например, 5000"></div>
+ <div class="field"><label for="paymentMethod">Способ оплаты</label><select id="paymentMethod"><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option><option value="other">Другой</option></select></div>
+ <div class="field"><label for="paymentNote">Комментарий</label><input id="paymentNote" maxlength="500" placeholder="Например, предоплата"></div>
+</div>
+<button class="btn" id="recordPayment">Записать оплату</button><p class="success" id="paymentStatus" aria-live="polite"></p>
+</div>
+<div class="card"><h2>Поступления за выбранный месяц</h2><div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+</section>
+
 <section class="page" id="history">
 <div class="card">
 <h2>История расчётов</h2>
@@ -418,6 +442,37 @@ async function loadCloudOrders(){
  renderOrderCalendar(data.orders||[]);
  renderOrders(data.orders||[]);
 }
+let financeBalances=[];
+function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
+async function loadFinance(){
+ const month=$('financeMonth').value;
+ const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
+ const data=await apiRequest('/api/payments'+query);
+ $('financeReceived').textContent=rub(data.summary?.receivedAmount||0);
+ $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
+ $('financeCounts').textContent='Платежей за месяц: '+(data.summary?.paymentCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
+ financeBalances=data.balances||[];
+ const select=$('paymentOrder');select.innerHTML='<option value="">Выберите заказ</option>';
+ financeBalances.forEach(item=>{const option=document.createElement('option');option.value=item.orderId;option.textContent=(item.customerName||'Без клиента')+' · остаток '+rub(item.balanceAmount);select.append(option);});
+ const list=$('paymentsList');list.innerHTML='';
+ if(!(data.payments||[]).length){list.innerHTML='<div class="empty">За этот месяц поступлений пока нет.</div>';return;}
+ data.payments.forEach(payment=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const title=document.createElement('strong');title.textContent=(payment.customerName||'Без клиента')+' · '+rub(payment.amount);const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');details.append(title,meta);row.append(details);list.append(row);});
+}
+async function recordPayment(){
+ const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
+ try{
+  const amount=Number($('paymentAmount').value);
+  const balance=financeBalances.find(item=>item.orderId===$('paymentOrder').value);
+  if(!balance)throw new Error('Выберите заказ с остатком к оплате');
+  if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
+  if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
+  await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,note:$('paymentNote').value.trim()})});
+  $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
+  await loadFinance();toast('Оплата зарегистрирована');
+ }catch(error){$('paymentStatus').textContent='Не удалось записать оплату: '+error.message;}
+ finally{button.disabled=false;}
+}
+
 let calendarWeekStart = null;
 function localDayKey(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');}
 function mondayOf(date){const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setDate(d.getDate()-(d.getDay()+6)%7);return d;}
@@ -858,6 +913,7 @@ t.classList.toggle('active',t.dataset.page===name);
 if(name==='history')renderHistory();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
 if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
+ if(name==='finance'&&cloudMode)loadFinance().catch(error=>toast('Ошибка финансового отчёта: '+error.message));
 if(name==='orders'&&selectedCustomerId){const customer=cloudCustomers.find(x=>x.id===selectedCustomerId);$('orderCustomerLabel').textContent=customer?'Клиент: '+(customer.name||customer.phone||'Без имени'):'Выбранная карточка клиента';}
 window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -899,6 +955,9 @@ $('createCustomer').addEventListener('click',async()=>{
 });
 
 $('createOrder').addEventListener('click',createCloudOrder);
+$('recordPayment').addEventListener('click',recordPayment);
+$('financeMonth').value=new Date().toISOString().slice(0,7);
+$('financeMonth').addEventListener('change',()=>loadFinance().catch(error=>toast('Ошибка отчёта: '+error.message)));
 $('calendarPrev')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()-7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
 $('calendarNext')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()+7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
 $('calendarToday')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(new Date());loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
