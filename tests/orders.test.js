@@ -184,3 +184,19 @@ test("creating an order rejects a calculation from another company without write
   assert.deepEqual(await response.json(), { error: "calculation_not_found" });
   assert.equal(db.batches.length, 0);
 });
+
+
+test("manager can clear an order address and notes explicitly", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", address: "", notes: "",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  const update = db.batches[0][0];
+  assert.match(update.sql, /CASE WHEN \? = 1 THEN \?/);
+  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY]);
+});
