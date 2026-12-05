@@ -132,3 +132,13 @@ test("finance tab is exposed to authorized cloud roles and hidden from executors
   assert.ok(appHtml.includes("$('financeTab').style.display=cloudMode&&canCalculate?'':'none'"));
   assert.ok(appHtml.includes("if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator')"));
 });
+
+
+test("finance workspace exposes audited reversals and employee/order reports", () => {
+  assert.ok(appHtml.includes('id="employeeFinanceReport"'));
+  assert.ok(appHtml.includes('id="orderFinanceReport"'));
+  assert.ok(appHtml.includes("Аннулировать"));
+  assert.ok(appHtml.includes("/api/payments/reverse"));
+  assert.ok(appHtml.includes("История оплат"));
+  assert.ok(appHtml.includes("Оплачен полностью"));
+});
