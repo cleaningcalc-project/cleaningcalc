@@ -56,10 +56,12 @@ jobs:
             head -c 1000 /tmp/auth.html || true
             exit 1
           fi
-          if ! grep -Fq 'location.replace("/")' /tmp/auth.html; then
-            echo "Authenticated users are not redirected to the calculator homepage."
-            exit 1
-          fi
+          for expected in 'function renderAccount(data)' 'Личный кабинет' 'Мои компании' 'Выйти из аккаунта' 'renderAccount(data)'; do
+            if ! grep -Fq "$expected" /tmp/auth.html; then
+              echo "Account dashboard check failed: missing $expected"
+              exit 1
+            fi
+          done
 
           root_code=$(curl --location --silent --show-error --max-time 15 \
             --output /tmp/home.html --write-out '%{http_code}' \
@@ -69,7 +71,7 @@ jobs:
             head -c 1000 /tmp/home.html || true
             exit 1
           fi
-          echo "Calculator homepage and post-login redirect are present."
+          echo "Calculator homepage and account dashboard are present."
 
           api_code=$(curl --location --silent --show-error --max-time 15 \
             --output /tmp/auth-me.json --write-out '%{http_code}' \
