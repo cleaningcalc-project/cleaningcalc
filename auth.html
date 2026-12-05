@@ -43,6 +43,9 @@ a{color:var(--green)}
 .account-link.secondary-link{background:var(--mint);color:var(--green);border:1px solid #d8e9df}
 .account-logout{grid-column:1/-1;width:100%;border:1px solid #f0d7d3;background:#fff;color:#a33b2c;cursor:pointer}
 .account-note{font-size:12px;color:var(--muted);margin-top:16px}
+.account-email{overflow-wrap:anywhere;color:var(--muted)}
+.account-company-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.account-company-actions a{font-size:13px;font-weight:750;text-decoration:none;padding:7px 10px;border-radius:8px;background:var(--mint)}
 @media(max-width:480px){.account-actions{grid-template-columns:1fr}.account-logout{grid-column:auto}}
 @media(max-width:480px){main{margin:20px auto}.card{padding:18px}}
 </style>
@@ -273,8 +276,72 @@ async function acceptInvitationIfNeeded() {
   invitationHandled = true;
 }
 
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+function roleLabel(role) {
+  return ({
+    owner: "Владелец",
+    administrator: "Администратор",
+    manager: "Менеджер",
+    executor: "Исполнитель"
+  })[role] || "Участник";
+}
+function renderAccount(data) {
+  const user = data.user || {};
+  const companies = Array.isArray(data.companies) ? data.companies : [];
+  const companyMarkup = companies.length
+    ? companies.map((company) => {
+        const id = encodeURIComponent(company.companyId);
+        return `<div class="company-item">
+          <strong>${escapeHTML(company.companyName)}</strong>
+          <span class="company-role">${escapeHTML(roleLabel(company.role))}</span>
+          <div class="account-company-actions">
+            <a href="/?companyId=${id}">Открыть калькулятор</a>
+            ${["owner", "administrator"].includes(company.role)
+              ? `<a href="/?page=cabinet&amp;companyId=${id}">Настройки компании</a>`
+              : ""}
+          </div>
+        </div>`;
+      }).join("")
+    : '<div class="company-item">Пока нет активных компаний. Если вас пригласили, проверьте письмо-подтверждение.</div>';
+
+  $("authControls").classList.add("hidden");
+  account.classList.remove("hidden");
+  account.innerHTML = `
+    <h1>Личный кабинет</h1>
+    <p class="account-lead">Вы вошли в КлинингКальк 2.0.</p>
+    <div class="account-profile">
+      <strong>${escapeHTML(user.fullName || "Пользователь")}</strong>
+      <span class="account-email">${escapeHTML(user.email || "")}</span>
+    </div>
+    <h2 style="font-size:17px;margin:18px 0 8px">Мои компании</h2>
+    <div class="account-companies">${companyMarkup}</div>
+    <div class="account-actions">
+      <a class="account-link primary-link" href="/">Открыть калькулятор</a>
+      <button class="account-logout" id="logoutButton" type="button">Выйти из аккаунта</button>
+    </div>
+    <p class="account-note">Доступные действия зависят от вашей роли в каждой компании.</p>`;
+  $("logoutButton").addEventListener("click", async () => {
+    const button = $("logoutButton");
+    button.disabled = true;
+    try {
+      await api("/api/auth/logout", {});
+      history.replaceState({}, "", "/auth.html");
+      account.classList.add("hidden");
+      $("authControls").classList.remove("hidden");
+      showTab("login");
+      showMessage("Вы вышли из аккаунта.");
+    } catch (error) {
+      showMessage("Не удалось завершить сеанс. Попробуйте ещё раз.", true);
+      button.disabled = false;
+    }
+  });
+}
 async function loadAccount() {
-  const response = await fetch("/api/auth/me", {
+  let response = await fetch("/api/auth/me", {
     credentials: "same-origin",
     cache: "no-store"
   });
@@ -288,16 +355,15 @@ async function loadAccount() {
   // Если пользователь пришёл по приглашению, сначала активируем членство в компании.
   if (invitationToken && !invitationHandled) {
     await acceptInvitationIfNeeded();
-    const refreshed = await fetch("/api/auth/me", {
+    response = await fetch("/api/auth/me", {
       credentials: "same-origin",
       cache: "no-store"
     });
-    if (!refreshed.ok) throw new Error("Не удалось обновить данные аккаунта.");
+    if (!response.ok) throw new Error("Не удалось обновить данные аккаунта.");
   }
 
-  // Калькулятор — главная страница приложения. После входа, подтверждения
-  // почты или открытия страницы с активной сессией направляем пользователя туда.
-  location.replace("/");
+  const data = await response.json();
+  renderAccount(data);
   return true;
 }
 
