@@ -1,0 +1,37 @@
+import { json, sameOrigin, readJson, getSession } from "../_lib/auth.js";
+
+const MANAGERS = new Set(["owner", "administrator", "manager"]);
+async function access(request, env, companyId) {
+  const user = await getSession(request, env.DB);
+  if (!user) return { response: json({ error: "unauthorized" }, 401) };
+  const member = await env.DB.prepare(
+    "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1"
+  ).bind(companyId, user.id).first();
+  if (!member || !MANAGERS.has(member.role)) return { response: json({ error: "forbidden" }, 403) };
+  return { user };
+}
+export async function onRequestPost({ request, env }) {
+  if (!env.DB) return json({ error: "service_unavailable" }, 503);
+  if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  const body = await readJson(request);
+  if (!body) return json({ error: "invalid_json" }, 400);
+  const companyId = typeof body.companyId === "string" ? body.companyId : "";
+  const paymentId = typeof body.paymentId === "string" ? body.paymentId : "";
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (!companyId || companyId.length > 64 || !paymentId || paymentId.length > 64 ||
+      reason.length < 3 || reason.length > 500) return json({ error: "invalid_reversal" }, 400);
+  const auth = await access(request, env, companyId);
+  if (auth.response) return auth.response;
+  const result = await env.DB.batch([env.DB.prepare(
+    `INSERT INTO order_payment_reversals (id, company_id, payment_id, reversed_by, reason)
+     SELECT ?, p.company_id, p.id, ?, ?
+       FROM order_payments p
+      WHERE p.id = ? AND p.company_id = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM order_payment_reversals r
+           WHERE r.company_id = p.company_id AND r.payment_id = p.id
+        )`
+  ).bind(crypto.randomUUID(), auth.user.id, reason, paymentId, companyId)]);
+  if (result?.[0]?.meta?.changes === 0) return json({ error: "payment_not_found_or_already_reversed" }, 409);
+  return json({ ok: true }, 201);
+}
