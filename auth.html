@@ -214,7 +214,7 @@ loginForm.addEventListener("submit", async (event) => {
   try {
     await api("/api/auth/login", values);
     await acceptInvitationIfNeeded();
-    await loadAccount();
+    if (await loadAccount()) location.replace("/");
   } catch (error) {
     showMessage(errorText(error.message), true);
     if (error.message === "email_not_verified") $("resendButton").classList.remove("hidden");
@@ -375,7 +375,7 @@ async function verifyFromLink() {
   showTab("login");
   try {
     await api("/api/auth/verify", { token });
-    await loadAccount();
+    if (await loadAccount()) location.replace("/");
   } catch (error) {
     showMessage(errorText(error.message), true);
   }
