@@ -8,7 +8,11 @@ const USER = { id: "user-1", email: "user@example.test", full_name: "Test User" 
 const COMPANY = "company-1";
 
 function fakeDb(role, companyId = COMPANY) {
+  const writes = [];
+  const batches = [];
   return {
+    writes,
+    batches,
     prepare(sql) {
       let values = [];
       const statement = {
@@ -44,12 +48,14 @@ function fakeDb(role, companyId = COMPANY) {
           return { results: [] };
         },
         async run() {
+          writes.push({ sql, values });
           return { success: true };
         },
       };
       return statement;
     },
-    async batch() {
+    async batch(statements) {
+      batches.push(statements);
       return [];
     },
   };
@@ -286,6 +292,8 @@ test("settings PUT rejects cross-company updates without writing", async () => {
     env: { DB: db },
   });
   assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0, "a cross-company request must not execute a D1 batch");
+  assert.equal(db.writes.length, 0, "a cross-company request must not execute a D1 write");
 });
 
 test("calculations GET rejects access to another company's history", async () => {
