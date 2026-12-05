@@ -18,8 +18,8 @@ function makeDb({ role = "manager", changes = 1 } = {}) {
           calls.push({ sql, values });
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships")) return { role };
-          if (sql.includes("SUM(p.amount)")) return { outstandingAmount: 7000, outstandingOrders: 1 };
-          if (sql.includes("SUM(amount)")) return { receivedAmount: 12500, paymentCount: 2 };
+          if (sql.includes("AS outstandingAmount")) return { outstandingAmount: 7000, outstandingOrders: 1 };
+          if (sql.includes("AS receivedAmount")) return { receivedAmount: 12500, paymentCount: 2 };
           return null;
         },
         async all() { calls.push({ sql, values }); return { results: [{ id: "payment-1", amount: 5000 }] }; },
