@@ -729,6 +729,8 @@ if(administratorOption) administratorOption.disabled=currentRole!=='owner';
 if(currentRole!=='owner' && $('inviteRole')?.value==='administrator') $('inviteRole').value='manager';
 const canCalculate=['owner','administrator','manager'].includes(currentRole);
 $('ordersTab').style.display=cloudMode?'':'none';
+$('financeTab').style.display=cloudMode&&canCalculate?'':'none';
+if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator');
 $('customersTab').style.display=cloudMode&&canCalculate?'':'none';
 if(!canCalculate && $('customers').classList.contains('active'))showPage('calculator');
 $('saveSettings').style.display=canManage?'':'none';
