@@ -33,6 +33,7 @@ required = {
     "password_reset_tokens",
     "orders",
     "order_events",
+    "order_payments",
 }
 missing = required - tables
 if missing:
@@ -116,6 +117,33 @@ connection.execute(
        (id, company_id, order_id, actor_id, event_type, new_value)
        VALUES ('event-a', 'company-a', 'order-a', 'user-a', 'created', 'new')"""
 )
+connection.execute(
+    """INSERT INTO order_payments
+       (id, company_id, order_id, received_by, amount, payment_method)
+       VALUES ('payment-a', 'company-a', 'order-a', 'user-a', 500, 'cash')"""
+)
+try:
+    connection.execute(
+        """INSERT INTO order_payments
+           (id, company_id, order_id, received_by, amount, payment_method)
+           VALUES ('bad-payment', 'company-b', 'order-a', 'user-b', 500, 'cash')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Cross-company payment reference was incorrectly accepted")
+
+try:
+    connection.execute(
+        """INSERT INTO order_payments
+           (id, company_id, order_id, received_by, amount, payment_method)
+           VALUES ('bad-amount', 'company-a', 'order-a', 'user-a', 0, 'cash')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Zero-value payment was incorrectly accepted")
+
 try:
     connection.execute(
         """INSERT INTO order_events
@@ -142,4 +170,4 @@ violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
     raise SystemExit(f"Foreign key violations: {violations}")
 
-print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding and order integrity passed.")
+print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding and order and payment integrity passed.")
