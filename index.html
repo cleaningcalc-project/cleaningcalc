@@ -302,6 +302,8 @@ main{padding:24px 0 50px}
 <button class="btn" id="recordPayment">Записать оплату</button><p class="success" id="paymentStatus" aria-live="polite"></p>
 </div>
 <div class="card"><h2>Поступления за выбранный месяц</h2><div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+<div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+<div class="card"><h2>Оплаты и задолженность по заказам</h2><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 </section>
 
 <section class="page" id="history">
@@ -455,8 +457,22 @@ async function loadFinance(){
  const select=$('paymentOrder');select.innerHTML='<option value="">Выберите заказ</option>';
  financeBalances.forEach(item=>{const option=document.createElement('option');option.value=item.orderId;option.textContent=(item.customerName||'Без клиента')+' · остаток '+rub(item.balanceAmount);select.append(option);});
  const list=$('paymentsList');list.innerHTML='';
- if(!(data.payments||[]).length){list.innerHTML='<div class="empty">За этот месяц поступлений пока нет.</div>';return;}
- data.payments.forEach(payment=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const title=document.createElement('strong');title.textContent=(payment.customerName||'Без клиента')+' · '+rub(payment.amount);const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');details.append(title,meta);row.append(details);list.append(row);});
+ if(!(data.payments||[]).length){list.innerHTML='<div class="empty">За этот месяц поступлений пока нет.</div>';}
+ (data.payments||[]).forEach(payment=>{
+  const row=document.createElement('div');row.className='record';const details=document.createElement('div');
+  const title=document.createElement('strong');title.textContent=(payment.customerName||'Без клиента')+' · '+rub(payment.amount);
+  const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');
+  details.append(title,meta);row.append(details);
+  if(payment.reversalReason){const reversed=document.createElement('small');reversed.textContent='Аннулировано: '+payment.reversalReason;row.append(reversed);}
+  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await apiRequest('/api/payments/reverse',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason:reason.trim()})});await loadFinance();toast('Платёж аннулирован, запись сохранена в аудите');}catch(error){toast('Не удалось аннулировать платёж: '+error.message);reverse.disabled=false;}});row.append(reverse);}
+  list.append(row);
+ });
+ const employeeBox=$('employeeFinanceReport');employeeBox.innerHTML='';
+ if(!(data.employeeReport||[]).length)employeeBox.innerHTML='<div class="empty">Поступлений по сотрудникам за этот месяц нет.</div>';
+ (data.employeeReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const label=document.createElement('strong');label.textContent=item.employeeName||item.employeeEmail||'Сотрудник';const meta=document.createElement('small');meta.textContent=rub(item.receivedAmount)+' · платежей: '+item.paymentCount;row.append(label,meta);employeeBox.append(row);});
+ const orderBox=$('orderFinanceReport');orderBox.innerHTML='';
+ if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
+ (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
 }
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
@@ -510,9 +526,11 @@ function renderOrders(orders){
   const details=document.createElement('div');details.style.minWidth='220px';
   const title=document.createElement('strong');title.textContent=(order.customerName||'Без клиента')+' · '+rub(order.priceAmount||0);
   const meta=document.createElement('small');meta.textContent=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен',order.address].filter(Boolean).join(' · ');
+  const paymentMeta=document.createElement('small');paymentMeta.style.display='block';paymentMeta.style.marginTop='4px';
+  paymentMeta.textContent=(order.paymentStatus==='paid'?'Оплачен полностью':order.paymentStatus==='partial'?'Частично оплачен':'Не оплачен')+' · Получено '+rub(order.paidAmount||0)+' · Остаток '+rub(order.balanceAmount||0);
   const notes=document.createElement('small');notes.textContent=order.notes||'';
   const schedule=document.createElement('small');schedule.style.display='block';schedule.style.marginTop='4px';schedule.textContent=order.scheduledAt?'Запланировано: '+formatOrderDateTime(order.scheduledAt):'Дата выполнения не назначена';
-  details.append(title,meta,notes,schedule);card.append(details);
+  details.append(title,meta,paymentMeta,notes,schedule);card.append(details);
   const controls=document.createElement('div');controls.style.display='flex';controls.style.gap='7px';controls.style.flexWrap='wrap';
   const historyButton=document.createElement('button');historyButton.type='button';historyButton.textContent='История';
   historyButton.addEventListener('click',async()=>{
@@ -521,7 +539,10 @@ function renderOrders(orders){
    historyButton.disabled=true;
    historyBox.textContent='Загружаем историю заказа...';
    try{
-    const data=await apiRequest('/api/orders/events?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id));
+    const [data,payments]=await Promise.all([
+     apiRequest('/api/orders/events?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id)),
+     apiRequest('/api/payments?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id))
+    ]);
     historyBox.innerHTML='';
     (data.events||[]).forEach(event=>{
      const line=document.createElement('div');
@@ -532,7 +553,10 @@ function renderOrders(orders){
      line.textContent=[new Date(Number(event.createdAt)*1000).toLocaleString('ru-RU'),labels[event.eventType]||event.eventType,oldValue,newValue,event.actorName||event.actorEmail||''].filter(Boolean).join(' · ');
      historyBox.append(line);
     });
-    if(!data.events?.length)historyBox.textContent='История пока пуста.';
+    if(!data.events?.length)historyBox.textContent='История изменений пока пуста.';
+    const heading=document.createElement('strong');heading.textContent='История оплат';historyBox.append(heading);
+    if(!(payments.payments||[]).length){const empty=document.createElement('div');empty.textContent='Оплат пока нет.';historyBox.append(empty);}
+    (payments.payments||[]).forEach(payment=>{const line=document.createElement('div');line.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),rub(payment.amount),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.reversalReason?'Аннулировано: '+payment.reversalReason:payment.note].filter(Boolean).join(' · ');historyBox.append(line);});
    }catch(error){historyBox.textContent='Не удалось загрузить историю: '+error.message;toast('Ошибка загрузки истории заказа');}
    finally{historyButton.disabled=false;}
   });
