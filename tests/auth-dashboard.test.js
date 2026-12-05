@@ -19,7 +19,7 @@ test("authenticated users see an account dashboard instead of login and registra
 
 test("account dashboard offers calculator and company settings navigation", () => {
   assert.ok(authScript.includes('calculatorLink.href = "/"'));
-  assert.ok(authScript.includes('settingsLink.href = "/?page=cabinet"'));
+  assert.ok(authScript.includes('companySettings.href = "/?page=cabinet&companyId=" + encodeURIComponent(company.companyId)'));
   assert.ok(appHtml.includes("requestedPage==='cabinet'"));
   assert.ok(appHtml.includes("showPage('cabinet')"));
 });
