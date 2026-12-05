@@ -167,8 +167,8 @@ export async function onRequestPatch({ request, env }) {
     const notes = body.notes === undefined ? null : cleanText(body.notes, MAX_NOTES);
     if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
     statements.push(env.DB.prepare(
-      "UPDATE orders SET address = COALESCE(?, address), notes = COALESCE(?, notes), updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(address, notes, orderId, companyId));
+      "UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", null, "details"));
   }
   if (!statements.length) return json({ ok: true, unchanged: true });
