@@ -75,22 +75,24 @@ export async function onRequestPost({ request, env }) {
   if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
   const price = body.priceAmount === undefined ? 0 : Number(body.priceAmount);
   if (!Number.isSafeInteger(price) || price < 0 || price > 100000000) return json({ error: "invalid_price" }, 400);
-  const customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
+  let customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
   const calculationId = body.calculationId == null || body.calculationId === "" ? null : String(body.calculationId);
   if ((customerId && !validId(customerId)) || (calculationId && !validId(calculationId))) return json({ error: "invalid_order" }, 400);
   if (customerId) {
     const row = await env.DB.prepare("SELECT id FROM customers WHERE id = ? AND company_id = ?").bind(customerId, companyId).first();
     if (!row) return json({ error: "customer_not_found" }, 404);
   }
+  let calculation = null;
   if (calculationId) {
-    const row = await env.DB.prepare("SELECT id, customer_id, total_amount FROM calculations WHERE id = ? AND company_id = ?").bind(calculationId, companyId).first();
-    if (!row) return json({ error: "calculation_not_found" }, 404);
-    if (customerId && row.customer_id && row.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
+    calculation = await env.DB.prepare("SELECT id, customer_id, total_amount FROM calculations WHERE id = ? AND company_id = ?").bind(calculationId, companyId).first();
+    if (!calculation) return json({ error: "calculation_not_found" }, 404);
+    if (customerId && calculation.customer_id && calculation.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
+    if (!customerId) customerId = calculation.customer_id || null;
   }
   const id = crypto.randomUUID();
   const statements = [
     env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?)")
-      .bind(id, companyId, customerId, calculationId, auth.user.id, address, notes, calculationId && body.priceAmount === undefined ? Number((await env.DB.prepare("SELECT total_amount FROM calculations WHERE id = ? AND company_id = ?").bind(calculationId, companyId).first())?.total_amount || 0) : price),
+      .bind(id, companyId, customerId, calculationId, auth.user.id, address, notes, calculation && body.priceAmount === undefined ? Number(calculation.total_amount || 0) : price),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
   ];
   await env.DB.batch(statements);
