@@ -1,3 +1,7 @@
+-- Composite parent key required for tenant-safe calculation references.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calculations_company_id
+  ON calculations(company_id, id);
+
 -- Orders and immutable activity history, isolated by company.
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY,
