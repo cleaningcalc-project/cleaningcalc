@@ -435,7 +435,10 @@ function renderOrders(orders){
     (data.events||[]).forEach(event=>{
      const line=document.createElement('div');
      const labels={created:'Создан',assigned:'Назначение исполнителя',status_changed:'Изменение статуса',updated:'Изменение деталей'};
-     line.textContent=[new Date(Number(event.createdAt)*1000).toLocaleString('ru-RU'),labels[event.eventType]||event.eventType,event.oldValue||'',event.newValue||'',event.actorName||event.actorEmail||''].filter(Boolean).join(' · ');
+     const statuses={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
+     const oldValue=event.eventType==='status_changed'?(statuses[event.oldValue]||event.oldLabel||event.oldValue):event.oldLabel||event.oldValue;
+     const newValue=event.eventType==='status_changed'?(statuses[event.newValue]||event.newLabel||event.newValue):event.newLabel||event.newValue;
+     line.textContent=[new Date(Number(event.createdAt)*1000).toLocaleString('ru-RU'),labels[event.eventType]||event.eventType,oldValue,newValue,event.actorName||event.actorEmail||''].filter(Boolean).join(' · ');
      historyBox.append(line);
     });
     if(!data.events?.length)historyBox.textContent='История пока пуста.';
