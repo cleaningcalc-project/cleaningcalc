@@ -263,6 +263,7 @@ main{padding:24px 0 50px}
 <div class="grid2">
 <div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения"></div>
 <div class="field"><label for="orderNotes">Комментарий для исполнителя</label><input id="orderNotes" maxlength="2000" placeholder="Детали и пожелания"></div>
+<div class="field"><label for="orderScheduledAt">Дата и время выполнения</label><input id="orderScheduledAt" type="datetime-local"></div>
 </div>
 <p id="orderCustomerLabel" class="note">Клиент не выбран. Можно создать заказ без карточки клиента.</p>
 <button class="btn" id="createOrder">Создать заказ из текущего расчёта</button>
@@ -412,6 +413,16 @@ async function loadCloudOrders(){
  const data=await apiRequest('/api/orders?companyId='+encodeURIComponent(currentCompanyId));
  renderOrders(data.orders||[]);
 }
+function formatOrderDateTime(timestamp){
+ if(!timestamp)return '';
+ return new Date(Number(timestamp)*1000).toLocaleString('ru-RU');
+}
+function toLocalDateTimeInput(timestamp){
+ if(!timestamp)return '';
+ const d=new Date(Number(timestamp)*1000);
+ const pad=value=>String(value).padStart(2,'0');
+ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
+}
 function renderOrders(orders){
  const box=$('ordersList');if(!box)return;box.innerHTML='';
  if(!orders.length){box.innerHTML='<div class="empty">Заказов пока нет. Создайте первый заказ выше.</div>';return;}
@@ -421,7 +432,8 @@ function renderOrders(orders){
   const title=document.createElement('strong');title.textContent=(order.customerName||'Без клиента')+' · '+rub(order.priceAmount||0);
   const meta=document.createElement('small');meta.textContent=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен',order.address].filter(Boolean).join(' · ');
   const notes=document.createElement('small');notes.textContent=order.notes||'';
-  details.append(title,meta,notes);card.append(details);
+  const schedule=document.createElement('small');schedule.textContent=order.scheduledAt?'Запланировано: '+formatOrderDateTime(order.scheduledAt):'Дата выполнения не назначена';
+  details.append(title,meta,notes,schedule);card.append(details);
   const controls=document.createElement('div');controls.style.display='flex';controls.style.gap='7px';controls.style.flexWrap='wrap';
   const historyButton=document.createElement('button');historyButton.type='button';historyButton.textContent='История';
   historyButton.addEventListener('click',async()=>{
@@ -446,6 +458,11 @@ function renderOrders(orders){
    finally{historyButton.disabled=false;}
   });
   controls.append(historyButton);
+  if(['owner','administrator','manager'].includes(currentRole)&&!['completed','cancelled'].includes(order.status)){
+   const scheduleInput=document.createElement('input');scheduleInput.type='datetime-local';scheduleInput.setAttribute('aria-label','Дата и время выполнения');scheduleInput.value=toLocalDateTimeInput(order.scheduledAt);scheduleInput.style.padding='8px';scheduleInput.style.border='1px solid var(--line)';scheduleInput.style.borderRadius='8px';scheduleInput.style.maxWidth='205px';
+   const saveSchedule=document.createElement('button');saveSchedule.type='button';saveSchedule.textContent='Сохранить время';saveSchedule.addEventListener('click',async()=>{saveSchedule.disabled=true;try{const scheduledAt=scheduleInput.value?Math.floor(new Date(scheduleInput.value).getTime()/1000):null;if(scheduleInput.value&&!Number.isFinite(scheduledAt))throw new Error('Проверьте дату и время');await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,scheduledAt})});await loadCloudOrders();toast('Расписание заказа обновлено');}catch(error){toast('Не удалось сохранить время: '+error.message);saveSchedule.disabled=false;}});
+   controls.append(scheduleInput,saveSchedule);
+  }
   if(['owner','administrator','manager'].includes(currentRole)&&['new','assigned'].includes(order.status)){
    const select=document.createElement('select');select.setAttribute('aria-label','Назначить исполнителя');select.style.padding='8px';select.style.border='1px solid var(--line)';select.style.borderRadius='8px';
    const empty=document.createElement('option');empty.value='';empty.textContent='Не назначен';select.append(empty);
@@ -471,10 +488,10 @@ async function createCloudOrder(){
   const current=calc();
   const result=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
    companyId:currentCompanyId,customerId:selectedCustomerId||undefined,
-   priceAmount:current.total,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim()
+   priceAmount:current.total,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
   })});
   $('orderCreateStatus').textContent='Заказ создан.';
-  $('orderAddress').value='';$('orderNotes').value='';
+  $('orderAddress').value='';$('orderNotes').value='';$('orderScheduledAt').value='';
   await loadCloudOrders();toast('Заказ создан');
  }catch(error){$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;}
  finally{button.disabled=false;}
