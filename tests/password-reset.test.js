@@ -76,8 +76,8 @@ test("replaying an old reset token cannot revoke sessions or invalidate tokens a
     env: { DB: db },
   });
   assert.equal(response.status, 400);
-  const revokeSql = db.statements[2].sql;
-  const invalidateSql = db.statements[3].sql;
+  const revokeSql = db.statements[3].sql;
+  const invalidateSql = db.statements[4].sql;
   assert.match(revokeSql, /expires_at > unixepoch\(\)/);
   assert.match(revokeSql, /users\.password_hash = \?/);
   assert.match(invalidateSql, /users\.password_hash = \?/);
