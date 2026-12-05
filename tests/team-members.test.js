@@ -6,7 +6,7 @@ function makeDb(role = "owner") {
  return { prepare(sql) {
   let values=[];
   const stmt={bind(...args){values=args;return stmt;},
-   async first(){if(sql.includes("FROM sessions s"))return USER;if(sql.includes("FROM company_memberships")&&sql.includes("LIMIT 1"))return values[1]==="company-1"?{role}:null;return null;},
+   async first(){if(sql.includes("FROM sessions s"))return USER;if(sql.includes("FROM company_memberships")&&sql.includes("LIMIT 1"))return values[0]==="company-1"?{role}:null;return null;},
    async all(){if(sql.includes("JOIN users"))return {results:[{userId:"owner-1",email:"owner@example.test",role:"owner",joinedAt:1}]};if(sql.includes("FROM invitations"))return {results:[{id:"invite-1",email:"staff@example.test",role:"manager",invitedAt:2,expiresAt:9999999999}]};return {results:[]};}
   };return stmt;
  }};
