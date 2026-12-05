@@ -47,8 +47,19 @@ export async function onRequestGet({ request, env }) {
             o.address, o.notes, o.price_amount AS priceAmount,
             o.created_at AS createdAt, o.updated_at AS updatedAt,
             c.name AS customerName, c.phone AS customerPhone,
-            u.full_name AS executorName, u.email AS executorEmail
+            u.full_name AS executorName, u.email AS executorEmail,
+            COALESCE(pay.paidAmount, 0) AS paidAmount,
+            MAX(0, o.price_amount - COALESCE(pay.paidAmount, 0)) AS balanceAmount,
+            CASE WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
+                 WHEN COALESCE(pay.paidAmount, 0) > 0 THEN 'partial'
+                 ELSE 'unpaid' END AS paymentStatus
        FROM orders o
+       LEFT JOIN (
+         SELECT p.company_id, p.order_id, SUM(p.amount) AS paidAmount
+           FROM order_payments p
+           LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+          WHERE r.id IS NULL GROUP BY p.company_id, p.order_id
+       ) pay ON pay.company_id = o.company_id AND pay.order_id = o.id
        LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
        LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
        LEFT JOIN users u ON u.id = m.user_id
