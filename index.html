@@ -89,6 +89,7 @@ main{padding:24px 0 50px}
 <button class="tab active" data-page="calculator">Калькулятор</button>
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
+<button class="tab" data-page="orders" id="ordersTab" style="display:none">Заказы</button>
 <button class="tab" data-page="history">История расчётов</button>
 <a class="tab" id="authLink" href="/auth.html">Вход / регистрация</a>
 <select id="companySelector" class="tab" style="display:none;max-width:210px" aria-label="Выбрать компанию"></select>
@@ -256,6 +257,24 @@ main{padding:24px 0 50px}
 </div><div class="card"><h2>Список клиентов</h2><div id="customerList" class="list"><div class="empty">Загрузка клиентской базы...</div></div></div>
 </section>
 
+<section class="page" id="orders">
+<div class="card">
+<h2>Новый заказ</h2><p class="sub">Создайте заказ из выбранного клиента и текущего расчёта.</p>
+<div class="grid2">
+<div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения"></div>
+<div class="field"><label for="orderNotes">Комментарий для исполнителя</label><input id="orderNotes" maxlength="2000" placeholder="Детали и пожелания"></div>
+</div>
+<p id="orderCustomerLabel" class="note">Клиент не выбран. Можно создать заказ без карточки клиента.</p>
+<button class="btn" id="createOrder">Создать заказ из текущего расчёта</button>
+<p id="orderCreateStatus" class="success" aria-live="polite"></p>
+</div>
+<div class="card">
+<h2>Заказы компании</h2>
+<p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p>
+<div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div>
+</div>
+</section>
+
 <section class="page" id="history">
 <div class="card">
 <h2>История расчётов</h2>
@@ -382,6 +401,58 @@ function renderCustomers(){
   actions.append(use,edit);row.append(actions);box.append(row);
  });
 }
+const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
+let cloudExecutors=[];
+async function loadCloudExecutors(){
+ const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
+ cloudExecutors=data.executors||[];
+}
+async function loadCloudOrders(){
+ const data=await apiRequest('/api/orders?companyId='+encodeURIComponent(currentCompanyId));
+ renderOrders(data.orders||[]);
+}
+function renderOrders(orders){
+ const box=$('ordersList');if(!box)return;box.innerHTML='';
+ if(!orders.length){box.innerHTML='<div class="empty">Заказов пока нет. Создайте первый заказ выше.</div>';return;}
+ orders.forEach(order=>{
+  const card=document.createElement('div');card.className='record';card.style.alignItems='flex-start';card.style.flexWrap='wrap';
+  const details=document.createElement('div');details.style.minWidth='220px';
+  const title=document.createElement('strong');title.textContent=(order.customerName||'Без клиента')+' · '+rub(order.priceAmount||0);
+  const meta=document.createElement('small');meta.textContent=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен',order.address].filter(Boolean).join(' · ');
+  const notes=document.createElement('small');notes.textContent=order.notes||'';
+  details.append(title,meta,notes);card.append(details);
+  const controls=document.createElement('div');controls.style.display='flex';controls.style.gap='7px';controls.style.flexWrap='wrap';
+  if(['owner','administrator','manager'].includes(currentRole)){
+   const select=document.createElement('select');select.setAttribute('aria-label','Назначить исполнителя');select.style.padding='8px';select.style.border='1px solid var(--line)';select.style.borderRadius='8px';
+   const empty=document.createElement('option');empty.value='';empty.textContent='Не назначен';select.append(empty);
+   cloudExecutors.forEach(person=>{const option=document.createElement('option');option.value=person.userId;option.textContent=person.fullName||person.email;select.append(option);});
+   select.value=order.assignedTo||'';
+   const assign=document.createElement('button');assign.type='button';assign.textContent='Назначить';assign.addEventListener('click',async()=>{assign.disabled=true;try{await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,assignedTo:select.value||null})});await loadCloudOrders();toast('Назначение обновлено');}catch(error){toast('Ошибка назначения: '+error.message);assign.disabled=false;}});
+   controls.append(select,assign);
+  }
+  const transitions=currentRole==='executor'?(order.status==='assigned'?['in_progress','cancelled']:order.status==='in_progress'?['completed','cancelled']:[]):({new:['cancelled'],assigned:['in_progress','cancelled'],in_progress:['completed','cancelled'],cancelled:['new'],completed:[]}[order.status]||[]);
+  transitions.forEach(status=>{
+   const button=document.createElement('button');button.type='button';button.textContent=orderStatusLabels[status];button.addEventListener('click',async()=>{button.disabled=true;try{await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,status})});await loadCloudOrders();toast('Статус заказа обновлён');}catch(error){toast('Не удалось изменить статус: '+error.message);button.disabled=false;}});
+   controls.append(button);
+  });
+  card.append(controls);box.append(card);
+ });
+}
+async function createCloudOrder(){
+ const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Создаём заказ...';
+ try{
+  const current=calc();
+  const result=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
+   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,
+   priceAmount:current.total,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim()
+  })});
+  $('orderCreateStatus').textContent='Заказ создан.';
+  $('orderAddress').value='';$('orderNotes').value='';
+  await loadCloudOrders();toast('Заказ создан');
+ }catch(error){$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;}
+ finally{button.disabled=false;}
+}
+
 function roleLabel(role){
  return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
 }
@@ -486,6 +557,7 @@ await loadCloudSettings();
 await loadCloudHistory();
 await loadCloudCustomers();
 selectedCustomerId=null;
+if(cloudMode){await loadCloudExecutors();await loadCloudOrders();}
 applyRolePermissions();
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 else $('teamRoster').innerHTML='<div class="empty">Управление сотрудниками недоступно для вашей роли.</div>';
@@ -513,6 +585,7 @@ selector.disabled=false;
 await loadCloudSettings();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
+try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 const requestedPage = new URLSearchParams(window.location.search).get('page');
@@ -530,6 +603,7 @@ const administratorOption=$('inviteRole')?.querySelector('option[value="administ
 if(administratorOption) administratorOption.disabled=currentRole!=='owner';
 if(currentRole!=='owner' && $('inviteRole')?.value==='administrator') $('inviteRole').value='manager';
 const canCalculate=['owner','administrator','manager'].includes(currentRole);
+$('ordersTab').style.display=cloudMode?'':'none';
 $('customersTab').style.display=cloudMode&&canCalculate?'':'none';
 if(!canCalculate && $('customers').classList.contains('active'))showPage('calculator');
 $('saveSettings').style.display=canManage?'':'none';
@@ -538,6 +612,7 @@ $('save').style.display=canCalculate?'':'none';
 const historyTab=document.querySelector('[data-page="history"]');
 if(historyTab)historyTab.style.display=canCalculate?'':'none';
 if(!canCalculate && $('history').classList.contains('active'))showPage('calculator');
+if(currentRole==='executor')$('ordersTab').style.display=cloudMode?'':'none';
 }
 
 function toast(t){
@@ -711,7 +786,9 @@ document.querySelectorAll('button.tab[data-page]').forEach(t=>{
 t.classList.toggle('active',t.dataset.page===name);
 });
 if(name==='history')renderHistory();
-if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value);
+if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
+if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
+if(name==='orders'&&selectedCustomerId){const customer=cloudCustomers.find(x=>x.id===selectedCustomerId);$('orderCustomerLabel').textContent=customer?'Клиент: '+(customer.name||customer.phone||'Без имени'):'Выбранная карточка клиента';}
 window.scrollTo({top:0,behavior:'smooth'});
 }
 
@@ -750,6 +827,8 @@ $('createCustomer').addEventListener('click',async()=>{
  try{await apiRequest('/api/customers',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,name,phone,city})});$('customerName').value='';$('customerPhone').value='';$('customerCity').value='';$('customerStatus').textContent='Клиент добавлен.';await loadCloudCustomers($('customerSearch').value);}
  catch(error){$('customerStatus').textContent='Не удалось добавить клиента: '+error.message;}finally{$('createCustomer').disabled=false;}
 });
+
+$('createOrder').addEventListener('click',createCloudOrder);
 
 $('sendInvite').addEventListener('click',async()=>{
 const email=$('inviteEmail').value.trim();
