@@ -19,12 +19,12 @@ test("authenticated users see their account dashboard instead of the login form"
   assert.ok(authScript.includes('if (response.status === 401)'));
 });
 
-test("successful login and email verification load the account dashboard", () => {
+test("successful login and email verification open the app after loading the account", () => {
   assert.ok(authScript.includes("renderAccount(data)"));
   const loginStart = authScript.indexOf('loginForm.addEventListener("submit"');
   const loginEnd = authScript.indexOf('registerForm.addEventListener("submit"');
   const loginHandler = authScript.slice(loginStart, loginEnd);
-  assert.ok(loginHandler.includes("await loadAccount();"));
+  assert.ok(loginHandler.includes('if (await loadAccount()) location.replace("/");'));
   assert.ok(authScript.includes('await api("/api/auth/verify", { token });\n    await loadAccount();'));
 });
 
@@ -32,6 +32,8 @@ test("calculator is the default application page and company settings remain ava
   assert.ok(appHtml.includes('class="page active" id="calculator"'));
   assert.ok(appHtml.includes("requestedPage==='cabinet'"));
   assert.ok(appHtml.includes("showPage('cabinet')"));
+  assert.ok(appHtml.includes("else if(currentRole==='executor')"));
+  assert.ok(appHtml.includes("showPage('orders')"));
 });
 
 
