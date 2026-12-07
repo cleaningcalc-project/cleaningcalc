@@ -57,9 +57,11 @@ test("deactivating an executor returns assigned and in-progress orders to the ma
  const eventWrites=db.calls.filter(call=>call.sql.includes("INSERT INTO order_events"));
  assert.equal(eventWrites.length,2);
  assert.ok(eventWrites.every(call=>call.sql.includes("status IN ('assigned', 'in_progress')")));
+ assert.ok(eventWrites.every(call=>call.sql.includes("m.role = 'executor'")),"order release events must re-check the current executor role");
  const reset=db.calls.find(call=>call.sql.includes("UPDATE orders SET assigned_to = NULL"));
  assert.ok(reset);
  assert.match(reset.sql,/status = 'new'/);
+ assert.match(reset.sql,/m\.role = 'executor'/,"order release must be conditional on the current role");
  const deactivate=db.calls.find(call=>call.sql.includes("UPDATE company_memberships SET is_active = 0"));
  assert.ok(deactivate);
 });
