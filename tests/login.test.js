@@ -127,6 +127,6 @@ test("login applies an account-scoped rate limit independent of the source IP", 
   assert.equal(accountBucket.length, 2, "one IP bucket and one account bucket must be recorded");
   assert.notEqual(accountBucket[0].values[0], accountBucket[1].values[0]);
   const cleanupWrites = db.writes.filter((write) => write.sql.includes("DELETE FROM auth_rate_limits"));
-  assert.equal(cleanupWrites.length, 2, "expired buckets must be pruned during both limit checks");
+  assert.equal(cleanupWrites.length, 1, "expired buckets are pruned once per request during the IP limit check");
   assert.ok(cleanupWrites.every((write) => Number.isInteger(write.values[0])));
 });
