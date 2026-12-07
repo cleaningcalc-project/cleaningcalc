@@ -140,3 +140,9 @@ test("finance workspace exposes audited reversals and employee/order reports", (
   assert.ok(appHtml.includes("История оплат"));
   assert.ok(appHtml.includes("Оплачен полностью"));
 });
+
+
+test("an unauthenticated session is treated as signed out, not as a cloud connection failure", () => {
+  assert.ok(appHtml.includes("error.status=response.status"));
+  assert.ok(appHtml.includes("if(error?.status===401||error?.message==='unauthorized')return;"));
+});
