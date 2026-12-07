@@ -159,9 +159,11 @@ export async function rateLimit(db, request, scope, maxAttempts = 10, windowSeco
   ).bind(bucket).first();
   // Opportunistically discard buckets that cannot still be inside any active window.
   // Keep at least one day of history even for shorter limits.
-  await db.prepare(
-    "DELETE FROM auth_rate_limits WHERE window_started_at < ?"
-  ).bind(now - Math.max(windowSeconds, 86400)).run();
+  if (identity === null) {
+    await db.prepare(
+      "DELETE FROM auth_rate_limits WHERE window_started_at < ?"
+    ).bind(now - Math.max(windowSeconds, 86400)).run();
+  }
   return Number(row?.attempts || 0) <= maxAttempts;
 }
 
