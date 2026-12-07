@@ -26,7 +26,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
             if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
             return { role: "executor" };
           }
-          if (sql.includes("FROM orders WHERE")) return order && values[0] === order.id && values[1] === COMPANY ? order : null;
+          if (sql.includes("FROM orders o WHERE")) return order && values[0] === order.id && values[1] === COMPANY ? { activePaidAmount: 0, ...order } : null;
           if (sql.includes("FROM customers WHERE")) return customer;
           if (sql.includes("FROM calculations WHERE")) return calculation;
           return null;
@@ -264,4 +264,36 @@ test("reopening an assigned order clears its executor and records reassignment",
   assert.match(db.batches[0][0].sql, /SET status = \?, assigned_to = NULL/);
   assert.match(db.batches[0][1].sql, /INSERT INTO order_events/);
   assert.deepEqual(db.batches[0][1].boundValues().slice(4), ["assigned", "executor-2", null]);
+});
+
+
+test("manager cannot cancel an order while active payments remain", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id, activePaidAmount: 5000 },
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "cancelled",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_has_active_payments" });
+  assert.equal(db.batches.length, 0);
+});
+
+test("manager can cancel an order after all payment entries were reversed", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id, activePaidAmount: 0 },
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "cancelled",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
 });
