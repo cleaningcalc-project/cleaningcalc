@@ -23,6 +23,7 @@ function makeDb({ failPrepare = false, invitation = null } = {}) {
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) {
             return { attempts: 1 };
           }
+          if (sql.includes("FROM invitations i")) return invitation;
           return null;
         },
       };
