@@ -314,3 +314,20 @@ test("executor cannot cancel their assigned order while active payments remain",
   assert.deepEqual(await response.json(), { error: "order_has_active_payments" });
   assert.equal(db.batches.length, 0);
 });
+
+test("client cannot override the server total when creating an order from a saved calculation", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+  });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", {
+      companyId: COMPANY,
+      calculationId: "calc-1",
+      priceAmount: 1,
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
+});
