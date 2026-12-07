@@ -170,9 +170,17 @@ export async function onRequestPatch({ request, env }) {
     };
     const allowed = auth.role === "executor" ? executorTransitions[current.status] || [] : managerTransitions[current.status] || [];
     if (!allowed.includes(body.status)) return json({ error: "invalid_status_transition" }, 400);
-    statements.push(env.DB.prepare(
-      "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(body.status, orderId, companyId));
+    if (body.status === "new" && current.assignedTo) {
+      // Reopening an order into the unassigned queue must not leave a stale executor link.
+      statements.push(env.DB.prepare(
+        "UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+      ).bind(body.status, orderId, companyId));
+      statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, null));
+    } else {
+      statements.push(env.DB.prepare(
+        "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
+      ).bind(body.status, orderId, companyId));
+    }
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
   }
   if (body.scheduledAt !== undefined) {
