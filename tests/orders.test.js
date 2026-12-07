@@ -297,3 +297,20 @@ test("manager can cancel an order after all payment entries were reversed", asyn
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
 });
+
+
+test("executor cannot cancel their assigned order while active payments remain", async () => {
+  const db = makeDb({
+    role: "executor",
+    order: { id: "order-1", status: "in_progress", assignedTo: USER.id, activePaidAmount: 2500 },
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "cancelled",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_has_active_payments" });
+  assert.equal(db.batches.length, 0);
+});
