@@ -99,3 +99,12 @@ test("unknown or expired verification tokens do not write to the database", asyn
   assert.equal(db.batches.length, 0);
   assert.equal(db.writes.length, 0);
 });
+
+test("replaying an already-consumed owner verification token cannot create another session", async () => {
+  const db = makeDb({ batchChanges: [0, 0] });
+  const response = await verifyEmail({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "verification_link_invalid_or_expired" });
+  assert.equal(db.writes.filter(write => write.sql.includes("INSERT INTO sessions")).length, 0);
+});
