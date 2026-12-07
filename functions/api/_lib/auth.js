@@ -133,9 +133,12 @@ export async function getSession(request, db) {
   ).bind(tokenHash).first();
 }
 
-export async function rateLimit(db, request, scope, maxAttempts = 10, windowSeconds = 900) {
+export async function rateLimit(db, request, scope, maxAttempts = 10, windowSeconds = 900, identity = null) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const bucket = await sha256(`${scope}:${ip}`);
+  // Use a normalized, non-secret identity bucket in addition to the IP bucket
+  // when protecting login accounts against distributed password guessing.
+  const subject = identity ? `identity:${identity}` : `ip:${ip}`;
+  const bucket = await sha256(`${scope}:${subject}`);
   const now = Math.floor(Date.now() / 1000);
   await db.prepare(
     `INSERT INTO auth_rate_limits (bucket_key, attempts, window_started_at)
