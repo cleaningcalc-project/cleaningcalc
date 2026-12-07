@@ -1,8 +1,9 @@
 const encoder = new TextEncoder();
 const SESSION_COOKIE = "__Host-ck_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
-// Cloudflare Workers Web Crypto rejects PBKDF2 iteration counts above 100,000.
-// Keep this value aligned in creation and verification; revisit with Argon2id before raising it.
+// Keep this value aligned in creation and verification.
+// Cloudflare docs do not specify a universal PBKDF2 iteration ceiling; benchmark the deployed
+// Preview runtime and its CPU budget before raising it or evaluating a separate Argon2id implementation.
 
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
