@@ -668,7 +668,11 @@ try{
 const data=await apiRequest('/api/auth/me');
 currentUser=data.user;
 cloudCompanies=data.companies||[];
-if(!cloudCompanies.length)return;
+if(!cloudCompanies.length){
+$('authLink').textContent='Аккаунт: '+(currentUser?.fullName||currentUser?.email||'выполнен вход');
+$('storageNotice').textContent='Вы вошли в аккаунт, но у него пока нет активной компании. Калькулятор сейчас работает локально; расчёты не сохраняются в общей базе.';
+return;
+}
 cloudMode=true;
 const requestedCompanyId=new URLSearchParams(window.location.search).get('companyId');
 const requestedCompany=cloudCompanies.find(company=>company.companyId===requestedCompanyId);
@@ -742,7 +746,17 @@ showPage('cabinet');
 showPage('orders');
 }
 }catch(error){
-// A visitor without a session continues to use the local MVP.
+// An ordinary visitor without a session may continue using the local MVP.
+// Infrastructure/API errors must be visible so cloud persistence is never implied.
+if(error?.message==='unauthorized')return;
+const notice=$('storageNotice');
+if(notice){
+notice.textContent=cloudMode
+?'Облачный аккаунт подключён, но не все данные удалось загрузить. Не выполняйте важные изменения, пока соединение не восстановится.'
+:'Не удалось проверить подключение к облаку. Сейчас доступен только локальный режим; расчёты сохраняются лишь в этом браузере и не видны сотрудникам компании.';
+}
+$('authLink').textContent='Проблема подключения';
+console.error('Cloud session initialization failed:',error);
 }
 }
 
