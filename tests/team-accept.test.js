@@ -5,7 +5,7 @@ import { onRequestPost as acceptInvitation } from "../functions/api/team/accept.
 
 const USER = { id: "user-1", email: "worker@example.test", full_name: "Worker" };
 
-function makeDb() {
+function makeDb({ validInvitation = true } = {}) {
   const batched = [];
   return {
     batched,
@@ -16,7 +16,9 @@ function makeDb() {
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM invitations")) {
-            return { id: "invite-1", company_id: "company-1", role: "executor" };
+            return validInvitation
+              ? { id: "invite-1", company_id: "company-1", role: "executor" }
+              : null;
           }
           return null;
         },
@@ -54,4 +56,23 @@ test("accepting a pending invitation never overwrites an already-active member r
   const membershipSql = db.batched[0].sql;
   assert.match(membershipSql, /ON CONFLICT\(company_id, user_id\) DO UPDATE SET/);
   assert.match(membershipSql, /WHERE company_memberships\.is_active = 0/);
+});
+
+
+test("expired, consumed, or email-mismatched invitations are rejected before membership writes", async () => {
+  const db = makeDb({ validInvitation: false });
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
+  assert.equal(db.batched.length, 0, "an invalid invitation must not change memberships");
+});
+
+test("replaying a consumed invitation token cannot accept it a second time", async () => {
+  const db = makeDb({ validInvitation: false });
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
+  assert.equal(db.batched.length, 0);
 });
