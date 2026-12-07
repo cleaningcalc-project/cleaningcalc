@@ -47,7 +47,7 @@ test("password reset updates the password and revokes existing sessions", async 
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).ok, true);
-  assert.equal(db.statements.length, 5);
+  assert.equal(db.statements.length, 6, "rate-limit cleanup plus the four atomic reset statements must be recorded");
 });
 
 test("password reset rejects an expired or already-used token", async () => {
@@ -76,8 +76,8 @@ test("replaying an old reset token cannot revoke sessions or invalidate tokens a
     env: { DB: db },
   });
   assert.equal(response.status, 400);
-  const revokeSql = db.statements[3].sql;
-  const invalidateSql = db.statements[4].sql;
+  const revokeSql = db.statements.find((statement) => statement.sql.includes("UPDATE sessions SET revoked_at"))?.sql;
+  const invalidateSql = db.statements.find((statement) => statement.sql.includes("UPDATE password_reset_tokens SET used_at") && statement.sql.includes("user_id ="))?.sql;
   assert.match(revokeSql, /expires_at > unixepoch\(\)/);
   assert.match(revokeSql, /users\.password_hash = \?/);
   assert.match(invalidateSql, /users\.password_hash = \?/);
