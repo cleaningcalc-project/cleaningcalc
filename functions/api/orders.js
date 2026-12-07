@@ -106,7 +106,7 @@ export async function onRequestPost({ request, env }) {
   const id = crypto.randomUUID();
   const statements = [
     env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)")
-      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, calculation && body.priceAmount === undefined ? Number(calculation.total_amount || 0) : price),
+      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, calculation ? Number(calculation.total_amount || 0) : price),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
   ];
   await env.DB.batch(statements);
