@@ -65,6 +65,8 @@ test("password reset request invalidates old tokens and creates a hashed short-l
     const limitBuckets = db.calls.filter(call => call.kind === "run" && call.sql.includes("INSERT INTO auth_rate_limits"));
     assert.equal(limitBuckets.length, 2, "IP and normalized email buckets must both be recorded");
     assert.notEqual(limitBuckets[0].values[0], limitBuckets[1].values[0]);
+    const cleanupWrites = db.calls.filter(call => call.kind === "run" && call.sql.includes("DELETE FROM auth_rate_limits"));
+    assert.equal(cleanupWrites.length, 1, "expired buckets are pruned once per request");
     const batch = db.calls.find(call => call.kind === "batch").statements;
     assert.match(batch[0].sql, /UPDATE password_reset_tokens SET used_at/);
     assert.match(batch[1].sql, /INSERT INTO password_reset_tokens/);
