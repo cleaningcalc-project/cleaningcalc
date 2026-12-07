@@ -16,6 +16,11 @@ export async function onRequestPost({ request, env }) {
   if (!email || email.length > 254 || !password || password.length > 128) {
     return json({ error: "invalid_credentials" }, 400);
   }
+  // Per-account throttling blocks distributed attempts from many IP addresses.
+  // The bucket is created for existing and nonexistent emails alike.
+  if (!(await rateLimit(env.DB, request, "login-account", 10, 900, email))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
 
   const user = await env.DB.prepare(
     "SELECT id, password_hash, email_verified_at FROM users WHERE email = ? LIMIT 1"
