@@ -1,6 +1,9 @@
 name: Preview D1 smoke test
 
 on:
+  push:
+    branches:
+      - feature/saas-foundation
   pull_request:
     branches:
       - main
