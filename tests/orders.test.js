@@ -245,3 +245,23 @@ test("invalid order schedule is rejected without writes", async () => {
   assert.deepEqual(await response.json(), { error: "invalid_schedule" });
   assert.equal(db.batches.length, 0);
 });
+
+
+test("reopening an assigned order clears its executor and records reassignment", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: "executor-2" },
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "new",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 3);
+  assert.match(db.batches[0][0].sql, /SET status = \?, assigned_to = NULL/);
+  assert.match(db.batches[0][1].sql, /INSERT INTO order_events/);
+  assert.deepEqual(db.batches[0][1].boundValues().slice(4), ["assigned", "executor-2", null]);
+});
