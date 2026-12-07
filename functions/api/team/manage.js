@@ -49,17 +49,26 @@ export async function onRequestPost({ request, env }) {
           `INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value)
            SELECT lower(hex(randomblob(16))), company_id, id, ?, 'assigned', assigned_to, NULL
              FROM orders
-            WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')`
+            WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
+              AND EXISTS (SELECT 1 FROM company_memberships m
+                           WHERE m.company_id = orders.company_id
+                             AND m.user_id = orders.assigned_to AND m.role = 'executor')`
         ).bind(user.id, companyId, targetUserId));
         statements.push(env.DB.prepare(
           `INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value)
            SELECT lower(hex(randomblob(16))), company_id, id, ?, 'status_changed', status, 'new'
              FROM orders
-            WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')`
+            WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
+              AND EXISTS (SELECT 1 FROM company_memberships m
+                           WHERE m.company_id = orders.company_id
+                             AND m.user_id = orders.assigned_to AND m.role = 'executor')`
         ).bind(user.id, companyId, targetUserId));
         statements.push(env.DB.prepare(
           `UPDATE orders SET assigned_to = NULL, status = 'new', updated_at = unixepoch()
-            WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')`
+            WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
+              AND EXISTS (SELECT 1 FROM company_memberships m
+                           WHERE m.company_id = orders.company_id
+                             AND m.user_id = orders.assigned_to AND m.role = 'executor')`
         ).bind(companyId, targetUserId));
       }
       statements.push(env.DB.prepare(
@@ -78,17 +87,26 @@ export async function onRequestPost({ request, env }) {
         `INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value)
          SELECT lower(hex(randomblob(16))), company_id, id, ?, 'assigned', assigned_to, NULL
            FROM orders
-          WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')`
+          WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
+              AND EXISTS (SELECT 1 FROM company_memberships m
+                           WHERE m.company_id = orders.company_id
+                             AND m.user_id = orders.assigned_to AND m.role = 'executor')`
       ).bind(user.id, companyId, targetUserId));
       statements.push(env.DB.prepare(
         `INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value)
          SELECT lower(hex(randomblob(16))), company_id, id, ?, 'status_changed', status, 'new'
            FROM orders
-          WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')`
+          WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
+              AND EXISTS (SELECT 1 FROM company_memberships m
+                           WHERE m.company_id = orders.company_id
+                             AND m.user_id = orders.assigned_to AND m.role = 'executor')`
       ).bind(user.id, companyId, targetUserId));
       statements.push(env.DB.prepare(
         `UPDATE orders SET assigned_to = NULL, status = 'new', updated_at = unixepoch()
-          WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')`
+          WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
+              AND EXISTS (SELECT 1 FROM company_memberships m
+                           WHERE m.company_id = orders.company_id
+                             AND m.user_id = orders.assigned_to AND m.role = 'executor')`
       ).bind(companyId, targetUserId));
     }
     statements.push(env.DB.prepare(
