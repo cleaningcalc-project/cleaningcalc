@@ -4,7 +4,7 @@ import { onRequestPost } from "../functions/api/team/manage.js";
 
 function makeDb({ actorRole = "owner", targetRole = "manager", invitationRole = "manager" } = {}) {
  const calls=[];
- return { calls, prepare(sql) {
+ return { calls, async batch(statements) { calls.push(...statements.map(stmt=>({sql:stmt.sql,values:stmt.values||[]}))); return statements.map(()=>({meta:{changes:1}})); }, prepare(sql) {
   let values=[];
   const stmt={bind(...args){values=args;return stmt;},
    async first(){
@@ -44,4 +44,34 @@ test("deactivating a member disables only their membership in the selected compa
  assert.deepEqual(update.values,["company-1","worker-1","manager"]);
  assert.equal(db.calls.some(call=>call.sql.includes("UPDATE sessions")||call.sql.includes("DELETE FROM sessions")),false,
   "deactivation must not revoke the user's sessions for other companies");
+});
+
+
+test("deactivating an executor returns assigned and in-progress orders to the manager queue atomically", async () => {
+ const db=makeDb({actorRole:"owner",targetRole:"executor"});
+ const r=await onRequestPost({
+  request:req({action:"deactivate_member",userId:"worker-1"}),
+  env:{DB:db}
+ });
+ assert.equal(r.status,200);
+ const eventWrites=db.calls.filter(call=>call.sql.includes("INSERT INTO order_events"));
+ assert.equal(eventWrites.length,2);
+ assert.ok(eventWrites.every(call=>call.sql.includes("status IN ('assigned', 'in_progress')")));
+ const reset=db.calls.find(call=>call.sql.includes("UPDATE orders SET assigned_to = NULL"));
+ assert.ok(reset);
+ assert.match(reset.sql,/status = 'new'/);
+ const deactivate=db.calls.find(call=>call.sql.includes("UPDATE company_memberships SET is_active = 0"));
+ assert.ok(deactivate);
+});
+
+test("changing an executor to a manager returns their active orders to the queue", async () => {
+ const db=makeDb({actorRole:"owner",targetRole:"executor"});
+ const r=await onRequestPost({
+  request:req({action:"change_role",userId:"worker-1",role:"manager"}),
+  env:{DB:db}
+ });
+ assert.equal(r.status,200);
+ assert.equal(db.calls.filter(call=>call.sql.includes("INSERT INTO order_events")).length,2);
+ assert.ok(db.calls.some(call=>call.sql.includes("UPDATE orders SET assigned_to = NULL")));
+ assert.ok(db.calls.some(call=>call.sql.includes("UPDATE company_memberships SET role")));
 });
