@@ -4,9 +4,9 @@ import { onRequestPost } from "../functions/api/team/manage.js";
 
 function makeDb({ actorRole = "owner", targetRole = "manager", invitationRole = "manager" } = {}) {
  const calls=[];
- return { calls, async batch(statements) { calls.push(...statements.map(stmt=>({sql:stmt.sql,values:stmt.values||[]}))); return statements.map(()=>({meta:{changes:1}})); }, prepare(sql) {
+ return { calls, async batch(statements) { calls.push(...statements.map(stmt=>({sql:stmt.sql,values:stmt.boundValues()}))); return statements.map(()=>({meta:{changes:1}})); }, prepare(sql) {
   let values=[];
-  const stmt={sql,bind(...args){values=args;return stmt;},
+  const stmt={sql,bind(...args){values=args;return stmt;},boundValues(){return values;},
    async first(){
     if(sql.includes("FROM sessions s"))return {id:"owner-1",email:"owner@example.test",full_name:"Owner"};
     if(sql.includes("SELECT role FROM company_memberships") && values[1]==="owner-1")return {role:actorRole};
