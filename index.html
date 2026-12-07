@@ -359,7 +359,7 @@ credentials:'same-origin',
 headers:{'content-type':'application/json',...(options.headers||{})}
 });
 const data=await response.json().catch(()=>({}));
-if(!response.ok)throw new Error(data.error||'request_failed');
+if(!response.ok){const error=new Error(data.error||'request_failed');error.status=response.status;throw error;}
 return data;
 }
 
@@ -714,7 +714,7 @@ showPage('orders');
 }catch(error){
 // An ordinary visitor without a session may continue using the local MVP.
 // Infrastructure/API errors must be visible so cloud persistence is never implied.
-if(error?.message==='unauthorized')return;
+if(error?.status===401||error?.message==='unauthorized')return;
 const notice=$('storageNotice');
 if(notice){
 notice.textContent=cloudMode
