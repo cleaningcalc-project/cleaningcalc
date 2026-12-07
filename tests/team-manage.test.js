@@ -6,7 +6,7 @@ function makeDb({ actorRole = "owner", targetRole = "manager", invitationRole = 
  const calls=[];
  return { calls, async batch(statements) { calls.push(...statements.map(stmt=>({sql:stmt.sql,values:stmt.values||[]}))); return statements.map(()=>({meta:{changes:1}})); }, prepare(sql) {
   let values=[];
-  const stmt={bind(...args){values=args;return stmt;},
+  const stmt={sql,bind(...args){values=args;return stmt;},
    async first(){
     if(sql.includes("FROM sessions s"))return {id:"owner-1",email:"owner@example.test",full_name:"Owner"};
     if(sql.includes("SELECT role FROM company_memberships") && values[1]==="owner-1")return {role:actorRole};
