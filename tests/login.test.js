@@ -114,3 +114,16 @@ test("legacy unsupported PBKDF2 hashes cannot authenticate", async () => {
   assert.deepEqual(await response.json(), { error: "invalid_credentials" });
   assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
 });
+
+
+test("login applies an account-scoped rate limit independent of the source IP", async () => {
+  const db = makeDb({
+    attempts: 1,
+    user: { id: "user-1", password_hash: "not-used", email_verified_at: 1700000000 },
+  });
+  const response = await login({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 401);
+  const accountBucket = db.writes.filter((write) => write.sql.includes("INSERT INTO auth_rate_limits"));
+  assert.equal(accountBucket.length, 2, "one IP bucket and one account bucket must be recorded");
+  assert.notEqual(accountBucket[0].values[0], accountBucket[1].values[0]);
+});
