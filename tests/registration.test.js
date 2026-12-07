@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { onRequestPost as register } from "../functions/api/auth/register.js";
 
-function makeDb({ failPrepare = false } = {}) {
+function makeDb({ failPrepare = false, invitation = null } = {}) {
   const batchStatements = [];
   return {
     batchStatements,
@@ -120,4 +120,69 @@ test("unexpected registration errors are logged and returned as safe JSON", asyn
   } finally {
     console.error = originalConsoleError;
   }
+});
+
+
+test("invited employee registration creates an inactive membership linked to the invitation", async () => {
+  const db = makeDb({
+    invitation: {
+      id: "invite-1",
+      company_id: "company-existing",
+      role: "executor",
+      company_name: "Existing Cleaning Ltd",
+    },
+  });
+  const originalFetch = globalThis.fetch;
+  let emailBody = "";
+  globalThis.fetch = async (_url, options) => {
+    emailBody = options.body;
+    return new Response(JSON.stringify({ id: "invite-verification-email" }), { status: 200 });
+  };
+
+  try {
+    const response = await register({
+      request: registrationRequest({
+        companyName: "",
+        invitationToken: "i".repeat(40),
+      }),
+      env: {
+        DB: db,
+        RESEND_API_KEY: "test-resend-key",
+        EMAIL_FROM: "test@example.test",
+        APP_ORIGIN: "https://preview.example.test",
+      },
+    });
+
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).verificationEmailSent, true);
+    assert.equal(db.batchStatements.length, 3);
+    assert.match(db.batchStatements[0].sql, /INSERT INTO users/);
+    assert.match(db.batchStatements[1].sql, /INSERT INTO company_memberships/);
+    assert.match(db.batchStatements[1].sql, /VALUES \(\?, \?, \?, 0\)/);
+    assert.deepEqual(db.batchStatements[1].values, ["company-existing", db.batchStatements[1].values[1], "executor"]);
+    assert.match(db.batchStatements[2].sql, /INSERT INTO email_verification_tokens/);
+    assert.equal(db.batchStatements[2].values[3], "invite-1");
+    assert.doesNotMatch(db.batchStatements.map(statement => statement.sql).join("\\n"), /INSERT INTO companies|INSERT INTO company_settings/);
+    const parsedEmail = JSON.parse(emailBody);
+    assert.match(parsedEmail.html, /Existing Cleaning Ltd/);
+    assert.match(parsedEmail.html, /auth\.html\?verify_email=/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("invitation registration rejects an email that does not match the invitation", async () => {
+  const db = makeDb({ invitation: null });
+  const response = await register({
+    request: registrationRequest({ invitationToken: "i".repeat(40) }),
+    env: {
+      DB: db,
+      RESEND_API_KEY: "test-resend-key",
+      EMAIL_FROM: "test@example.test",
+    },
+  });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
+  assert.equal(db.batchStatements.length, 0);
 });
