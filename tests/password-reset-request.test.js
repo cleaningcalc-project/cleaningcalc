@@ -62,6 +62,9 @@ test("password reset request invalidates old tokens and creates a hashed short-l
     const response = await requestPasswordReset({ request: request(), env: { ...env, DB: db } });
     assert.equal(response.status, 202);
     assert.equal((await response.json()).ok, true);
+    const limitBuckets = db.calls.filter(call => call.kind === "run" && call.sql.includes("INSERT INTO auth_rate_limits"));
+    assert.equal(limitBuckets.length, 2, "IP and normalized email buckets must both be recorded");
+    assert.notEqual(limitBuckets[0].values[0], limitBuckets[1].values[0]);
     const batch = db.calls.find(call => call.kind === "batch").statements;
     assert.match(batch[0].sql, /UPDATE password_reset_tokens SET used_at/);
     assert.match(batch[1].sql, /INSERT INTO password_reset_tokens/);
