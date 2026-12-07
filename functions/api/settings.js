@@ -27,13 +27,21 @@ export async function onRequestGet({ request, env }) {
   ).bind(companyId).first();
 
   if (!row) return json({ error: "company_not_found" }, 404);
+  let rates;
+  let extras;
+  try {
+    rates = JSON.parse(row.rates);
+    extras = JSON.parse(row.extras);
+  } catch {
+    return json({ error: "invalid_company_settings" }, 500);
+  }
+  if (!rates || typeof rates !== "object" || Array.isArray(rates) ||
+      !extras || typeof extras !== "object" || Array.isArray(extras)) {
+    return json({ error: "invalid_company_settings" }, 500);
+  }
   return json({
     company: { id: row.id, name: row.name, city: row.city, phone: row.phone },
-    settings: {
-      rates: JSON.parse(row.rates),
-      extras: JSON.parse(row.extras),
-      validDays: row.validDays,
-    },
+    settings: { rates, extras, validDays: row.validDays },
   });
 }
 
