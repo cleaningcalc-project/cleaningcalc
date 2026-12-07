@@ -124,7 +124,16 @@ export async function onRequestPatch({ request, env }) {
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
   const current = await env.DB.prepare(
-    "SELECT id, status, assigned_to AS assignedTo, scheduled_at AS scheduledAt FROM orders WHERE id = ? AND company_id = ?"
+    `SELECT o.id, o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
+            COALESCE((
+              SELECT SUM(p.amount)
+                FROM order_payments p
+                LEFT JOIN order_payment_reversals r
+                  ON r.company_id = p.company_id AND r.payment_id = p.id
+               WHERE p.company_id = o.company_id AND p.order_id = o.id
+                 AND r.id IS NULL
+            ), 0) AS activePaidAmount
+       FROM orders o WHERE o.id = ? AND o.company_id = ?`
   ).bind(orderId, companyId).first();
   if (!current) return json({ error: "order_not_found" }, 404);
 
@@ -170,6 +179,11 @@ export async function onRequestPatch({ request, env }) {
     };
     const allowed = auth.role === "executor" ? executorTransitions[current.status] || [] : managerTransitions[current.status] || [];
     if (!allowed.includes(body.status)) return json({ error: "invalid_status_transition" }, 400);
+    // Until a dedicated customer-refund workflow exists, never hide an order
+    // with collected money by cancelling it. Erroneous entries may be reversed separately.
+    if (body.status === "cancelled" && Number(current.activePaidAmount || 0) > 0) {
+      return json({ error: "order_has_active_payments" }, 409);
+    }
     if (body.status === "new" && current.assignedTo) {
       // Reopening an order into the unassigned queue must not leave a stale executor link.
       statements.push(env.DB.prepare(
