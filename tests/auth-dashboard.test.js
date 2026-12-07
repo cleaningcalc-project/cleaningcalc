@@ -37,18 +37,16 @@ test("calculator is the default application page and company settings remain ava
 });
 
 
-test("company switching clears previous records and restores the previous company on failure", () => {
+test("company switching reloads a clean tenant context and validates the selected membership", () => {
   const selectorStart = appHtml.indexOf("$('companySelector').addEventListener('change'");
-  const selectorEnd = appHtml.indexOf("await loadCloudSettings();", selectorStart);
   const selectorHandler = appHtml.slice(selectorStart, appHtml.indexOf("\n});", selectorStart) + 4);
-  assert.ok(selectorHandler.includes("history=[];"));
-  assert.ok(selectorHandler.includes("renderHistory();"));
-  assert.ok(selectorHandler.includes("const previous="));
-  assert.ok(selectorHandler.includes("catch(error)"));
-  assert.ok(selectorHandler.includes("currentCompanyId=previous.companyId"));
-  assert.ok(selectorHandler.includes("selector.value=previous.companyId"));
-  assert.ok(selectorHandler.includes("selector.disabled=true"));
-  assert.ok(selectorHandler.includes("selector.disabled=false"));
+  assert.ok(selectorStart >= 0);
+  assert.ok(selectorHandler.includes("cloudCompanies.find(x=>x.companyId===$('companySelector').value)"));
+  assert.ok(selectorHandler.includes("if(!selected||selected.companyId===currentCompanyId)return;"));
+  assert.ok(selectorHandler.includes("window.location.assign('/?companyId='+encodeURIComponent(selected.companyId))"));
+  assert.ok(selectorHandler.includes("clean page context"));
+  assert.ok(!selectorHandler.includes("history=[];"));
+  assert.ok(!selectorHandler.includes("const previous="));
 });
 
 
