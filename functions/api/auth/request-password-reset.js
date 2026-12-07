@@ -13,6 +13,9 @@ export async function onRequestPost({ request, env }) {
   const body = await readJson(request);
   const email = String(body?.email || "").trim().toLowerCase();
   if (!email || email.length > 254) return json({ error: "invalid_email" }, 400);
+  if (!(await rateLimit(env.DB, request, "password-reset-account", 3, 3600, email))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
 
   const user = await env.DB.prepare(
     "SELECT id, email FROM users WHERE email = ? AND email_verified_at IS NOT NULL LIMIT 1"
