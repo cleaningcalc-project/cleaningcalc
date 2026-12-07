@@ -12,6 +12,10 @@ const REQUIRED_TABLES = [
   "email_verification_tokens",
   "auth_rate_limits",
   "password_reset_tokens",
+  "orders",
+  "order_events",
+  "order_payments",
+  "order_payment_reversals",
 ];
 
 export async function onRequestGet({ env }) {
