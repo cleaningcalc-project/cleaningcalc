@@ -60,6 +60,8 @@ test("verification resend applies both IP and normalized-email rate limits", asy
     const buckets = db.calls.filter(call => call.kind === "run" && call.sql.includes("INSERT INTO auth_rate_limits"));
     assert.equal(buckets.length, 2, "one IP bucket and one account bucket must be recorded");
     assert.notEqual(buckets[0].values[0], buckets[1].values[0]);
+    const cleanupWrites = db.calls.filter(call => call.kind === "run" && call.sql.includes("DELETE FROM auth_rate_limits"));
+    assert.equal(cleanupWrites.length, 1, "expired buckets are pruned once per request");
     assert.equal(db.calls.some(call => call.kind === "batch"), true);
   } finally {
     globalThis.fetch = originalFetch;
