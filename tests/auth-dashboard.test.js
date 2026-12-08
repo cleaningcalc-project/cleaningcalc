@@ -130,7 +130,8 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
 
 test("finance tab is exposed to authorized cloud roles and hidden from executors", () => {
   assert.ok(appHtml.includes("$('financeTab').style.display=cloudMode&&canCalculate?'':'none'"));
-  assert.ok(appHtml.includes("if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator')"));
+  assert.ok(appHtml.includes("$('financeTab').style.display=cloudMode&&canCalculate?'':'none'"));
+  assert.ok(appHtml.includes("if($('finance').classList.contains('active')||$('customers').classList.contains('active')||$('history').classList.contains('active'))showPage(currentRole==='executor'?'orders':'calculator')"));
 });
 
 
