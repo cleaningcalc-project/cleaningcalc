@@ -188,6 +188,7 @@ test("payment retry idempotency is reused only for an identical payment payload"
   assert.ok(appHtml.includes("function paymentIdempotencyFingerprint(orderId,amount,paymentMethod,note)"));
   assert.ok(appHtml.includes("const storedFingerprint=localStorage.getItem(fingerprintKey)"));
   assert.ok(appHtml.includes("storedFingerprint!==fingerprint"));
+  assert.ok(appHtml.includes("storedFingerprint===fingerprint||storedFingerprint===null?storedKey:null"));
   assert.ok(appHtml.includes("localStorage.setItem(fingerprintKey,fingerprint)"));
   assert.ok(appHtml.includes("localStorage.removeItem(fingerprintKey)"));
   assert.ok(appHtml.includes("idempotencyKey:pendingPaymentIdempotencyKey"));
