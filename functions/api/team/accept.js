@@ -14,13 +14,28 @@ export async function onRequestPost({ request, env }) {
 
   const tokenHash = await sha256(token);
   const invitation = await env.DB.prepare(
-    `SELECT id, company_id, role FROM invitations
+    `SELECT id, company_id, role, accepted_at FROM invitations
       WHERE token_hash = ? AND email = ? COLLATE NOCASE
-        AND accepted_at IS NULL AND expires_at > unixepoch()
+        AND (
+          (accepted_at IS NULL AND expires_at > unixepoch())
+          OR (
+            accepted_at IS NOT NULL AND EXISTS (
+              SELECT 1 FROM company_memberships m
+               WHERE m.company_id = invitations.company_id
+                 AND m.user_id = ? AND m.is_active = 1
+            )
+          )
+        )
       LIMIT 1`
-  ).bind(tokenHash, user.email).first();
+  ).bind(tokenHash, user.email, user.id).first();
 
   if (!invitation) return json({ error: "invitation_invalid_or_expired" }, 400);
+
+  // Email verification may already have activated this membership and accepted
+  // the invitation atomically. Make a subsequent login/refresh idempotent.
+  if (invitation.accepted_at !== null && invitation.accepted_at !== undefined) {
+    return json({ ok: true, message: "Вы уже присоединились к компании." });
+  }
 
   const results = await env.DB.batch([
     env.DB.prepare(
