@@ -29,7 +29,13 @@ export async function onRequestGet({ request, env }) {
             x.windows_count AS windowsCount, x.base_amount AS baseAmount,
             x.extras_amount AS extrasAmount, x.adjustment_amount AS adjustmentAmount,
             x.total_amount AS totalAmount, x.details_json AS details,
-            x.created_at AS createdAt, c.name AS client, c.phone, c.city
+            x.created_at AS createdAt,
+            COALESCE(x.client_name_snapshot, c.name, '') AS client,
+            COALESCE(x.client_phone_snapshot, c.phone, '') AS phone,
+            COALESCE(x.client_city_snapshot, c.city, '') AS city,
+            (x.client_name_snapshot IS NOT NULL AND
+             x.client_phone_snapshot IS NOT NULL AND
+             x.client_city_snapshot IS NOT NULL) AS contactSnapshotAvailable
        FROM calculations x
        LEFT JOIN customers c ON c.company_id = x.company_id AND c.id = x.customer_id
       WHERE x.company_id = ?
@@ -140,12 +146,12 @@ export async function onRequestPost({ request, env }) {
     `INSERT INTO calculations
       (id, company_id, created_by, customer_id, cleaning_type, area, rooms, bathrooms,
        windows_count, base_amount, extras_amount, adjustment_amount,
-       total_amount, details_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     calculationId, companyId, user.id, customerId, type, area, rooms, bathrooms,
     windowsCount, baseAmount, extrasAmount, adjustmentAmount,
-    totalAmount, JSON.stringify({ extras: items })
+    totalAmount, JSON.stringify({ extras: items }), client, phone, city
   ));
   await env.DB.batch(statements);
 
