@@ -176,7 +176,7 @@ export async function onRequestPost({ request, env }) {
                  ON r.company_id = p.company_id AND r.payment_id = p.id
               WHERE p.company_id = o.company_id AND p.order_id = o.id
                 AND r.id IS NULL) + ? <= o.price_amount
-     ON CONFLICT(company_id, idempotency_key) DO NOTHING`
+     ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
   ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, amount);
   const lookup = env.DB.prepare(
     `SELECT id, order_id AS orderId, amount, payment_method AS paymentMethod, note, received_by AS receivedBy
