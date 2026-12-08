@@ -170,3 +170,14 @@ test("calculation history clearly marks legacy rows without a historical contact
   assert.ok(appHtml.includes("contactSnapshotAvailable:row.contactSnapshotAvailable===1||row.contactSnapshotAvailable===true"));
   assert.ok(appHtml.includes("Исторические контакты не сохранены — показаны текущие данные карточки клиента"));
 });
+
+
+test("executor workspace hides calculator, company settings and order creation", () => {
+  assert.ok(appHtml.includes('id="calculatorTab"'));
+  assert.ok(appHtml.includes('id="cabinetTab"'));
+  assert.ok(appHtml.includes('id="orderCreateCard"'));
+  assert.ok(appHtml.includes("$('calculatorTab').style.display=!cloudMode||canCalculate?'':'none'"));
+  assert.ok(appHtml.includes("$('cabinetTab').style.display=!cloudMode||canManage?'':'none'"));
+  assert.ok(appHtml.includes("$('orderCreateCard').style.display=!cloudMode||canCalculate?'':'none'"));
+  assert.ok(appHtml.includes("showPage(currentRole==='executor'?'orders':'calculator')"));
+});
