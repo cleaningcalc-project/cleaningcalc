@@ -303,3 +303,37 @@ test("calculations GET rejects access to another company's history", async () =>
   });
   assert.equal(response.status, 403);
 });
+
+
+test("calculation creation rejects a forged company ID before any tenant data is read or written", async () => {
+  const db = fakeDb("owner", COMPANY);
+  const payload = {
+    companyId: "another-company",
+    type: "regular",
+    area: 50,
+    rooms: 2,
+    bathrooms: 1,
+    windowsCount: 0,
+    extras: {},
+  };
+  const response = await createCalculation({
+    request: request("/api/calculations", "POST", payload),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "forbidden" });
+  assert.equal(db.batches.length, 0);
+  assert.equal(db.writes.length, 0);
+});
+
+test("calculation history does not disclose records when a user supplies another tenant ID", async () => {
+  const db = fakeDb("owner", COMPANY);
+  const response = await getCalculations({
+    request: request("/api/calculations?companyId=another-company"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "forbidden" });
+  assert.equal(db.batches.length, 0);
+  assert.equal(db.writes.length, 0);
+});

@@ -25,7 +25,9 @@ test("successful login and email verification open the app after loading the acc
   const loginEnd = authScript.indexOf('registerForm.addEventListener("submit"');
   const loginHandler = authScript.slice(loginStart, loginEnd);
   assert.ok(loginHandler.includes('if (await loadAccount()) location.replace("/");'));
-  assert.ok(authScript.includes('await api("/api/auth/verify", { token });\n    if (await loadAccount()) location.replace("/");'));
+  assert.ok(authScript.includes('await api("/api/auth/verify", { token });'));
+  assert.ok(authScript.includes("if (invitationToken) invitationHandled = true;"));
+  assert.ok(authScript.includes('if (await loadAccount()) location.replace("/");'));
 });
 
 test("calculator is the default application page and company settings remain available", () => {
@@ -130,7 +132,8 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
 
 test("finance tab is exposed to authorized cloud roles and hidden from executors", () => {
   assert.ok(appHtml.includes("$('financeTab').style.display=cloudMode&&canCalculate?'':'none'"));
-  assert.ok(appHtml.includes("if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator')"));
+  assert.ok(appHtml.includes("$('financeTab').style.display=cloudMode&&canCalculate?'':'none'"));
+  assert.ok(appHtml.includes("if($('finance').classList.contains('active')||$('customers').classList.contains('active')||$('history').classList.contains('active'))showPage(currentRole==='executor'?'orders':'calculator')"));
 });
 
 
@@ -163,4 +166,49 @@ test("cloud company settings are committed to the UI only after the API save suc
   assert.ok(handler.includes("finally{"));
   assert.ok(handler.includes("saveButton.disabled=false;"));
   assert.ok(handler.includes("catch(error){"));
+});
+
+
+test("calculation history clearly marks legacy rows without a historical contact snapshot", () => {
+  assert.ok(appHtml.includes("contactSnapshotAvailable:row.contactSnapshotAvailable===1||row.contactSnapshotAvailable===true"));
+  assert.ok(appHtml.includes("Исторические контакты не сохранены — показаны текущие данные карточки клиента"));
+});
+
+
+test("executor workspace hides calculator, company settings and order creation", () => {
+  assert.ok(appHtml.includes('id="calculatorTab"'));
+  assert.ok(appHtml.includes('id="cabinetTab"'));
+  assert.ok(appHtml.includes('id="orderCreateCard"'));
+  assert.ok(appHtml.includes("$('calculatorTab').style.display=!cloudMode||canCalculate?'':'none'"));
+  assert.ok(appHtml.includes("$('cabinetTab').style.display=!cloudMode||canManage?'':'none'"));
+  assert.ok(appHtml.includes("$('orderCreateCard').style.display=!cloudMode||canCalculate?'':'none'"));
+  assert.ok(appHtml.includes("showPage(currentRole==='executor'?'orders':'calculator')"));
+});
+
+
+test("payment retry idempotency is reused only for an identical payment payload", () => {
+  assert.ok(appHtml.includes("function paymentIdempotencyFingerprint(orderId,amount,paymentMethod,note)"));
+  assert.ok(appHtml.includes("const storedFingerprint=localStorage.getItem(fingerprintKey)"));
+  assert.ok(appHtml.includes("storedFingerprint!==fingerprint"));
+  assert.ok(appHtml.includes("storedFingerprint===fingerprint||storedFingerprint===null?storedKey:null"));
+  assert.ok(appHtml.includes("localStorage.setItem(fingerprintKey,fingerprint)"));
+  assert.ok(appHtml.includes("localStorage.removeItem(fingerprintKey)"));
+  assert.ok(appHtml.includes("idempotencyKey:pendingPaymentIdempotencyKey"));
+});
+
+test("password reset token is removed from the URL before user interaction and kept only in memory", () => {
+  assert.ok(authScript.includes('let resetToken = new URLSearchParams(location.search).get("reset_password") || "";'));
+  assert.ok(authScript.includes('if (resetToken) history.replaceState({}, "", location.pathname);'));
+  assert.ok(authScript.includes("values.token = resetToken;"));
+  assert.ok(authScript.includes('resetToken = "";'));
+});
+
+
+test("invitation verification does not submit an already accepted invitation a second time", () => {
+  const verifyStart = authScript.indexOf("async function verifyFromLink()");
+  const verifyEnd = authScript.indexOf("\n}\n\nif (invitationToken)", verifyStart);
+  const verifyHandler = authScript.slice(verifyStart, verifyEnd);
+  assert.ok(verifyHandler.includes('await api("/api/auth/verify", { token });'));
+  assert.ok(verifyHandler.includes("if (invitationToken) invitationHandled = true;"));
+  assert.ok(verifyHandler.indexOf("invitationHandled = true;") < verifyHandler.indexOf("if (await loadAccount())"));
 });

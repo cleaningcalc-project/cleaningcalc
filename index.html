@@ -86,8 +86,8 @@ main{padding:24px 0 50px}
 <div class="wrap nav">
 <div class="brand"><div class="logo">К</div><span id="brandTitle">КлинингКальк</span></div>
 <nav class="tabs">
-<button class="tab active" data-page="calculator">Калькулятор</button>
-<button class="tab" data-page="cabinet">Мой кабинет</button>
+<button class="tab active" data-page="calculator" id="calculatorTab">Калькулятор</button>
+<button class="tab" data-page="cabinet" id="cabinetTab">Мой кабинет</button>
 <button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
 <button class="tab" data-page="orders" id="ordersTab" style="display:none">Заказы</button>
 <button class="tab" data-page="finance" id="financeTab" style="display:none">Финансы</button>
@@ -259,7 +259,7 @@ main{padding:24px 0 50px}
 </section>
 
 <section class="page" id="orders">
-<div class="card">
+<div class="card" id="orderCreateCard">
 <h2>Новый заказ</h2><p class="sub">Создайте заказ из выбранного клиента и текущего расчёта.</p>
 <div class="grid2">
 <div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения"></div>
@@ -384,6 +384,7 @@ extraKeys:extras.map(x=>x.key),
 client:row.client||'',
 phone:row.phone||'',
 city:row.city||'',
+contactSnapshotAvailable:row.contactSnapshotAvailable===1||row.contactSnapshotAvailable===true,
 date:new Date(Number(row.createdAt)*1000).toLocaleString('ru-RU')
 };
 }
@@ -502,6 +503,9 @@ async function loadFinance(){
 }
 let pendingPaymentIdempotencyKey=null;
 function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
+function paymentIdempotencyFingerprint(orderId,amount,paymentMethod,note){
+ return JSON.stringify({companyId:currentCompanyId,orderId,amount,paymentMethod,note});
+}
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
  try{
@@ -510,14 +514,27 @@ async function recordPayment(){
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=localStorage.getItem(paymentIdempotencyStorageKey())||crypto.randomUUID();
-  localStorage.setItem(paymentIdempotencyStorageKey(),pendingPaymentIdempotencyKey);
+  const paymentMethod=$('paymentMethod').value;
+  const note=$('paymentNote').value.trim();
+  const fingerprint=paymentIdempotencyFingerprint(balance.orderId,amount,paymentMethod,note);
+  const storageKey=paymentIdempotencyStorageKey();
+  const fingerprintKey=storageKey+'_fingerprint';
+  const storedFingerprint=localStorage.getItem(fingerprintKey);
+  const storedKey=localStorage.getItem(storageKey);
+  if(!pendingPaymentIdempotencyKey||storedFingerprint!==fingerprint){
+   // Migrate a pending key from the previous UI version once, then bind it to this exact payload.
+   pendingPaymentIdempotencyKey=storedFingerprint===fingerprint||storedFingerprint===null?storedKey:null;
+   if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=crypto.randomUUID();
+  }
+  localStorage.setItem(storageKey,pendingPaymentIdempotencyKey);
+  localStorage.setItem(fingerprintKey,fingerprint);
   await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
-   note:$('paymentNote').value.trim(),idempotencyKey:pendingPaymentIdempotencyKey
+   companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod,
+   note,idempotencyKey:pendingPaymentIdempotencyKey
   })});
   pendingPaymentIdempotencyKey=null;
-  localStorage.removeItem(paymentIdempotencyStorageKey());
+  localStorage.removeItem(storageKey);
+  localStorage.removeItem(fingerprintKey);
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
   toast('Оплата зарегистрирована');
   try{await loadFinance();}
@@ -771,18 +788,21 @@ const administratorOption=$('inviteRole')?.querySelector('option[value="administ
 if(administratorOption) administratorOption.disabled=currentRole!=='owner';
 if(currentRole!=='owner' && $('inviteRole')?.value==='administrator') $('inviteRole').value='manager';
 const canCalculate=['owner','administrator','manager'].includes(currentRole);
+$('calculatorTab').style.display=!cloudMode||canCalculate?'':'none';
+$('cabinetTab').style.display=!cloudMode||canManage?'':'none';
 $('ordersTab').style.display=cloudMode?'':'none';
 $('financeTab').style.display=cloudMode&&canCalculate?'':'none';
-if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator');
 $('customersTab').style.display=cloudMode&&canCalculate?'':'none';
-if(!canCalculate && $('customers').classList.contains('active'))showPage('calculator');
+$('orderCreateCard').style.display=!cloudMode||canCalculate?'':'none';
+if(!canCalculate){
+ if($('finance').classList.contains('active')||$('customers').classList.contains('active')||$('history').classList.contains('active'))showPage(currentRole==='executor'?'orders':'calculator');
+}
+if(!canManage && $('cabinet').classList.contains('active'))showPage(currentRole==='executor'?'orders':'calculator');
 $('saveSettings').style.display=canManage?'':'none';
 $('teamCard').style.display=cloudMode&&canManage?'':'none';
 $('save').style.display=canCalculate?'':'none';
 const historyTab=document.querySelector('[data-page="history"]');
 if(historyTab)historyTab.style.display=canCalculate?'':'none';
-if(!canCalculate && $('history').classList.contains('active'))showPage('calculator');
-if(currentRole==='executor')$('ordersTab').style.display=cloudMode?'':'none';
 }
 
 function toast(t){
@@ -910,7 +930,8 @@ strong.textContent=(r.client||'Без имени')+' — '+rub(r.total);
 
 let small=document.createElement('small');
 small.textContent=r.date+' · '+labels[r.type]+' · '+r.area+' м²'+
-(r.extraKeys.includes('windows')?' · Окон: '+(r.windowsCount||1):'');
+(r.extraKeys.includes('windows')?' · Окон: '+(r.windowsCount||1):'')+
+(r.contactSnapshotAvailable===false?' · Исторические контакты не сохранены — показаны текущие данные карточки клиента':'');
 
 left.append(strong,small);
 

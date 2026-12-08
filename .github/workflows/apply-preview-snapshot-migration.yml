@@ -1,0 +1,25 @@
+name: Apply calculation snapshot migration to Preview D1
+
+on:
+  push:
+    branches:
+      - fix/calculation-contact-snapshots
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+      CLOUDFLARE_D1_DATABASE_ID: "96778c5f-91bb-42ef-ba82-c03cb024cf5a"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply Preview ledger migrations 0008–0011 to the verified Preview database only
+        run: node scripts/apply_preview_snapshot_migration.mjs

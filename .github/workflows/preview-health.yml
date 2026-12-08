@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/saas-order-calendar-integrity
     types:
       - opened
       - synchronize
@@ -22,13 +23,19 @@ jobs:
     steps:
       - name: Wait for Cloudflare Pages Preview and verify D1
         env:
-          PREVIEW_URL: https://feature-saas-foundation.cleaningcalc.pages.dev
+          PREVIEW_URL: https://fix-calculation-contact-snap.cleaningcalc.pages.dev
         run: |
           for attempt in $(seq 1 60); do
             http_code=$(curl --silent --show-error --max-time 10 \
               --output /tmp/health.json --write-out '%{http_code}' \
               "$PREVIEW_URL/api/health" || true)
             body=$(cat /tmp/health.json 2>/dev/null || true)
+
+            if printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"schema_not_ready"' &&
+               printf '%s' "$body" | grep -Eq '"missingSchema"[[:space:]]*:'; then
+              echo "Preview D1 is reachable; waiting for the dedicated migration workflow to finish."
+              echo "Current schema diagnostics: $body"
+            fi
 
             if [ "$http_code" = "200" ] &&
                printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' &&
@@ -47,7 +54,7 @@ jobs:
 
       - name: Verify authentication page and API routing
         env:
-          PREVIEW_URL: https://feature-saas-foundation.cleaningcalc.pages.dev
+          PREVIEW_URL: https://fix-calculation-contact-snap.cleaningcalc.pages.dev
         run: |
           page_code=$(curl --location --silent --show-error --max-time 15 \
             --output /tmp/auth.html --write-out '%{http_code}' \

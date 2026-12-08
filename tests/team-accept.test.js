@@ -5,7 +5,7 @@ import { onRequestPost as acceptInvitation } from "../functions/api/team/accept.
 
 const USER = { id: "user-1", email: "worker@example.test", full_name: "Worker" };
 
-function makeDb({ validInvitation = true } = {}) {
+function makeDb({ validInvitation = true, invitationState = "pending" } = {}) {
   const batched = [];
   return {
     batched,
@@ -17,7 +17,12 @@ function makeDb({ validInvitation = true } = {}) {
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM invitations")) {
             return validInvitation
-              ? { id: "invite-1", company_id: "company-1", role: "executor" }
+              ? {
+                  id: "invite-1",
+                  company_id: "company-1",
+                  role: "executor",
+                  accepted_at: invitationState === "accepted" ? 1234567890 : null,
+                }
               : null;
           }
           return null;
@@ -75,4 +80,17 @@ test("replaying a consumed invitation token cannot accept it a second time", asy
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
   assert.equal(db.batched.length, 0);
+});
+
+
+test("replaying an invitation already accepted by email verification succeeds without another membership write", async () => {
+  const db = makeDb({ invitationState: "accepted" });
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    message: "Вы уже присоединились к компании.",
+  });
+  assert.equal(db.batched.length, 0, "an already accepted invitation must not be written again");
 });

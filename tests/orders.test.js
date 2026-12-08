@@ -365,3 +365,91 @@ test("client cannot override the server total when creating an order from a save
   assert.equal(response.status, 201);
   assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
 });
+
+
+// Order-event history has a separate read endpoint, so verify its tenant and executor
+// authorization independently from the order-list and order-update routes.
+import { onRequestGet as listOrderEvents } from "../functions/api/orders/events.js";
+
+function makeEventDb({ user = USER, membership = { role: "executor" }, assignedTo = USER.id } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      let values = [];
+      const stmt = {
+        sql,
+        bind(...args) { values = args; return stmt; },
+        async first() {
+          calls.push({ kind: "first", sql, values });
+          if (sql.includes("FROM sessions s")) return user;
+          if (sql.includes("FROM company_memberships")) return membership;
+          if (sql.includes("FROM orders")) return { assignedTo };
+          return null;
+        },
+        async all() {
+          calls.push({ kind: "all", sql, values });
+          return { results: [{ id: "event-1", eventType: "created" }] };
+        },
+      };
+      return stmt;
+    },
+  };
+}
+
+test("executor can read event history only for an order assigned to their own account", async () => {
+  const db = makeEventDb();
+  const response = await listOrderEvents({
+    request: request("/api/orders/events?companyId=company-1&orderId=order-1"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { events: [{ id: "event-1", eventType: "created" }] });
+  assert.deepEqual(db.calls.find((call) => call.kind === "all").values, [COMPANY, "order-1"]);
+});
+
+test("executor cannot read event history for another employee's order", async () => {
+  const db = makeEventDb({ assignedTo: "another-user" });
+  const response = await listOrderEvents({
+    request: request("/api/orders/events?companyId=company-1&orderId=order-1"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.some((call) => call.kind === "all"), false);
+});
+
+test("users without active company membership cannot read order event history", async () => {
+  const db = makeEventDb({ membership: null });
+  const response = await listOrderEvents({
+    request: request("/api/orders/events?companyId=company-1&orderId=order-1"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.some((call) => call.kind === "all"), false);
+});
+
+test("manager can read event history for any order in their own company", async () => {
+  const db = makeEventDb({ membership: { role: "manager" }, assignedTo: "another-user" });
+  const response = await listOrderEvents({
+    request: request("/api/orders/events?companyId=company-1&orderId=order-1"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.calls.some((call) => call.kind === "all"), true);
+});
+
+test("order event history rejects missing or oversized identifiers before database access", async () => {
+  const db = makeEventDb();
+  const missing = await listOrderEvents({
+    request: request("/api/orders/events?companyId=company-1"),
+    env: { DB: db },
+  });
+  assert.equal(missing.status, 400);
+  const oversized = await listOrderEvents({
+    request: request("/api/orders/events?companyId=company-1&orderId=" + "x".repeat(65)),
+    env: { DB: db },
+  });
+  assert.equal(oversized.status, 400);
+  assert.equal(db.calls.some((call) => call.kind === "all"), false);
+  assert.equal(db.calls.every((call) => call.kind === "first" && call.sql.includes("FROM sessions s")), true);
+});
