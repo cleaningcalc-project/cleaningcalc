@@ -1055,9 +1055,8 @@ toast('Параметры сброшены');
 });
 
 $('saveSettings').addEventListener('click',async()=>{
-let val=id=>Math.max(0,Number($(id).value)||0);
-
-settings={
+const val=id=>Math.max(0,Number($(id).value)||0);
+const nextSettings={
 rates:{
 regular:val('rateRegularInput'),
 general:val('rateGeneralInput'),
@@ -1079,41 +1078,47 @@ validDays:Math.max(1,Math.min(90,val('validDays')||7))
 }
 };
 
-if(Object.values(settings.rates).some(x=>x<=0)){
+if(Object.values(nextSettings.rates).some(x=>x<=0)){
 toast('Ставки за м² должны быть больше нуля');
 return;
 }
 
-if(cloudMode){
+const saveButton=$('saveSettings');
+saveButton.disabled=true;
 try{
+if(cloudMode){
 await apiRequest('/api/settings',{
 method:'PUT',
 body:JSON.stringify({
 companyId:currentCompanyId,
-rates:settings.rates,
-extras:settings.extras,
-validDays:settings.profile.validDays,
+rates:nextSettings.rates,
+extras:nextSettings.extras,
+validDays:nextSettings.profile.validDays,
 company:{
-name:settings.profile.company,
-city:settings.profile.city,
-phone:settings.profile.phone
+name:nextSettings.profile.company,
+city:nextSettings.profile.city,
+phone:nextSettings.profile.phone
 }
 })
 });
-$('settingsStatus').textContent='Настройки компании сохранены в облаке.';
-toast('Настройки компании сохранены');
-}catch(error){
-$('settingsStatus').textContent='Ошибка сохранения: '+error.message;
-toast('Не удалось сохранить настройки');
-}
 }else{
-store('ck_settings',settings);
-$('settingsStatus').textContent='Настройки сохранены на этом устройстве.';
-toast('Настройки сохранены');
+store('ck_settings',nextSettings);
 }
+
+settings=nextSettings;
+$('settingsStatus').textContent=cloudMode
+?'Настройки компании сохранены в облаке.'
+:'Настройки сохранены на этом устройстве.';
 updateRateLabels();
 calc();
 $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
+toast(cloudMode?'Настройки компании сохранены':'Настройки сохранены');
+}catch(error){
+$('settingsStatus').textContent='Ошибка сохранения: '+error.message;
+toast('Не удалось сохранить настройки');
+}finally{
+saveButton.disabled=false;
+}
 });
 
 $('clearHistory').addEventListener('click',()=>{
