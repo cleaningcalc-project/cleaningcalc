@@ -520,8 +520,10 @@ async function recordPayment(){
   const storageKey=paymentIdempotencyStorageKey();
   const fingerprintKey=storageKey+'_fingerprint';
   const storedFingerprint=localStorage.getItem(fingerprintKey);
+  const storedKey=localStorage.getItem(storageKey);
   if(!pendingPaymentIdempotencyKey||storedFingerprint!==fingerprint){
-   pendingPaymentIdempotencyKey=storedFingerprint===fingerprint?localStorage.getItem(storageKey):null;
+   // Migrate a pending key from the previous UI version once, then bind it to this exact payload.
+   pendingPaymentIdempotencyKey=storedFingerprint===fingerprint||storedFingerprint===null?storedKey:null;
    if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=crypto.randomUUID();
   }
   localStorage.setItem(storageKey,pendingPaymentIdempotencyKey);
