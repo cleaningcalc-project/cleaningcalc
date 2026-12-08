@@ -1,5 +1,12 @@
 // Cloudflare Pages Function: GET /api/health
 // Confirms the Pages deployment can reach D1 and that the SaaS schema is installed.
+const REQUIRED_CALCULATION_COLUMNS = [
+  "client_name_snapshot",
+  "client_phone_snapshot",
+  "client_city_snapshot",
+];
+const REQUIRED_TRIGGERS = ["prevent_calculation_contact_snapshot_update"];
+
 const REQUIRED_TABLES = [
   "companies",
   "users",
@@ -45,13 +52,23 @@ export async function onRequestGet({ env }) {
     ).all();
     const present = new Set((schema.results || []).map((row) => row.name));
     const schemaReady = REQUIRED_TABLES.every((name) => present.has(name));
+    const [calculationColumns, triggers] = await Promise.all([
+      env.DB.prepare("PRAGMA table_info(calculations)").all(),
+      env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all(),
+    ]);
+    const columnNames = new Set((calculationColumns.results || []).map((row) => row.name));
+    const triggerNames = new Set((triggers.results || []).map((row) => row.name));
+    const calculationSnapshotsReady =
+      REQUIRED_CALCULATION_COLUMNS.every((name) => columnNames.has(name)) &&
+      REQUIRED_TRIGGERS.every((name) => triggerNames.has(name));
+    const ready = schemaReady && calculationSnapshotsReady;
 
     return new Response(
       JSON.stringify({
-        ok: schemaReady,
-        database: schemaReady ? "connected" : "schema_not_ready",
+        ok: ready,
+        database: ready ? "connected" : "schema_not_ready",
       }),
-      { status: schemaReady ? 200 : 503, headers }
+      { status: ready ? 200 : 503, headers }
     );
   } catch {
     return new Response(
