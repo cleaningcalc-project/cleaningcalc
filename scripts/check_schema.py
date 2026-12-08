@@ -229,4 +229,10 @@ violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
     raise SystemExit(f"Foreign key violations: {violations}")
 
-print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger and order integrity passed.")
+rate_limit_indexes = {
+    row[1] for row in connection.execute("PRAGMA index_list('auth_rate_limits')").fetchall()
+}
+if "idx_auth_rate_limits_window_started" not in rate_limit_indexes:
+    raise SystemExit("Missing auth rate-limit cleanup index")
+
+print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger, order integrity and rate-limit cleanup index passed.")
