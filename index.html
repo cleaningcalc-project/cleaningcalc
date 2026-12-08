@@ -442,12 +442,14 @@ function cloudCalculationFingerprint(c){
 }
 async function saveCloudCalculation(c){
  const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
+ // Capture the exact form state before awaiting the network; the user may edit the form meanwhile.
+ const fingerprint=cloudCalculationFingerprint(c);
  const data=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify({
   companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,
   windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||undefined
  })});
  savedCalculationId=data.calculation?.id||null;
- savedCalculationFingerprint=cloudCalculationFingerprint(c);
+ savedCalculationFingerprint=fingerprint;
  if(!savedCalculationId)throw new Error('Сервер не вернул идентификатор расчёта');
  return savedCalculationId;
 }
