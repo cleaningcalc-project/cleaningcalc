@@ -108,6 +108,9 @@ const message = $("message");
 const account = $("account");
 let lastEmail = "";
 const invitationToken = new URLSearchParams(location.search).get("invite") || "";
+let resetToken = new URLSearchParams(location.search).get("reset_password") || "";
+// Remove the one-time secret from the address bar and browser history immediately.
+if (resetToken) history.replaceState({}, "", location.pathname);
 let invitationHandled = false;
 
 function showMessage(text, error = false) {
@@ -189,8 +192,9 @@ resetPasswordForm.addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     const values = Object.fromEntries(new FormData(resetPasswordForm));
-    values.token = new URLSearchParams(location.search).get("reset_password") || "";
+    values.token = resetToken;
     const result = await api("/api/auth/reset-password", values);
+    resetToken = "";
     history.replaceState({}, "", location.pathname);
     showTab("login");
     showMessage(result.message);
@@ -388,7 +392,6 @@ if (invitationToken) {
   registerForm.elements.companyName.required = false;
   showMessage("Вас пригласили в компанию. Укажите почту, на которую пришло приглашение, и создайте пароль.");
 }
-const resetToken = new URLSearchParams(location.search).get("reset_password");
 if (resetToken) {
   loginForm.classList.add("hidden");
   registerForm.classList.add("hidden");
