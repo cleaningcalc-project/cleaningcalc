@@ -164,3 +164,9 @@ test("cloud company settings are committed to the UI only after the API save suc
   assert.ok(handler.includes("saveButton.disabled=false;"));
   assert.ok(handler.includes("catch(error){"));
 });
+
+
+test("calculation history clearly marks legacy rows without a historical contact snapshot", () => {
+  assert.ok(appHtml.includes("contactSnapshotAvailable:row.contactSnapshotAvailable===1||row.contactSnapshotAvailable===true"));
+  assert.ok(appHtml.includes("Исторические контакты не сохранены — показаны текущие данные карточки клиента"));
+});
