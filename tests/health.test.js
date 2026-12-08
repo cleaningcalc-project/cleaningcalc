@@ -52,7 +52,10 @@ test("health rejects a database missing an order or finance table", async () => 
       env: envWithSchema({ tables: REQUIRED.filter((name) => name !== missing) }),
     });
     assert.equal(response.status, 503, `missing ${missing} must fail health check`);
-    assert.deepEqual(await response.json(), { ok: false, database: "schema_not_ready" });
+    const body = await response.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.database, "schema_not_ready");
+    assert.ok(body.missingSchema.tables.includes(missing));
   }
 });
 
@@ -69,12 +72,17 @@ test("health rejects a database without all immutable calculation snapshot colum
       env: envWithSchema({ columns: REQUIRED_COLUMNS.filter((name) => name !== missing) }),
     });
     assert.equal(response.status, 503, `missing ${missing} must fail health check`);
-    assert.deepEqual(await response.json(), { ok: false, database: "schema_not_ready" });
+    const body = await response.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.database, "schema_not_ready");
   }
 });
 
 test("health rejects a database without the snapshot immutability trigger", async () => {
   const response = await onRequestGet({ env: envWithSchema({ triggers: [] }) });
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { ok: false, database: "schema_not_ready" });
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.database, "schema_not_ready");
+  assert.ok(body.missingSchema.triggers.includes("prevent_calculation_contact_snapshot_update"));
 });
