@@ -193,3 +193,10 @@ test("payment retry idempotency is reused only for an identical payment payload"
   assert.ok(appHtml.includes("localStorage.removeItem(fingerprintKey)"));
   assert.ok(appHtml.includes("idempotencyKey:pendingPaymentIdempotencyKey"));
 });
+
+test("password reset token is removed from the URL before user interaction and kept only in memory", () => {
+  assert.ok(authScript.includes('let resetToken = new URLSearchParams(location.search).get("reset_password") || "";'));
+  assert.ok(authScript.includes('if (resetToken) history.replaceState({}, "", location.pathname);'));
+  assert.ok(authScript.includes("values.token = resetToken;"));
+  assert.ok(authScript.includes('resetToken = "";'));
+});
