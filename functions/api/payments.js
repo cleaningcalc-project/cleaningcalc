@@ -161,10 +161,13 @@ export async function onRequestPost({ request, env }) {
   if (!METHODS.has(method)) return json({ error: "invalid_payment_method" }, 400);
   const note = body.note === undefined || body.note === null || body.note === "" ? null : body.note;
   if (note !== null && (typeof note !== "string" || note.trim().length > MAX_NOTE)) return json({ error: "invalid_note" }, 400);
+  const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+  if (idempotencyKey.length < 16 || idempotencyKey.length > 128) return json({ error: "invalid_idempotency_key" }, 400);
+  const normalizedNote = note === null ? null : note.trim();
   const id = crypto.randomUUID();
-  const statement = env.DB.prepare(
-    `INSERT INTO order_payments (id, company_id, order_id, received_by, amount, payment_method, note)
-     SELECT ?, ?, o.id, ?, ?, ?, ?
+  const insert = env.DB.prepare(
+    `INSERT INTO order_payments (id, company_id, order_id, received_by, amount, payment_method, note, idempotency_key)
+     SELECT ?, ?, o.id, ?, ?, ?, ?, ?
        FROM orders o
       WHERE o.id = ? AND o.company_id = ? AND o.status != 'cancelled'
         AND (SELECT COALESCE(SUM(p.amount), 0)
@@ -172,10 +175,22 @@ export async function onRequestPost({ request, env }) {
                LEFT JOIN order_payment_reversals r
                  ON r.company_id = p.company_id AND r.payment_id = p.id
               WHERE p.company_id = o.company_id AND p.order_id = o.id
-                AND r.id IS NULL) + ? <= o.price_amount`
-  ).bind(id, companyId, auth.user.id, amount, method, note === null ? null : note.trim(), orderId, companyId, amount);
-  const results = await env.DB.batch([statement]);
-  const changes = results?.[0]?.meta?.changes;
-  if (changes === 0) return json({ error: "payment_exceeds_balance_or_order_unavailable" }, 409);
-  return json({ ok: true, payment: { id, orderId, amount, paymentMethod: method } }, 201);
+                AND r.id IS NULL) + ? <= o.price_amount
+     ON CONFLICT(company_id, idempotency_key) DO NOTHING`
+  ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, amount);
+  const lookup = env.DB.prepare(
+    `SELECT id, order_id AS orderId, amount, payment_method AS paymentMethod, note, received_by AS receivedBy
+       FROM order_payments WHERE company_id = ? AND idempotency_key = ? LIMIT 1`
+  ).bind(companyId, idempotencyKey);
+  const results = await env.DB.batch([insert, lookup]);
+  const payment = results?.[1]?.results?.[0] || results?.[1]?.[0] || null;
+  if (payment) {
+    const sameRequest = payment.orderId === orderId && payment.amount === amount &&
+      payment.paymentMethod === method && payment.note === normalizedNote &&
+      payment.receivedBy === auth.user.id;
+    if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
+    return json({ ok: true, payment: { id: payment.id, orderId, amount, paymentMethod: method }, replayed: true }, 200);
+  }
+  if (results?.[0]?.meta?.changes === 0) return json({ error: "payment_exceeds_balance_or_order_unavailable" }, 409);
+  return json({ ok: true, payment: { id, orderId, amount, paymentMethod: method }, replayed: false }, 201);
 }
