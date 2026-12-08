@@ -31,6 +31,12 @@ jobs:
               "$PREVIEW_URL/api/health" || true)
             body=$(cat /tmp/health.json 2>/dev/null || true)
 
+            if printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"schema_not_ready"'; then
+              echo "Preview D1 is reachable, but required migrations are missing. Apply the pending Preview migration after confirming the database identity."
+              echo "Health response: $body"
+              exit 1
+            fi
+
             if [ "$http_code" = "200" ] &&
                printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' &&
                printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
