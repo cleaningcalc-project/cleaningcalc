@@ -379,6 +379,9 @@ async function verifyFromLink() {
   showTab("login");
   try {
     await api("/api/auth/verify", { token });
+    // The verification endpoint atomically activates and accepts an invitation
+    // linked to this verification token. Do not submit the same invite again.
+    if (invitationToken) invitationHandled = true;
     if (await loadAccount()) location.replace("/");
   } catch (error) {
     showMessage(errorText(error.message), true);
