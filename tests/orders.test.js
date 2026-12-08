@@ -132,6 +132,39 @@ test("manager assigns an active executor and status becomes assigned atomically"
 });
 
 
+test("calendar order query is bounded to the requested half-open schedule range", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await listOrders({
+    request: request("/api/orders?companyId=company-1&scheduledFrom=1790000000&scheduledTo=1790604800&limit=100"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.match(db.calls[0].sql, /o\\.scheduled_at >= \\? AND o\\.scheduled_at < \\?/);
+  assert.deepEqual(db.calls[0].values, [COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
+});
+
+test("calendar order query rejects incomplete or reversed schedule ranges", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await listOrders({
+    request: request("/api/orders?companyId=company-1&scheduledFrom=1790604800"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_schedule_range" });
+  assert.equal(db.calls.length, 0);
+});
+
+test("creating an order requires a saved calculation and cannot accept a browser price", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", { companyId: COMPANY, priceAmount: 1, address: "СПб" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "calculation_required" });
+  assert.equal(db.batches.length, 0);
+});
+
 test("creating an order from a calculation inherits its customer and server total", async () => {
   const db = makeDb({
     role: "manager",
@@ -141,6 +174,7 @@ test("creating an order from a calculation inherits its customer and server tota
     request: request("/api/orders", "POST", {
       companyId: COMPANY,
       calculationId: "calc-1",
+      priceAmount: 1,
       address: "СПб",
     }),
     env: { DB: db },
