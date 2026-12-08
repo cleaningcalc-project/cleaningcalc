@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession } from "./_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 const METHODS = new Set(["cash", "card", "transfer", "other"]);
@@ -155,6 +155,9 @@ export async function onRequestPost({ request, env }) {
   if (!validId(companyId) || !validId(orderId)) return json({ error: "invalid_payment" }, 400);
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
+  if (!(await rateLimit(env.DB, request, "payments-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   const amount = body.amount;
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 100000000) return json({ error: "invalid_amount" }, 400);
   const method = body.paymentMethod;
