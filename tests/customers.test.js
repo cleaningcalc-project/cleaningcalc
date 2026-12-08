@@ -33,7 +33,7 @@ function makeDb({ role = "owner", companyId = COMPANY, changes = 1 } = {}) {
           return { results: [{ id: "customer-1", name: "Test Client", calculationsCount: 2 }] };
         },
         async run() {
-          if (sql.includes("INSERT INTO auth_rate_limits")) return { success: true, meta: { changes: 1 } };
+          if (sql.includes("auth_rate_limits")) return { success: true, meta: { changes: 1 } };
           calls.push({ kind: "run", sql, values });
           return { success: true, meta: { changes } };
         },
