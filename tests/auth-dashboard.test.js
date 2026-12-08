@@ -182,3 +182,13 @@ test("executor workspace hides calculator, company settings and order creation",
   assert.ok(appHtml.includes("$('orderCreateCard').style.display=!cloudMode||canCalculate?'':'none'"));
   assert.ok(appHtml.includes("showPage(currentRole==='executor'?'orders':'calculator')"));
 });
+
+
+test("payment retry idempotency is reused only for an identical payment payload", () => {
+  assert.ok(appHtml.includes("function paymentIdempotencyFingerprint(orderId,amount,paymentMethod,note)"));
+  assert.ok(appHtml.includes("const storedFingerprint=localStorage.getItem(fingerprintKey)"));
+  assert.ok(appHtml.includes("storedFingerprint!==fingerprint"));
+  assert.ok(appHtml.includes("localStorage.setItem(fingerprintKey,fingerprint)"));
+  assert.ok(appHtml.includes("localStorage.removeItem(fingerprintKey)"));
+  assert.ok(appHtml.includes("idempotencyKey:pendingPaymentIdempotencyKey"));
+});
