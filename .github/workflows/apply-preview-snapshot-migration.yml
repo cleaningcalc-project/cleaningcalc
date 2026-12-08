@@ -21,5 +21,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Apply migration 0011 to the verified Preview database only
+      - name: Apply Preview ledger migrations 0008–0011 to the verified Preview database only
         run: node scripts/apply_preview_snapshot_migration.mjs
