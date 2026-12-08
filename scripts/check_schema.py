@@ -194,8 +194,39 @@ except sqlite3.IntegrityError:
 else:
     raise SystemExit("Cross-company calculation reference in order was incorrectly accepted")
 
+# Payment and reversal history must be append-only, and an order with any payment
+# history must not be physically deleted (including by a future cascading delete).
+for sql, description in [
+    ("UPDATE order_payments SET amount = 600 WHERE id = 'payment-a'", "payment update"),
+    ("DELETE FROM order_payments WHERE id = 'payment-a'", "payment delete"),
+    ("UPDATE order_payment_reversals SET reason = 'Edited reason' WHERE id = 'reversal-a'", "reversal update"),
+    ("DELETE FROM order_payment_reversals WHERE id = 'reversal-a'", "reversal delete"),
+    ("DELETE FROM orders WHERE id = 'order-a'", "order delete with payment history"),
+]:
+    try:
+        connection.execute(sql)
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise SystemExit(f"Immutable ledger protection failed: {description} was allowed")
+
+required_triggers = {
+    "prevent_order_payment_update",
+    "prevent_order_payment_delete",
+    "prevent_order_payment_reversal_update",
+    "prevent_order_payment_reversal_delete",
+    "prevent_order_delete_with_payments",
+}
+actual_triggers = {
+    row[0]
+    for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+}
+missing_triggers = required_triggers - actual_triggers
+if missing_triggers:
+    raise SystemExit(f"Missing immutable ledger triggers: {sorted(missing_triggers)}")
+
 violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
     raise SystemExit(f"Foreign key violations: {violations}")
 
-print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding and order, payment and reversal integrity passed.")
+print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger and order integrity passed.")
