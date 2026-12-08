@@ -12,6 +12,8 @@ This is an engineering checklist for the current Preview branch. It is not a sec
 - Membership checks are performed for company-scoped calculations and settings.
 - D1 composite foreign keys enforce that calculation/customer references belong to the same company.
 - Automated checks cover role permissions, cross-company access, registration, password reset and calculation pricing.
+- Payment and reversal rows are protected by database triggers against update/delete; orders with payment history cannot be physically deleted.
+- Payment creation accepts a client idempotency key backed by a company-scoped unique index, so safe retries can return the original payment.
 
 ## Production blocker: password hashing work factor
 
@@ -63,3 +65,25 @@ Do not merge PR #3 or change Production branch, bindings, secrets or D1 until:
 - Tenant isolation is retested with at least two separate test companies.
 - Password hashing has been upgraded from the Preview compatibility workaround and reviewed.
 - A final review confirms that Production still points to the intended Production D1 and branch.
+
+## Operational blocker: backup and restore evidence
+
+The repository does not currently define a scheduled D1 backup/export workflow, a retention policy, or an automated restore drill. This is a repository finding only; it does not prove that no backup or Time Travel configuration exists in the Cloudflare account.
+
+Before Production:
+1. Confirm which D1 backup and point-in-time recovery features are enabled for the actual Production database in Cloudflare.
+2. Record recovery objectives: acceptable data-loss window (RPO) and time to restore service (RTO).
+3. Document who can initiate and approve a restore, and how the restored database is validated.
+4. Perform a restore into a separate, isolated test D1 database; never test recovery by overwriting Production.
+5. Verify tenant isolation, users/memberships, calculations, orders, payments, reversal history and migration compatibility after restore.
+6. Keep backup access and exported files restricted; do not commit database exports or customer data to GitHub.
+
+A successful local SQLite migration test is not a backup, and a healthy /api/health response is not proof that data can be restored.
+
+## Migration rollout note
+
+The current working branch adds migrations 0008 and 0009. They are included in local SQLite CI checks, but this does not prove they have been applied to the remote Preview D1 database. Apply them only to the dedicated Preview database after confirming its identity, then test payment retry behavior there. Do not apply them to Production as part of this review.
+
+## Email sender evidence must be reconfirmed
+
+The repository contains different historical statements about Resend: the Cloudflare setup guide records a verified sender domain on 2026-12-05, while earlier readiness notes describe a testing-mode restriction. Neither document alone proves current end-to-end delivery. Before release, send a fresh verification message to a controlled test mailbox and confirm receipt, link validity and the resulting account/session flow.
