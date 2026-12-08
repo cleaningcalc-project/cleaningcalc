@@ -33,9 +33,8 @@ jobs:
 
             if printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"schema_not_ready"' &&
                printf '%s' "$body" | grep -Eq '"missingSchema"[[:space:]]*:'; then
-              echo "Preview D1 is reachable, but required migrations are missing. Apply the pending Preview migration after confirming the database identity."
-              echo "Health response: $body"
-              exit 1
+              echo "Preview D1 is reachable; waiting for the dedicated migration workflow to finish."
+              echo "Current schema diagnostics: $body"
             fi
 
             if [ "$http_code" = "200" ] &&
