@@ -139,7 +139,7 @@ test("calendar order query is bounded to the requested half-open schedule range"
     env: { DB: db },
   });
   assert.equal(response.status, 200);
-  assert.match(db.calls[0].sql, /o\\.scheduled_at >= \\? AND o\\.scheduled_at < \\?/);
+  assert.match(db.calls[0].sql, /o\.scheduled_at >= \? AND o\.scheduled_at < \?/);
   assert.deepEqual(db.calls[0].values, [COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
 });
 
