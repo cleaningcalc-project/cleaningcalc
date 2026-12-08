@@ -8,8 +8,12 @@ const REQUIRED = [
   "auth_rate_limits", "password_reset_tokens", "orders", "order_events",
   "order_payments", "order_payment_reversals",
 ];
+const REQUIRED_COLUMNS = [
+  "client_name_snapshot", "client_phone_snapshot", "client_city_snapshot",
+];
+const REQUIRED_TRIGGERS = ["prevent_calculation_contact_snapshot_update"];
 
-function envWithTables(tables) {
+function envWithSchema({ tables = REQUIRED, columns = REQUIRED_COLUMNS, triggers = REQUIRED_TRIGGERS } = {}) {
   return {
     DB: {
       prepare(sql) {
@@ -19,7 +23,16 @@ function envWithTables(tables) {
             return null;
           },
           async all() {
-            return { results: tables.map((name) => ({ name })) };
+            if (sql.includes("sqlite_master") && sql.includes("type = 'table'")) {
+              return { results: tables.map((name) => ({ name })) };
+            }
+            if (sql === "PRAGMA table_info(calculations)") {
+              return { results: columns.map((name) => ({ name })) };
+            }
+            if (sql.includes("sqlite_master") && sql.includes("type = 'trigger'")) {
+              return { results: triggers.map((name) => ({ name })) };
+            }
+            return { results: [] };
           },
         };
       },
@@ -28,7 +41,7 @@ function envWithTables(tables) {
 }
 
 test("health reports schema ready only when all SaaS, order and finance tables exist", async () => {
-  const response = await onRequestGet({ env: envWithTables(REQUIRED) });
+  const response = await onRequestGet({ env: envWithSchema() });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, database: "connected" });
 });
@@ -36,7 +49,7 @@ test("health reports schema ready only when all SaaS, order and finance tables e
 test("health rejects a database missing an order or finance table", async () => {
   for (const missing of ["orders", "order_events", "order_payments", "order_payment_reversals"]) {
     const response = await onRequestGet({
-      env: envWithTables(REQUIRED.filter((name) => name !== missing)),
+      env: envWithSchema({ tables: REQUIRED.filter((name) => name !== missing) }),
     });
     assert.equal(response.status, 503, `missing ${missing} must fail health check`);
     assert.deepEqual(await response.json(), { ok: false, database: "schema_not_ready" });
@@ -47,4 +60,21 @@ test("health reports an unconfigured database", async () => {
   const response = await onRequestGet({ env: {} });
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { ok: false, database: "not_configured" });
+});
+
+
+test("health rejects a database without all immutable calculation snapshot columns", async () => {
+  for (const missing of REQUIRED_COLUMNS) {
+    const response = await onRequestGet({
+      env: envWithSchema({ columns: REQUIRED_COLUMNS.filter((name) => name !== missing) }),
+    });
+    assert.equal(response.status, 503, `missing ${missing} must fail health check`);
+    assert.deepEqual(await response.json(), { ok: false, database: "schema_not_ready" });
+  }
+});
+
+test("health rejects a database without the snapshot immutability trigger", async () => {
+  const response = await onRequestGet({ env: envWithSchema({ triggers: [] }) });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, database: "schema_not_ready" });
 });
