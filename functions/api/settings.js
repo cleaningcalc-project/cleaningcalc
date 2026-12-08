@@ -97,16 +97,31 @@ export async function onRequestPut({ request, env }) {
     return json({ error: "invalid_company_profile" }, 400);
   }
 
-  await env.DB.batch([
+  const statements = [
     env.DB.prepare(
       `UPDATE company_settings
           SET rates_json = ?, extras_json = ?, valid_days = ?, updated_at = unixepoch()
         WHERE company_id = ?`
     ).bind(JSON.stringify(cleanRates), JSON.stringify(cleanExtras), validDays, companyId),
-    ...(companyName !== null ? [env.DB.prepare(
-      "UPDATE companies SET name = ?, city = ?, phone = ?, updated_at = unixepoch() WHERE id = ?"
-    ).bind(companyName, companyCity || null, companyPhone || null, companyId)] : []),
-  ]);
+  ];
+  if (companyName !== null) {
+    statements.push(env.DB.prepare(
+      `UPDATE companies
+          SET name = ?,
+              city = CASE WHEN ? = 1 THEN ? ELSE city END,
+              phone = CASE WHEN ? = 1 THEN ? ELSE phone END,
+              updated_at = unixepoch()
+        WHERE id = ?`
+    ).bind(
+      companyName,
+      Object.prototype.hasOwnProperty.call(company, "city") ? 1 : 0,
+      companyCity || null,
+      Object.prototype.hasOwnProperty.call(company, "phone") ? 1 : 0,
+      companyPhone || null,
+      companyId
+    ));
+  }
+  await env.DB.batch(statements);
 
   return json({ ok: true, settings: { rates: cleanRates, extras: cleanExtras, validDays } });
 }
