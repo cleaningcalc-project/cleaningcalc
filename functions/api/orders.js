@@ -41,6 +41,20 @@ export async function onRequestGet({ request, env }) {
   const status = url.searchParams.get("status") || "";
   if (status && !STATUSES.has(status)) return json({ error: "invalid_status" }, 400);
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
+  const scheduledFrom = url.searchParams.get("scheduledFrom");
+  const scheduledTo = url.searchParams.get("scheduledTo");
+  let scheduleFilter = "";
+  const queryValues = [companyId, status, status, executor ? 1 : 0, auth.user.id];
+  if (scheduledFrom !== null || scheduledTo !== null) {
+    const start = scheduledFrom === null ? NaN : Number(scheduledFrom);
+    const end = scheduledTo === null ? NaN : Number(scheduledTo);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+      return json({ error: "invalid_schedule_range" }, 400);
+    }
+    scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
+    queryValues.push(start, end);
+  }
+  queryValues.push(limit);
   const rows = await env.DB.prepare(
     `SELECT o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
@@ -66,9 +80,10 @@ export async function onRequestGet({ request, env }) {
       WHERE o.company_id = ?
         AND (? = '' OR o.status = ?)
         AND (? = 0 OR o.assigned_to = ?)
+        ${scheduleFilter}
       ORDER BY o.scheduled_at IS NULL, o.scheduled_at, o.created_at DESC
       LIMIT ?`
-  ).bind(companyId, status, status, executor ? 1 : 0, auth.user.id, limit).all();
+  ).bind(...queryValues).all();
   return json({ orders: rows.results || [] });
 }
 
@@ -87,11 +102,10 @@ export async function onRequestPost({ request, env }) {
   const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
   if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
   if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
-  const price = body.priceAmount === undefined ? 0 : Number(body.priceAmount);
-  if (!Number.isSafeInteger(price) || price < 0 || price > 100000000) return json({ error: "invalid_price" }, 400);
   let customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
   const calculationId = body.calculationId == null || body.calculationId === "" ? null : String(body.calculationId);
-  if ((customerId && !validId(customerId)) || (calculationId && !validId(calculationId))) return json({ error: "invalid_order" }, 400);
+  if (!calculationId) return json({ error: "calculation_required" }, 400);
+  if ((customerId && !validId(customerId)) || !validId(calculationId)) return json({ error: "invalid_order" }, 400);
   if (customerId) {
     const row = await env.DB.prepare("SELECT id FROM customers WHERE id = ? AND company_id = ?").bind(customerId, companyId).first();
     if (!row) return json({ error: "customer_not_found" }, 404);
@@ -100,13 +114,13 @@ export async function onRequestPost({ request, env }) {
   if (calculationId) {
     calculation = await env.DB.prepare("SELECT id, customer_id, total_amount FROM calculations WHERE id = ? AND company_id = ?").bind(calculationId, companyId).first();
     if (!calculation) return json({ error: "calculation_not_found" }, 404);
-    if (customerId && calculation.customer_id && calculation.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
+    if (customerId && calculation.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
     if (!customerId) customerId = calculation.customer_id || null;
   }
   const id = crypto.randomUUID();
   const statements = [
     env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)")
-      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, calculation ? Number(calculation.total_amount || 0) : price),
+      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, Number(calculation.total_amount || 0)),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
   ];
   await env.DB.batch(statements);
