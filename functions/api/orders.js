@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession } from "./_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
@@ -97,6 +97,9 @@ export async function onRequestPost({ request, env }) {
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
   if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+  if (!(await rateLimit(env.DB, request, "orders-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   const address = cleanText(body.address, MAX_ADDRESS);
   const notes = cleanText(body.notes, MAX_NOTES);
   const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
@@ -137,6 +140,9 @@ export async function onRequestPatch({ request, env }) {
   if (!validId(companyId) || !validId(orderId)) return json({ error: "invalid_order_id" }, 400);
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
+  if (!(await rateLimit(env.DB, request, "orders-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   const current = await env.DB.prepare(
     `SELECT o.id, o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
             COALESCE((
