@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession } from "../_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, rateLimit } from "../_lib/auth.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 async function access(request, env, companyId) {
@@ -22,6 +22,9 @@ export async function onRequestPost({ request, env }) {
       reason.length < 3 || reason.length > 500) return json({ error: "invalid_reversal" }, 400);
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
+  if (!(await rateLimit(env.DB, request, "payments-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   const result = await env.DB.batch([env.DB.prepare(
     `INSERT INTO order_payment_reversals (id, company_id, payment_id, reversed_by, reason)
      SELECT ?, p.company_id, p.id, ?, ?
