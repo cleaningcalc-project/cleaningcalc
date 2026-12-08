@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession } from "./_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 
 const TYPES = new Set(["regular", "general", "after"]);
 const EXTRA_KEYS = ["windows", "fridge", "oven", "balcony", "ironing", "supplies"];
@@ -54,6 +54,9 @@ export async function onRequestPost({ request, env }) {
   const member = await membership(env.DB, user.id, companyId);
   if (!member || !["owner", "administrator", "manager"].includes(member.role)) {
     return json({ error: "forbidden" }, 403);
+  }
+  if (!(await rateLimit(env.DB, request, "calculations-write", 60, 900, `company:${companyId}:user:${user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
   }
 
   const type = String(body.type || "");
