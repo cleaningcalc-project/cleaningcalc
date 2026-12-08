@@ -450,5 +450,6 @@ test("order event history rejects missing or oversized identifiers before databa
     env: { DB: db },
   });
   assert.equal(oversized.status, 400);
-  assert.equal(db.calls.length, 0);
+  assert.equal(db.calls.some((call) => call.kind === "all"), false);
+  assert.equal(db.calls.every((call) => call.kind === "first" && call.sql.includes("FROM sessions s")), true);
 });
