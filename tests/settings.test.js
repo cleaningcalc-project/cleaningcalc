@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { onRequestGet } from "../functions/api/settings.js";
+import { onRequestGet, onRequestPut } from "../functions/api/settings.js";
 
 const USER = { id: "user-1", email: "owner@example.test", full_name: "Test Owner" };
 const COMPANY = "company-1";
 
 function makeDb({ rates = '{"regular":90}', extras = '{"windows":350}', role = "owner" } = {}) {
   const calls = [];
+  const batches = [];
   return {
     calls,
+    batches,
+    async batch(statements) { batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); },
     prepare(sql) {
       let values = [];
       const statement = {
@@ -82,4 +85,79 @@ test("settings remain inaccessible to users outside the selected company", async
     } },
   });
   assert.equal(response.status, 403);
+});
+
+
+function putRequest(body, { origin = "https://preview.example.test" } = {}) {
+  const headers = { "Content-Type": "application/json", Cookie: "__Host-ck_session=test-session" };
+  if (origin) headers.Origin = origin;
+  return new Request("https://preview.example.test/api/settings", {
+    method: "PUT", headers, body: JSON.stringify(body),
+  });
+}
+
+const VALID_SETTINGS = {
+  companyId: COMPANY,
+  rates: { regular: 90, general: 160, after: 220 },
+  extras: { windows: 350, fridge: 700, oven: 800, balcony: 900, ironing: 600, supplies: 400 },
+  validDays: 7,
+};
+
+test("owner can save company settings and the API writes settings atomically", async () => {
+  const db = makeDb();
+  const response = await onRequestPut({
+    request: putRequest({ ...VALID_SETTINGS, company: { name: "New name", city: "СПб", phone: "+79990000000" } }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 2);
+  assert.match(db.batches[0][0].sql, /UPDATE company_settings/);
+  assert.match(db.batches[0][1].sql, /UPDATE companies/);
+});
+
+test("managers and executors cannot change company settings", async () => {
+  for (const role of ["manager", "executor"]) {
+    const db = makeDb({ role });
+    const response = await onRequestPut({
+      request: putRequest(VALID_SETTINGS),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 403);
+    assert.equal(db.batches.length, 0);
+  }
+});
+
+test("partial company profile updates preserve omitted city and phone fields", async () => {
+  const db = makeDb();
+  const response = await onRequestPut({
+    request: putRequest({ ...VALID_SETTINGS, company: { name: "Renamed company" } }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const companyUpdate = db.batches[0][1];
+  assert.match(companyUpdate.sql, /city = CASE WHEN \? = 1 THEN \? ELSE city END/);
+  assert.match(companyUpdate.sql, /phone = CASE WHEN \? = 1 THEN \? ELSE phone END/);
+  assert.deepEqual(companyUpdate.values, ["Renamed company", 0, null, 0, null, COMPANY]);
+});
+
+test("company profile fields can still be explicitly cleared", async () => {
+  const db = makeDb();
+  const response = await onRequestPut({
+    request: putRequest({ ...VALID_SETTINGS, company: { name: "Renamed company", city: "", phone: "" } }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const companyUpdate = db.batches[0][1];
+  assert.deepEqual(companyUpdate.values, ["Renamed company", 1, null, 1, null, COMPANY]);
+});
+
+test("settings writes reject requests without a same-origin header", async () => {
+  const db = makeDb();
+  const response = await onRequestPut({
+    request: putRequest(VALID_SETTINGS, { origin: null }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
 });
