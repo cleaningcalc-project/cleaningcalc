@@ -146,3 +146,19 @@ test("an unauthenticated session is treated as signed out, not as a cloud connec
   assert.ok(appHtml.includes("error.status=response.status"));
   assert.ok(appHtml.includes("if(error?.status===401||error?.message==='unauthorized')return;"));
 });
+
+
+test("cloud company settings are committed to the UI only after the API save succeeds", () => {
+  const start = appHtml.indexOf("$('saveSettings').addEventListener('click',async()=>{");
+  const end = appHtml.indexOf("$('clearHistory').addEventListener('click'", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("const nextSettings={"));
+  assert.ok(handler.includes("await apiRequest('/api/settings'"));
+  assert.ok(handler.includes("settings=nextSettings;"));
+  assert.ok(handler.indexOf("await apiRequest('/api/settings'") < handler.indexOf("settings=nextSettings;"));
+  assert.ok(handler.includes("saveButton.disabled=true;"));
+  assert.ok(handler.includes("finally{"));
+  assert.ok(handler.includes("saveButton.disabled=false;"));
+  assert.ok(handler.includes("catch(error){"));
+});
