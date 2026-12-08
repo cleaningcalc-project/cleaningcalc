@@ -200,3 +200,13 @@ test("password reset token is removed from the URL before user interaction and k
   assert.ok(authScript.includes("values.token = resetToken;"));
   assert.ok(authScript.includes('resetToken = "";'));
 });
+
+
+test("invitation verification does not submit an already accepted invitation a second time", () => {
+  const verifyStart = authScript.indexOf("async function verifyFromLink()");
+  const verifyEnd = authScript.indexOf("\n}\n\nif (invitationToken)", verifyStart);
+  const verifyHandler = authScript.slice(verifyStart, verifyEnd);
+  assert.ok(verifyHandler.includes('await api("/api/auth/verify", { token });'));
+  assert.ok(verifyHandler.includes("if (invitationToken) invitationHandled = true;"));
+  assert.ok(verifyHandler.indexOf("invitationHandled = true;") < verifyHandler.indexOf("if (await loadAccount())"));
+});
