@@ -58,15 +58,18 @@ export async function onRequestGet({ env }) {
     ]);
     const columnNames = new Set((calculationColumns.results || []).map((row) => row.name));
     const triggerNames = new Set((triggers.results || []).map((row) => row.name));
-    const calculationSnapshotsReady =
-      REQUIRED_CALCULATION_COLUMNS.every((name) => columnNames.has(name)) &&
-      REQUIRED_TRIGGERS.every((name) => triggerNames.has(name));
-    const ready = schemaReady && calculationSnapshotsReady;
+    const missingSchema = {
+      tables: REQUIRED_TABLES.filter((name) => !present.has(name)),
+      calculationColumns: REQUIRED_CALCULATION_COLUMNS.filter((name) => !columnNames.has(name)),
+      triggers: REQUIRED_TRIGGERS.filter((name) => !triggerNames.has(name)),
+    };
+    const ready = Object.values(missingSchema).every((items) => items.length === 0);
 
     return new Response(
       JSON.stringify({
         ok: ready,
         database: ready ? "connected" : "schema_not_ready",
+        ...(ready ? {} : { missingSchema }),
       }),
       { status: ready ? 200 : 503, headers }
     );
