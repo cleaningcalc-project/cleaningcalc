@@ -17,7 +17,8 @@ function makeDb({ rates = '{"regular":90}', extras = '{"windows":350}', role = "
       let values = [];
       const statement = {
         sql,
-        bind(...args) { values = args; return statement; },
+        values,
+        bind(...args) { values = args; statement.values = args; return statement; },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships")) return values[0] === USER.id && values[1] === COMPANY ? { role } : null;
