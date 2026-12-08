@@ -79,6 +79,10 @@ if connection.execute(
 ).fetchone():
     raise SystemExit("Deleting an invitation did not clean up its verification token")
 connection.execute(
+    """INSERT INTO customers (id, company_id, name, phone, city, created_by)
+       VALUES ('customer-a', 'company-a', 'Client Before', '+79990000001', 'СПб', 'user-a')"""
+)
+connection.execute(
     "INSERT INTO customers (id, company_id, created_by) VALUES ('customer-b', 'company-b', 'user-b')"
 )
 
@@ -97,11 +101,34 @@ else:
 
 connection.execute(
     """INSERT INTO calculations
-       (id, company_id, created_by, cleaning_type, area,
-        base_amount, extras_amount, adjustment_amount, total_amount)
-       VALUES ('good-calculation', 'company-a', 'user-a',
-               'regular', 50, 4500, 0, 0, 4500)"""
+       (id, company_id, created_by, customer_id, cleaning_type, area,
+        base_amount, extras_amount, adjustment_amount, total_amount,
+        client_name_snapshot, client_phone_snapshot, client_city_snapshot)
+       VALUES ('good-calculation', 'company-a', 'user-a', 'customer-a',
+               'regular', 50, 4500, 0, 0, 4500,
+               'Client Before', '+79990000001', 'СПб')"""
 )
+
+# A later edit to the customer card must not rewrite historical calculation contacts.
+connection.execute(
+    """UPDATE customers SET name = 'Client After', phone = '+79990000002', city = 'Пушкин'
+       WHERE id = 'customer-a' AND company_id = 'company-a'"""
+)
+snapshot = connection.execute(
+    """SELECT client_name_snapshot, client_phone_snapshot, client_city_snapshot
+       FROM calculations WHERE id = 'good-calculation'"""
+).fetchone()
+if snapshot != ('Client Before', '+79990000001', 'СПб'):
+    raise SystemExit(f"Customer edits changed a historical calculation snapshot: {snapshot}")
+
+try:
+    connection.execute(
+        "UPDATE calculations SET client_name_snapshot = 'Tampered' WHERE id = 'good-calculation'"
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Calculation contact snapshot was mutable after creation")
 
 violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
@@ -216,6 +243,7 @@ required_triggers = {
     "prevent_order_payment_reversal_update",
     "prevent_order_payment_reversal_delete",
     "prevent_order_delete_with_payments",
+    "prevent_calculation_contact_snapshot_update",
 }
 actual_triggers = {
     row[0]
@@ -235,4 +263,4 @@ rate_limit_indexes = {
 if "idx_auth_rate_limits_window_started" not in rate_limit_indexes:
     raise SystemExit("Missing auth rate-limit cleanup index")
 
-print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger, order integrity and rate-limit cleanup index passed.")
+print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger, calculation contact snapshots, order integrity and rate-limit cleanup index passed.")
