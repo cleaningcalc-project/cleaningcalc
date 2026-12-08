@@ -75,6 +75,7 @@ test("health rejects a database without all immutable calculation snapshot colum
     const body = await response.json();
     assert.equal(body.ok, false);
     assert.equal(body.database, "schema_not_ready");
+    assert.ok(body.missingSchema.calculationColumns.includes(missing));
   }
 });
 
