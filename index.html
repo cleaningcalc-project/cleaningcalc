@@ -86,8 +86,8 @@ main{padding:24px 0 50px}
 <div class="wrap nav">
 <div class="brand"><div class="logo">К</div><span id="brandTitle">КлинингКальк</span></div>
 <nav class="tabs">
-<button class="tab active" data-page="calculator">Калькулятор</button>
-<button class="tab" data-page="cabinet">Мой кабинет</button>
+<button class="tab active" data-page="calculator" id="calculatorTab">Калькулятор</button>
+<button class="tab" data-page="cabinet" id="cabinetTab">Мой кабинет</button>
 <button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
 <button class="tab" data-page="orders" id="ordersTab" style="display:none">Заказы</button>
 <button class="tab" data-page="finance" id="financeTab" style="display:none">Финансы</button>
@@ -772,18 +772,21 @@ const administratorOption=$('inviteRole')?.querySelector('option[value="administ
 if(administratorOption) administratorOption.disabled=currentRole!=='owner';
 if(currentRole!=='owner' && $('inviteRole')?.value==='administrator') $('inviteRole').value='manager';
 const canCalculate=['owner','administrator','manager'].includes(currentRole);
+$('calculatorTab').style.display=!cloudMode||canCalculate?'':'none';
+$('cabinetTab').style.display=!cloudMode||canManage?'':'none';
 $('ordersTab').style.display=cloudMode?'':'none';
 $('financeTab').style.display=cloudMode&&canCalculate?'':'none';
-if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator');
 $('customersTab').style.display=cloudMode&&canCalculate?'':'none';
-if(!canCalculate && $('customers').classList.contains('active'))showPage('calculator');
+$('orderCreateCard').style.display=!cloudMode||canCalculate?'':'none';
+if(!canCalculate){
+ if($('finance').classList.contains('active')||$('customers').classList.contains('active')||$('history').classList.contains('active'))showPage(currentRole==='executor'?'orders':'calculator');
+}
+if(!canManage && $('cabinet').classList.contains('active'))showPage(currentRole==='executor'?'orders':'calculator');
 $('saveSettings').style.display=canManage?'':'none';
 $('teamCard').style.display=cloudMode&&canManage?'':'none';
 $('save').style.display=canCalculate?'':'none';
 const historyTab=document.querySelector('[data-page="history"]');
 if(historyTab)historyTab.style.display=canCalculate?'':'none';
-if(!canCalculate && $('history').classList.contains('active'))showPage('calculator');
-if(currentRole==='executor')$('ordersTab').style.display=cloudMode?'':'none';
 }
 
 function toast(t){
