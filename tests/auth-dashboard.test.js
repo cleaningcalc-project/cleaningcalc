@@ -25,7 +25,9 @@ test("successful login and email verification open the app after loading the acc
   const loginEnd = authScript.indexOf('registerForm.addEventListener("submit"');
   const loginHandler = authScript.slice(loginStart, loginEnd);
   assert.ok(loginHandler.includes('if (await loadAccount()) location.replace("/");'));
-  assert.ok(authScript.includes('await api("/api/auth/verify", { token });\n    if (await loadAccount()) location.replace("/");'));
+  assert.ok(authScript.includes('await api("/api/auth/verify", { token });'));
+  assert.ok(authScript.includes("if (invitationToken) invitationHandled = true;"));
+  assert.ok(authScript.includes('if (await loadAccount()) location.replace("/");'));
 });
 
 test("calculator is the default application page and company settings remain available", () => {
