@@ -85,12 +85,13 @@ export async function onRequestPost({ request, env }) {
   if (!Number.isFinite(rate) || rate <= 0) return json({ error: "invalid_company_rate" }, 500);
 
   const requestedExtras = body.extras && typeof body.extras === "object" ? body.extras : {};
+  if (requestedExtras.windows === true && windowsCount < 1) {
+    return json({ error: "invalid_calculation_parameters" }, 400);
+  }
   const items = [];
   let extrasAmount = 0;
   for (const key of EXTRA_KEYS) {
-    const selected = key === "windows"
-      ? requestedExtras.windows === true && windowsCount > 0
-      : requestedExtras[key] === true;
+    const selected = requestedExtras[key] === true;
     if (!selected) continue;
     const unitPrice = Number(prices[key]);
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
