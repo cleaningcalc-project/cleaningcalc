@@ -384,6 +384,7 @@ extraKeys:extras.map(x=>x.key),
 client:row.client||'',
 phone:row.phone||'',
 city:row.city||'',
+contactSnapshotAvailable:row.contactSnapshotAvailable===1||row.contactSnapshotAvailable===true,
 date:new Date(Number(row.createdAt)*1000).toLocaleString('ru-RU')
 };
 }
@@ -910,7 +911,8 @@ strong.textContent=(r.client||'Без имени')+' — '+rub(r.total);
 
 let small=document.createElement('small');
 small.textContent=r.date+' · '+labels[r.type]+' · '+r.area+' м²'+
-(r.extraKeys.includes('windows')?' · Окон: '+(r.windowsCount||1):'');
+(r.extraKeys.includes('windows')?' · Окон: '+(r.windowsCount||1):'')+
+(r.contactSnapshotAvailable===false?' · Исторические контакты не сохранены — показаны текущие данные карточки клиента':'');
 
 left.append(strong,small);
 
