@@ -503,6 +503,9 @@ async function loadFinance(){
 }
 let pendingPaymentIdempotencyKey=null;
 function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
+function paymentIdempotencyFingerprint(orderId,amount,paymentMethod,note){
+ return JSON.stringify({companyId:currentCompanyId,orderId,amount,paymentMethod,note});
+}
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
  try{
@@ -511,14 +514,25 @@ async function recordPayment(){
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=localStorage.getItem(paymentIdempotencyStorageKey())||crypto.randomUUID();
-  localStorage.setItem(paymentIdempotencyStorageKey(),pendingPaymentIdempotencyKey);
+  const paymentMethod=$('paymentMethod').value;
+  const note=$('paymentNote').value.trim();
+  const fingerprint=paymentIdempotencyFingerprint(balance.orderId,amount,paymentMethod,note);
+  const storageKey=paymentIdempotencyStorageKey();
+  const fingerprintKey=storageKey+'_fingerprint';
+  const storedFingerprint=localStorage.getItem(fingerprintKey);
+  if(!pendingPaymentIdempotencyKey||storedFingerprint!==fingerprint){
+   pendingPaymentIdempotencyKey=storedFingerprint===fingerprint?localStorage.getItem(storageKey):null;
+   if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=crypto.randomUUID();
+  }
+  localStorage.setItem(storageKey,pendingPaymentIdempotencyKey);
+  localStorage.setItem(fingerprintKey,fingerprint);
   await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
-   note:$('paymentNote').value.trim(),idempotencyKey:pendingPaymentIdempotencyKey
+   companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod,
+   note,idempotencyKey:pendingPaymentIdempotencyKey
   })});
   pendingPaymentIdempotencyKey=null;
-  localStorage.removeItem(paymentIdempotencyStorageKey());
+  localStorage.removeItem(storageKey);
+  localStorage.removeItem(fingerprintKey);
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
   toast('Оплата зарегистрирована');
   try{await loadFinance();}
