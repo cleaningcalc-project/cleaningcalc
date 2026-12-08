@@ -4,7 +4,7 @@ import { onRequestGet, onRequestPost } from "../functions/api/payments.js";
 
 const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
 const COMPANY = "company-1";
-function makeDb({ role = "manager", changes = 1, assigned = true } = {}) {
+function makeDb({ role = "manager", changes = 1, assigned = true, existingPayment = null } = {}) {
   const calls = [], batches = [];
   return {
     calls, batches,
@@ -27,7 +27,7 @@ function makeDb({ role = "manager", changes = 1, assigned = true } = {}) {
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return [{ meta: { changes } }]; },
+    async batch(statements) { batches.push(statements); return [{ meta: { changes } }, { results: existingPayment ? [existingPayment] : [] }]; },
   };
 }
 function request(path, method = "GET", body) {
@@ -83,27 +83,65 @@ test("executor cannot view payment history for another employee's order", async 
 test("manager can record a payment with an atomic outstanding-balance condition", async () => {
   const db = makeDb();
   const response = await onRequestPost({ request: request("/api/payments", "POST", {
-    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer", note: "Аванс",
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer", note: "Аванс", idempotencyKey: "payment-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 201);
   assert.equal(db.batches.length, 1);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payments/);
   assert.match(db.batches[0][0].sql, /SUM\(p.amount\)/);
-  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "order-1", COMPANY, 5000]);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000]);
+});
+
+test("retrying the same payment key returns the original payment without a second write", async () => {
+  const db = makeDb({ changes: 0, existingPayment: {
+    id: "payment-original", orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    note: "Аванс", receivedBy: USER.id,
+  } });
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    note: "Аванс", idempotencyKey: "payment-request-123456",
+  }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.payment.id, "payment-original");
+  assert.equal(body.replayed, true);
+});
+
+test("reusing a payment idempotency key with different details is rejected", async () => {
+  const db = makeDb({ changes: 0, existingPayment: {
+    id: "payment-original", orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    note: "Аванс", receivedBy: USER.id,
+  } });
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 4000, paymentMethod: "transfer",
+    note: "Аванс", idempotencyKey: "payment-request-123456",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "idempotency_key_conflict" });
+});
+
+test("payment writes require a valid idempotency key", async () => {
+  const db = makeDb();
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 100, paymentMethod: "cash",
+  }), env: { DB: db } });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_idempotency_key" });
+  assert.equal(db.batches.length, 0);
 });
 
 test("payment exceeding remaining balance is rejected", async () => {
   const db = makeDb({ changes: 0 });
   const response = await onRequestPost({ request: request("/api/payments", "POST", {
-    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "cash",
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "cash", idempotencyKey: "payment-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 409);
 });
 
 test("invalid payment amount and method are rejected without writes", async () => {
   for (const body of [
-    { companyId: COMPANY, orderId: "order-1", amount: 0, paymentMethod: "cash" },
-    { companyId: COMPANY, orderId: "order-1", amount: 100, paymentMethod: "crypto" },
+    { companyId: COMPANY, orderId: "order-1", amount: 0, paymentMethod: "cash", idempotencyKey: "payment-request-123456" },
+    { companyId: COMPANY, orderId: "order-1", amount: 100, paymentMethod: "crypto", idempotencyKey: "payment-request-123456" },
   ]) {
     const db = makeDb();
     const response = await onRequestPost({ request: request("/api/payments", "POST", body), env: { DB: db } });
@@ -116,7 +154,7 @@ test("payment writes require same-origin request", async () => {
   const db = makeDb();
   const req = new Request("https://preview.example.test/api/payments", {
     method: "POST", headers: { Cookie: "__Host-ck_session=session", "Content-Type": "application/json" },
-    body: JSON.stringify({ companyId: COMPANY, orderId: "order-1", amount: 100, paymentMethod: "cash" }),
+    body: JSON.stringify({ companyId: COMPANY, orderId: "order-1", amount: 100, paymentMethod: "cash", idempotencyKey: "payment-request-123456" }),
   });
   const response = await onRequestPost({ request: req, env: { DB: db } });
   assert.equal(response.status, 403);
