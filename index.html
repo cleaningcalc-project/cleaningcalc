@@ -499,6 +499,7 @@ async function loadFinance(){
  (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
 }
 let pendingPaymentIdempotencyKey=null;
+function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
  try{
@@ -507,12 +508,14 @@ async function recordPayment(){
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=crypto.randomUUID();
+  if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=localStorage.getItem(paymentIdempotencyStorageKey())||crypto.randomUUID();
+  localStorage.setItem(paymentIdempotencyStorageKey(),pendingPaymentIdempotencyKey);
   await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
    companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
    note:$('paymentNote').value.trim(),idempotencyKey:pendingPaymentIdempotencyKey
   })});
   pendingPaymentIdempotencyKey=null;
+  localStorage.removeItem(paymentIdempotencyStorageKey());
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
   toast('Оплата зарегистрирована');
   try{await loadFinance();}
