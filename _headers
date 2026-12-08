@@ -1,10 +1,4 @@
 /*
-  Baseline browser security headers for Cloudflare Pages.
-  A restrictive Content-Security-Policy is intentionally deferred until inline
-  scripts/styles in the current HTML are refactored or a nonce/hash policy is tested.
-  This avoids silently breaking the calculator and account UI.
-  X-Frame-Options is retained for older browsers; frame-ancestors can replace it
-  when a tested CSP is introduced.
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
