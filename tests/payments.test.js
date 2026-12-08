@@ -24,6 +24,7 @@ function makeDb({ role = "manager", changes = 1, assigned = true, existingPaymen
           return null;
         },
         async all() { calls.push({ sql, values }); return { results: [{ id: "payment-1", amount: 5000 }] }; },
+        async run() { calls.push({ sql, values }); return { success: true, meta: { changes: 1 } }; },
       };
       return stmt;
     },
