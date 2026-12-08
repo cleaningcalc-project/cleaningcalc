@@ -498,6 +498,7 @@ async function loadFinance(){
  if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
  (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
 }
+let pendingPaymentIdempotencyKey=null;
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
  try{
@@ -506,10 +507,17 @@ async function recordPayment(){
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,note:$('paymentNote').value.trim()})});
+  if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=crypto.randomUUID();
+  await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
+   companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
+   note:$('paymentNote').value.trim(),idempotencyKey:pendingPaymentIdempotencyKey
+  })});
+  pendingPaymentIdempotencyKey=null;
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
-  await loadFinance();toast('Оплата зарегистрирована');
- }catch(error){$('paymentStatus').textContent='Не удалось записать оплату: '+error.message;}
+  toast('Оплата зарегистрирована');
+  try{await loadFinance();}
+  catch(refreshError){$('paymentStatus').textContent='Оплата сохранена. Не удалось обновить финансовый экран: '+refreshError.message;}
+ }catch(error){$('paymentStatus').textContent='Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных: '+error.message;}
  finally{button.disabled=false;}
 }
 
