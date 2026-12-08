@@ -35,6 +35,7 @@ function makeDb({ role = "owner", customer = null, rates = { regular: 90, genera
         },
       };
       statement.values = () => values;
+      statement.run = async () => ({ success: true, meta: { changes: 1 } });
       return statement;
     },
     async batch(statements) {
