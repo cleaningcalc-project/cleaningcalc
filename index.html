@@ -434,15 +434,41 @@ function renderCustomers(){
 }
 const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
 let cloudExecutors=[];
+let savedCalculationId=null;
+let savedCalculationFingerprint=null;
+function cloudCalculationFingerprint(c){
+ const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
+ return JSON.stringify({companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||null,rates:settings.rates,prices:settings.extras});
+}
+async function saveCloudCalculation(c){
+ const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
+ // Capture the exact form state before awaiting the network; the user may edit the form meanwhile.
+ const fingerprint=cloudCalculationFingerprint(c);
+ const data=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify({
+  companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,
+  windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||undefined
+ })});
+ savedCalculationId=data.calculation?.id||null;
+ savedCalculationFingerprint=fingerprint;
+ if(!savedCalculationId)throw new Error('Сервер не вернул идентификатор расчёта');
+ return savedCalculationId;
+}
 async function loadCloudExecutors(){
  if(!['owner','administrator','manager'].includes(currentRole)){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  cloudExecutors=data.executors||[];
 }
 async function loadCloudOrders(){
- const data=await apiRequest('/api/orders?companyId='+encodeURIComponent(currentCompanyId));
- renderOrderCalendar(data.orders||[]);
- renderOrders(data.orders||[]);
+ if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
+ const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+7);
+ const base='/api/orders?companyId='+encodeURIComponent(currentCompanyId);
+ const from=Math.floor(start.getTime()/1000),to=Math.floor(end.getTime()/1000);
+ const [listData,calendarData]=await Promise.all([
+  apiRequest(base),
+  apiRequest(base+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100')
+ ]);
+ renderOrderCalendar(calendarData.orders||[]);
+ renderOrders(listData.orders||[]);
 }
 let financeBalances=[];
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
@@ -464,7 +490,7 @@ async function loadFinance(){
   const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');
   details.append(title,meta);row.append(details);
   if(payment.reversalReason){const reversed=document.createElement('small');reversed.textContent='Аннулировано: '+payment.reversalReason;row.append(reversed);}
-  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await apiRequest('/api/payments/reverse',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason:reason.trim()})});await loadFinance();toast('Платёж аннулирован, запись сохранена в аудите');}catch(error){toast('Не удалось аннулировать платёж: '+error.message);reverse.disabled=false;}});row.append(reverse);}
+  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await apiRequest('/api/payments/reverse',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason:reason.trim()})});toast('Платёж аннулирован, запись сохранена в аудите');try{await loadFinance();}catch(refreshError){toast('Аннулирование сохранено, но экран не обновился: '+refreshError.message);}}catch(error){toast('Не удалось подтвердить аннулирование: '+error.message);reverse.disabled=false;}});row.append(reverse);}
   list.append(row);
  });
  const employeeBox=$('employeeFinanceReport');employeeBox.innerHTML='';
@@ -474,6 +500,8 @@ async function loadFinance(){
  if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
  (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
 }
+let pendingPaymentIdempotencyKey=null;
+function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
  try{
@@ -482,10 +510,19 @@ async function recordPayment(){
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,note:$('paymentNote').value.trim()})});
+  if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=localStorage.getItem(paymentIdempotencyStorageKey())||crypto.randomUUID();
+  localStorage.setItem(paymentIdempotencyStorageKey(),pendingPaymentIdempotencyKey);
+  await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
+   companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
+   note:$('paymentNote').value.trim(),idempotencyKey:pendingPaymentIdempotencyKey
+  })});
+  pendingPaymentIdempotencyKey=null;
+  localStorage.removeItem(paymentIdempotencyStorageKey());
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
-  await loadFinance();toast('Оплата зарегистрирована');
- }catch(error){$('paymentStatus').textContent='Не удалось записать оплату: '+error.message;}
+  toast('Оплата зарегистрирована');
+  try{await loadFinance();}
+  catch(refreshError){$('paymentStatus').textContent='Оплата сохранена. Не удалось обновить финансовый экран: '+refreshError.message;}
+ }catch(error){$('paymentStatus').textContent='Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных: '+error.message;}
  finally{button.disabled=false;}
 }
 
@@ -586,12 +623,14 @@ function renderOrders(orders){
  });
 }
 async function createCloudOrder(){
- const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Создаём заказ...';
+ const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Проверяем расчёт и создаём заказ...';
  try{
   const current=calc();
+  const fingerprint=cloudCalculationFingerprint(current);
+  const calculationId=savedCalculationId&&savedCalculationFingerprint===fingerprint?savedCalculationId:await saveCloudCalculation(current);
   const result=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,
-   priceAmount:current.total,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
+   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId,
+   address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
   })});
   $('orderCreateStatus').textContent='Заказ создан.';
   $('orderAddress').value='';$('orderNotes').value='';$('orderScheduledAt').value='';
@@ -1000,15 +1039,7 @@ let c=calc();
 let extraKeys=[...document.querySelectorAll('[data-extra]:checked')].map(x=>x.dataset.extra);
 if(cloudMode){
 try{
-const extras={};
-document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
-await apiRequest('/api/calculations',{
-method:'POST',
-body:JSON.stringify({
-companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,
-windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||undefined
-})
-});
+await saveCloudCalculation(c);
 await loadCloudHistory();
 if(selectedCustomerId)await loadCloudCustomers($('customerSearch').value);
 toast('Расчёт сохранён в облаке');

@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession } from "./_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 
 const MAX_NAME = 100;
 const MAX_PHONE = 40;
@@ -71,6 +71,9 @@ export async function onRequestPost({ request, env }) {
   if (!companyId || companyId.length > 64) return json({ error: "company_id_required" }, 400);
   const access = await authorize(request, env, companyId);
   if (access.response) return access.response;
+  if (!(await rateLimit(env.DB, request, "customers-write", 60, 900, `company:${companyId}:user:${access.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
 
   const name = cleanField(body.name);
   const phone = cleanField(body.phone);
@@ -96,6 +99,9 @@ export async function onRequestPut({ request, env }) {
   if (!customerId || customerId.length > 64) return json({ error: "customer_id_required" }, 400);
   const access = await authorize(request, env, companyId);
   if (access.response) return access.response;
+  if (!(await rateLimit(env.DB, request, "customers-write", 60, 900, `company:${companyId}:user:${access.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
 
   const name = cleanField(body.name, MAX_NAME);
   const phone = cleanField(body.phone, MAX_PHONE);

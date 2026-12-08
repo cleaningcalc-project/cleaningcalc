@@ -22,6 +22,7 @@ function makeDb({ role = "owner", companyId = COMPANY, changes = 1 } = {}) {
         values: () => values,
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
           if (sql.includes("FROM company_memberships")) {
             return values[0] === USER.id && values[1] === companyId ? { role } : null;
           }
@@ -32,6 +33,7 @@ function makeDb({ role = "owner", companyId = COMPANY, changes = 1 } = {}) {
           return { results: [{ id: "customer-1", name: "Test Client", calculationsCount: 2 }] };
         },
         async run() {
+          if (sql.includes("auth_rate_limits")) return { success: true, meta: { changes: 1 } };
           calls.push({ kind: "run", sql, values });
           return { success: true, meta: { changes } };
         },
