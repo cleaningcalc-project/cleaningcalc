@@ -441,17 +441,22 @@ function cloudCalculationFingerprint(c){
  return JSON.stringify({companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||null,rates:settings.rates,prices:settings.extras});
 }
 async function saveCloudCalculation(c){
+ // Freeze all form values before the network request so later edits cannot mix two calculations.
+ const companyId=currentCompanyId;
+ const calculationType=type;
+ const customerId=selectedCustomerId||undefined;
  const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
- // Capture the exact form state before awaiting the network; the user may edit the form meanwhile.
  const fingerprint=cloudCalculationFingerprint(c);
- const data=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify({
-  companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,
-  windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||undefined
- })});
- savedCalculationId=data.calculation?.id||null;
+ const payload={
+  companyId,type:calculationType,area:c.area,rooms:c.rooms,bathrooms:c.baths,
+  windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId
+ };
+ const data=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify(payload)});
+ const calculationId=data.calculation?.id||null;
+ if(!calculationId)throw new Error('Сервер не вернул идентификатор расчёта');
+ savedCalculationId=calculationId;
  savedCalculationFingerprint=fingerprint;
- if(!savedCalculationId)throw new Error('Сервер не вернул идентификатор расчёта');
- return savedCalculationId;
+ return calculationId;
 }
 async function loadCloudExecutors(){
  if(!['owner','administrator','manager'].includes(currentRole)){cloudExecutors=[];return;}
