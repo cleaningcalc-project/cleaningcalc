@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Wait for the dedicated Cloudflare Pages Preview and D1 schema
         env:
-          PREVIEW_URL: https://integration-saas-order-hardening-v2.cleaningcalc.pages.dev
+          PREVIEW_URL: https://integration-saas-order-harde.cleaningcalc.pages.dev
         run: |
           for attempt in $(seq 1 60); do
             http_code=$(curl --silent --show-error --max-time 10 \
@@ -46,7 +46,7 @@ jobs:
 
       - name: Verify calculator, account dashboard and unauthenticated session behavior
         env:
-          PREVIEW_URL: https://integration-saas-order-hardening-v2.cleaningcalc.pages.dev
+          PREVIEW_URL: https://integration-saas-order-harde.cleaningcalc.pages.dev
         run: |
           page_code=$(curl --location --silent --show-error --max-time 15 \
             --output /tmp/auth.html --write-out '%{http_code}' "$PREVIEW_URL/auth.html")
