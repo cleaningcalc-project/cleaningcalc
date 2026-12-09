@@ -48,6 +48,14 @@ test("settings endpoint returns valid company rates and extras", async () => {
   assert.equal(body.settings.extras.windows, 350);
 });
 
+test("executors cannot read company pricing settings", async () => {
+  const response = await onRequestGet({
+    request: request(),
+    env: { DB: makeDb({ role: "executor" }) },
+  });
+  assert.equal(response.status, 403);
+});
+
 test("settings endpoint returns safe JSON when stored settings JSON is corrupt", async () => {
   const response = await onRequestGet({
     request: request(),
