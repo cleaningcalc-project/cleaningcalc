@@ -54,7 +54,7 @@ function request() {
     body: JSON.stringify({
       companyId: COMPANY,
       orderId: "order-1",
-      status: "completed",
+      status: "in_progress",
     }),
   });
 }
@@ -78,7 +78,7 @@ test("successful state update uses compare-and-set and records its history", asy
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
   assert.deepEqual(db.batches[0][0].boundValues(), [
-    "completed", "order-1", COMPANY, "assigned", "executor-1",
+    "in_progress", "order-1", COMPANY, "assigned", "executor-1",
   ]);
   assert.match(db.batches[0][1].sql, /WHERE changes\(\) = 1/);
 });
