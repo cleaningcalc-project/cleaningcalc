@@ -177,3 +177,14 @@ test("cloud company settings are committed to the UI only after the API save suc
   assert.ok(handler.includes("saveButton.disabled=false;"));
   assert.ok(handler.includes("catch(error){"));
 });
+
+
+test("definitive payment API errors clear the pending key but ambiguous failures preserve it", () => {
+  const start = appHtml.indexOf("async function recordPayment()");
+  const end = appHtml.indexOf("\\nlet calendarWeekStart", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("if(error?.status>=400&&error.status<500)"));
+  assert.ok(handler.includes("pendingPaymentIdempotencyKey=null;localStorage.removeItem(paymentIdempotencyStorageKey());"));
+  assert.ok(handler.includes("Keep the key for network/5xx failures"));
+});
