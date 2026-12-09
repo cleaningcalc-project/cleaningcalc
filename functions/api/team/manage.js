@@ -128,10 +128,31 @@ export async function onRequestPost({ request, env }) {
     if (actor.role === "administrator" && invitation.role === "administrator") {
       return json({ error: "forbidden" }, 403);
     }
-    const result = await env.DB.prepare(
-      "DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL"
-    ).bind(invitationId, companyId).run();
-    if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "invitation_not_found" }, 404);
+    // Remove an unverified, invitation-only account before deleting its
+    // invitation. Otherwise the email remains reserved by a stranded user row.
+    // The active-membership guard protects users who have already joined another company.
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        `DELETE FROM users
+          WHERE email_verified_at IS NULL
+            AND id IN (
+              SELECT t.user_id
+                FROM email_verification_tokens t
+                JOIN invitations i ON i.id = t.invitation_id
+               WHERE i.id = ? AND i.company_id = ? AND i.accepted_at IS NULL
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM company_memberships m
+               WHERE m.user_id = users.id AND m.is_active = 1
+            )`
+      ).bind(invitationId, companyId),
+      env.DB.prepare(
+        "DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL"
+      ).bind(invitationId, companyId),
+    ]);
+    if (Number(results?.[1]?.meta?.changes || 0) !== 1) {
+      return json({ error: "invitation_not_found" }, 404);
+    }
     return json({ ok: true, message: "Приглашение отменено." });
   }
 
