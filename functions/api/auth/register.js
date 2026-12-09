@@ -171,11 +171,17 @@ async function registerRequest({ request, env }) {
                 SELECT 1 FROM company_memberships
                  WHERE user_id = users.id AND is_active = 1
               )
-              AND NOT EXISTS (
-                SELECT 1 FROM email_verification_tokens
-                 WHERE user_id = users.id AND used_at IS NULL
+              AND (
+                NOT EXISTS (
+                  SELECT 1 FROM company_memberships
+                   WHERE user_id = users.id AND company_id = ? AND is_active = 0
+                )
+                OR NOT EXISTS (
+                  SELECT 1 FROM email_verification_tokens
+                   WHERE user_id = users.id AND invitation_id = ? AND used_at IS NULL
+                )
               )\`
-        ).bind(userId)
+        ).bind(userId, invitation.company_id, invitation.id)
       );
     } else {
       statements.push(
