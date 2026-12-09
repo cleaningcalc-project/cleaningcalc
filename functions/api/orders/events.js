@@ -19,15 +19,21 @@ export async function onRequestGet({ request, env }) {
   ).bind(orderId, companyId).first();
   if (!order) return json({ error: "order_not_found" }, 404);
   if (member.role === "executor" && order.assignedTo !== user.id) return json({ error: "forbidden" }, 403);
-  const executorHistoryGuard = member.role === "executor"
+  const executor = member.role === "executor";
+  const executorHistoryGuard = executor
     ? " AND EXISTS (SELECT 1 FROM orders current_order WHERE current_order.id = e.order_id AND current_order.company_id = e.company_id AND current_order.assigned_to = ?)"
     : "";
   const result = await env.DB.prepare(
     `SELECT e.id, e.event_type AS eventType, e.old_value AS oldValue,
             e.new_value AS newValue, e.created_at AS createdAt,
-            u.full_name AS actorName, u.email AS actorEmail,
-            COALESCE(old_u.full_name, old_u.email, e.old_value) AS oldLabel,
-            COALESCE(new_u.full_name, new_u.email, e.new_value) AS newLabel
+            u.full_name AS actorName,
+            CASE WHEN ? = 1 THEN NULL ELSE u.email END AS actorEmail,
+            CASE WHEN ? = 1 AND e.event_type = 'assigned'
+                 THEN COALESCE(old_u.full_name, CASE WHEN e.old_value IS NULL THEN NULL ELSE 'Сотрудник' END)
+                 ELSE COALESCE(old_u.full_name, old_u.email, e.old_value) END AS oldLabel,
+            CASE WHEN ? = 1 AND e.event_type = 'assigned'
+                 THEN COALESCE(new_u.full_name, CASE WHEN e.new_value IS NULL THEN NULL ELSE 'Сотрудник' END)
+                 ELSE COALESCE(new_u.full_name, new_u.email, e.new_value) END AS newLabel
        FROM order_events e
        LEFT JOIN company_memberships m ON m.company_id = e.company_id AND m.user_id = e.actor_id
        LEFT JOIN users u ON u.id = m.user_id
@@ -38,6 +44,6 @@ export async function onRequestGet({ request, env }) {
       WHERE e.company_id = ? AND e.order_id = ?${executorHistoryGuard}
       ORDER BY e.created_at DESC, e.rowid DESC
       LIMIT 100`
-  ).bind(...(member.role === "executor" ? [companyId, orderId, user.id] : [companyId, orderId])).all();
+  ).bind(...(executor ? [1, 1, 1, companyId, orderId, user.id] : [0, 0, 0, companyId, orderId])).all();
   return json({ events: result.results || [] });
 }
