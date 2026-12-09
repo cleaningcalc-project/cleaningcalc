@@ -217,8 +217,11 @@ export async function onRequestPatch({ request, env }) {
       statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, null));
     } else {
       stateChangeIndex = statements.length;
+      const paymentGuard = body.status === "cancelled"
+        ? " AND NOT EXISTS (SELECT 1 FROM order_payments p LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id WHERE p.company_id = orders.company_id AND p.order_id = orders.id AND r.id IS NULL)"
+        : "";
       statements.push(env.DB.prepare(
-        "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+        `UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? ${paymentGuard}`
       ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
     }
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
