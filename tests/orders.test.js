@@ -143,8 +143,8 @@ test("assignment SQL rechecks executor membership atomically to prevent a deacti
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
-  assert.match(db.batches[0][0].sql, /EXISTS \\(SELECT 1 FROM company_memberships/);
-  assert.match(db.batches[0][0].sql, /m\\.is_active = 1 AND m\\.role = 'executor'/);
+  assert.match(db.batches[0][0].sql, /EXISTS \(SELECT 1 FROM company_memberships/);
+  assert.match(db.batches[0][0].sql, /m\.is_active = 1 AND m\.role = 'executor'/);
   assert.deepEqual(db.batches[0][0].boundValues(), [
     "executor-2", "assigned", "order-1", COMPANY, "new", null, "executor-2", "executor-2",
   ]);
