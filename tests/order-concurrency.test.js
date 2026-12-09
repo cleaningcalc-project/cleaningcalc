@@ -82,3 +82,25 @@ test("successful state update uses compare-and-set and records its history", asy
   ]);
   assert.match(db.batches[0][1].sql, /WHERE changes\(\) = 1/);
 });
+
+test("cancellation SQL rejects a payment recorded concurrently with the order update", async () => {
+  const db = makeDb({ updateChanges: 0 });
+  const req = new Request("https://preview.example.test/api/orders", {
+    method: "PATCH",
+    headers: {
+      Cookie: "__Host-ck_session=session",
+      Origin: "https://preview.example.test",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      companyId: COMPANY,
+      orderId: "order-1",
+      status: "cancelled",
+    }),
+  });
+  const response = await updateOrder({ request: req, env: { DB: db } });
+
+  assert.equal(response.status, 409);
+  assert.match(db.batches[0][0].sql, /NOT EXISTS \(SELECT 1 FROM order_payments/);
+  assert.match(db.batches[0][0].sql, /order_payment_reversals/);
+});
