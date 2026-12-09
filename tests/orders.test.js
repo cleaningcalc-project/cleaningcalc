@@ -408,15 +408,21 @@ test("client cannot override the server total when creating an order from a save
   const db = makeDb({
     role: "manager",
     calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 1 } }, { meta: { changes: 1 } },
+      { results: [{ id: "order-1", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: null, notes: null, priceAmount: 12500 }] },
+    ],
   });
   const response = await createOrder({
     request: request("/api/orders", "POST", {
       companyId: COMPANY,
       calculationId: "calc-1",
+      idempotencyKey: "order-request-123456",
       priceAmount: 1,
     }),
     env: { DB: db },
   });
   assert.equal(response.status, 201);
-  assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
+  assert.equal(db.batches[0][0].boundValues().at(-2), 12500);
 });
