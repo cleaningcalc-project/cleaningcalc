@@ -434,15 +434,41 @@ function renderCustomers(){
 }
 const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
 let cloudExecutors=[];
+let savedCalculationId=null;
+let savedCalculationFingerprint=null;
+function cloudCalculationFingerprint(c){
+ const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
+ return JSON.stringify({companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||null,rates:settings.rates,prices:settings.extras});
+}
+async function saveCloudCalculation(c){
+ const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
+ // Capture the exact form state before awaiting the network; the user may edit the form meanwhile.
+ const fingerprint=cloudCalculationFingerprint(c);
+ const data=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify({
+  companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,
+  windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||undefined
+ })});
+ savedCalculationId=data.calculation?.id||null;
+ savedCalculationFingerprint=fingerprint;
+ if(!savedCalculationId)throw new Error('Сервер не вернул идентификатор расчёта');
+ return savedCalculationId;
+}
 async function loadCloudExecutors(){
  if(!['owner','administrator','manager'].includes(currentRole)){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  cloudExecutors=data.executors||[];
 }
 async function loadCloudOrders(){
- const data=await apiRequest('/api/orders?companyId='+encodeURIComponent(currentCompanyId));
- renderOrderCalendar(data.orders||[]);
- renderOrders(data.orders||[]);
+ if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
+ const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+7);
+ const base='/api/orders?companyId='+encodeURIComponent(currentCompanyId);
+ const from=Math.floor(start.getTime()/1000),to=Math.floor(end.getTime()/1000);
+ const [listData,calendarData]=await Promise.all([
+  apiRequest(base),
+  apiRequest(base+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100')
+ ]);
+ renderOrderCalendar(calendarData.orders||[]);
+ renderOrders(listData.orders||[]);
 }
 let financeBalances=[];
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
@@ -586,17 +612,27 @@ function renderOrders(orders){
  });
 }
 async function createCloudOrder(){
- const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Создаём заказ...';
+ const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Проверяем расчёт и создаём заказ...';
+ const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
   const current=calc();
-  const result=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,
-   priceAmount:current.total,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
+  const fingerprint=cloudCalculationFingerprint(current);
+  const calculationId=savedCalculationId&&savedCalculationFingerprint===fingerprint?savedCalculationId:await saveCloudCalculation(current);
+  const idempotencyKey=localStorage.getItem(keyStorage)||crypto.randomUUID();
+  localStorage.setItem(keyStorage,idempotencyKey);
+  await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
+   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId,idempotencyKey,
+   address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
   })});
+  localStorage.removeItem(keyStorage);
   $('orderCreateStatus').textContent='Заказ создан.';
   $('orderAddress').value='';$('orderNotes').value='';$('orderScheduledAt').value='';
-  await loadCloudOrders();toast('Заказ создан');
- }catch(error){$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;}
+  try{await loadCloudOrders();toast('Заказ создан');}
+  catch(refreshError){$('orderCreateStatus').textContent='Заказ создан. Не удалось обновить список: '+refreshError.message;}
+ }catch(error){
+  if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage);
+  $('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;
+ }
  finally{button.disabled=false;}
 }
 
