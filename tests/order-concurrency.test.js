@@ -14,6 +14,7 @@ function makeDb({ updateChanges = 0 } = {}) {
       const statement = {
         sql,
         bind(...args) { values = args; return statement; },
+        boundValues() { return values; },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships")) return { role: "manager" };
