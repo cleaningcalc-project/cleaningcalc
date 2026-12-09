@@ -37,6 +37,21 @@ test("calculator is the default application page and company settings remain ava
 });
 
 
+test("failed company pricing load disables the calculator instead of showing local default prices", () => {
+  const start = appHtml.indexOf("async function initializeCloudSession()");
+  const end = appHtml.indexOf("\nfunction applyRolePermissions()", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("companySettingsLoaded=false;"));
+  assert.ok(handler.includes("await loadCloudSettings();"));
+  assert.ok(handler.includes("companySettingsLoaded=true;"));
+  assert.ok(handler.includes("Калькулятор временно отключён"));
+  assert.ok(handler.includes("if(currentRole!=='executor'&&!companySettingsLoaded)"));
+  assert.ok(handler.includes("calculatorTab.style.display='none'"));
+  assert.ok(handler.includes("$('save').disabled=true;"));
+  assert.ok(handler.includes("showPage('orders')"));
+});
+
 test("company switching reloads a clean tenant context and validates the selected membership", () => {
   const selectorStart = appHtml.indexOf("$('companySelector').addEventListener('change'");
   const selectorHandler = appHtml.slice(selectorStart, appHtml.indexOf("\n});", selectorStart) + 4);
