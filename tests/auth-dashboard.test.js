@@ -218,7 +218,7 @@ test("order creation reuses the saved calculation and idempotency key after an a
   assert.ok(handler.includes("JSON.parse(localStorage.getItem(keyStorage)||'null')"));
   assert.ok(handler.includes("pending.fingerprint!==fingerprint"));
   assert.ok(handler.includes("pending={fingerprint,calculationId,idempotencyKey:crypto.randomUUID()}"));
-  assert.ok(handler.includes("localStorage.setItem(keyStorage,pending)"));
+  assert.ok(handler.includes("localStorage.setItem(keyStorage,JSON.stringify(pending))"));
   assert.ok(handler.includes("calculationId:pending.calculationId"));
   assert.ok(handler.includes("idempotencyKey:pending.idempotencyKey"));
   assert.ok(handler.includes("if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage)"));
