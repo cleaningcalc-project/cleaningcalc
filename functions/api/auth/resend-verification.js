@@ -22,19 +22,28 @@ export async function onRequestPost({ request, env }) {
   ).bind(email).first();
 
   if (user) {
-    // Bind the new verification link to the newest currently valid invitation,
-    // rather than copying an expired invitation ID from an older token.
-    const invitation = await env.DB.prepare(
-      `SELECT i.id FROM invitations i
-        JOIN company_memberships m
-          ON m.company_id = i.company_id
-         AND m.user_id = ?
-         AND m.is_active = 0
-        WHERE i.email = ? COLLATE NOCASE
-          AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
-        ORDER BY i.created_at DESC LIMIT 1`
-    ).bind(user.id, user.email).first();
-    const invitationId = invitation?.id || null;
+    // Preserve the invitation originally bound to this account's verification flow.
+    // Looking up the newest invitation by email could silently switch companies when
+    // the same person has pending invitations from multiple companies.
+    const previousVerification = await env.DB.prepare(
+      `SELECT invitation_id FROM email_verification_tokens
+        WHERE user_id = ?
+        ORDER BY created_at DESC LIMIT 1`
+    ).bind(user.id).first();
+    let invitationId = null;
+    if (previousVerification?.invitation_id) {
+      const invitation = await env.DB.prepare(
+        `SELECT i.id FROM invitations i
+          JOIN company_memberships m
+            ON m.company_id = i.company_id
+           AND m.user_id = ?
+           AND m.is_active = 0
+          WHERE i.id = ? AND i.email = ? COLLATE NOCASE
+            AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
+          LIMIT 1`
+      ).bind(user.id, previousVerification.invitation_id, user.email).first();
+      invitationId = invitation?.id || null;
+    }
     const rawToken = randomToken();
     const tokenHash = await sha256(rawToken);
     const expiresAt = Math.floor(Date.now() / 1000) + 1800;
