@@ -93,7 +93,8 @@ test("manager cannot reassign a completed order", async () => {
     request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", assignedTo: "executor-2" }),
     env: { DB: db },
   });
-  assert.equal(response.status, 400);
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_closed" });
   assert.equal(db.batches.length, 0);
 });
 
@@ -451,7 +452,7 @@ test("executor order list omits payment totals and payment status in SQL project
   const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
   assert.equal(response.status, 200);
   const query = db.calls[0];
-  assert.match(query.sql, /CASE WHEN \\? = 1 THEN NULL ELSE o\\.price_amount END AS priceAmount/);
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE o\.price_amount END AS priceAmount/);
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE COALESCE\(pay\.paidAmount, 0\) END AS paidAmount/);
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE MAX\(0, o\.price_amount - COALESCE\(pay\.paidAmount, 0\)\) END AS balanceAmount/);
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL[\s\S]*END AS paymentStatus/);
