@@ -67,11 +67,21 @@ export async function onRequestPost({ request, env }) {
   const expiresAt = Math.floor(Date.now() / 1000) + 7 * 86400;
 
   try {
-    await env.DB.prepare(
+    // Keep the duplicate check and insert in one SQLite statement. The earlier
+    // read improves the common response, while this guard closes concurrent-request races.
+    const result = await env.DB.prepare(
       `INSERT INTO invitations
         (id, company_id, email, role, token_hash, invited_by, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt).run();
+       SELECT ?, ?, ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (
+          SELECT 1 FROM invitations
+           WHERE company_id = ? AND email = ? COLLATE NOCASE
+             AND accepted_at IS NULL AND expires_at > unixepoch()
+        )`
+    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return json({ error: "invitation_already_pending" }, 409);
+    }
   } catch {
     return json({ error: "invitation_could_not_be_created" }, 409);
   }
