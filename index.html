@@ -521,24 +521,25 @@ async function loadFinance(){
  if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
  (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
 }
-let pendingPaymentIdempotencyKey=null;
 function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
+ const storageKey=paymentIdempotencyStorageKey();
  try{
   const amount=Number($('paymentAmount').value);
   const balance=financeBalances.find(item=>item.orderId===$('paymentOrder').value);
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  if(!pendingPaymentIdempotencyKey)pendingPaymentIdempotencyKey=localStorage.getItem(paymentIdempotencyStorageKey())||crypto.randomUUID();
-  localStorage.setItem(paymentIdempotencyStorageKey(),pendingPaymentIdempotencyKey);
+  // Persist the retry key under the selected company, never in shared page state.
+  // This keeps an ambiguous write from leaking across company switches.
+  const idempotencyKey=localStorage.getItem(storageKey)||crypto.randomUUID();
+  localStorage.setItem(storageKey,idempotencyKey);
   await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
    companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
-   note:$('paymentNote').value.trim(),idempotencyKey:pendingPaymentIdempotencyKey
+   note:$('paymentNote').value.trim(),idempotencyKey
   })});
-  pendingPaymentIdempotencyKey=null;
-  localStorage.removeItem(paymentIdempotencyStorageKey());
+  localStorage.removeItem(storageKey);
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
   toast('Оплата зарегистрирована');
   try{await loadFinance();}
@@ -547,7 +548,7 @@ async function recordPayment(){
   // A definite 4xx response means the API rejected the write, so a corrected
   // payment may use a fresh key. Keep the key for network/5xx failures because
   // the server may have committed the payment before the response was lost.
-  if(error?.status>=400&&error.status<500){pendingPaymentIdempotencyKey=null;localStorage.removeItem(paymentIdempotencyStorageKey());}
+  if(error?.status>=400&&error.status<500)localStorage.removeItem(storageKey);
   $('paymentStatus').textContent='Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных: '+error.message;
  }
  finally{button.disabled=false;}
