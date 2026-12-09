@@ -79,6 +79,9 @@ test("manager can record a payment with an atomic outstanding-balance condition"
   assert.equal(db.batches.length, 1);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payments/);
   assert.match(db.batches[0][0].sql, /SUM\(p.amount\)/);
+  assert.match(db.batches[0][0].sql, /o\.status != 'cancelled'/);
+  assert.match(db.batches[0][0].sql, /LEFT JOIN order_payment_reversals/);
+  assert.match(db.batches[0][0].sql, /r\.id IS NULL/);
   assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000]);
 });
 
