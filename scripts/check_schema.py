@@ -55,6 +55,24 @@ connection.execute(
 connection.execute(
     "INSERT INTO company_memberships (company_id, user_id, role) VALUES ('company-b', 'user-b', 'owner')"
 )
+# One account may belong to multiple companies; membership changes must stay tenant-local.
+connection.execute(
+    "INSERT INTO company_memberships (company_id, user_id, role) VALUES ('company-b', 'user-a', 'manager')"
+)
+if connection.execute(
+    "SELECT COUNT(*) FROM company_memberships WHERE user_id = 'user-a' AND is_active = 1"
+).fetchone()[0] != 2:
+    raise SystemExit("A user could not hold active memberships in two companies")
+connection.execute(
+    "UPDATE company_memberships SET is_active = 0 WHERE company_id = 'company-a' AND user_id = 'user-a'"
+)
+if connection.execute(
+    "SELECT is_active FROM company_memberships WHERE company_id = 'company-b' AND user_id = 'user-a'"
+).fetchone() != (1,):
+    raise SystemExit("Deactivating one company membership affected another company")
+connection.execute(
+    "UPDATE company_memberships SET is_active = 1 WHERE company_id = 'company-a' AND user_id = 'user-a'"
+)
 connection.execute("INSERT INTO company_settings (company_id) VALUES ('company-a')")
 connection.execute("INSERT INTO company_settings (company_id) VALUES ('company-b')")
 connection.execute(
