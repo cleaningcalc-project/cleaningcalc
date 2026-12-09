@@ -183,7 +183,7 @@ function invitationDb(memberRole) {
           if (sql.includes("SELECT name FROM companies")) return { name: "Test Company" };
           return null;
         },
-        async run() { return { success: true }; },
+        async run() { return { success: true, meta: { changes: 1 } }; },
       };
       return statement;
     },
