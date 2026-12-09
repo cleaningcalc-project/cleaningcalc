@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { onRequestPost as register } from "../functions/api/auth/register.js";
 
-function makeDb({ failPrepare = false, invitation = null, batchChanges = null, invitationState = { invitation_valid: 1, user_exists: 1 } } = {}) {
+function makeDb({ failPrepare = false, failBatch = false, invitation = null, batchChanges = null, invitationState = { invitation_valid: 1, user_exists: 1 } } = {}) {
   const batchStatements = [];
   return {
     batchStatements,
@@ -32,6 +32,7 @@ function makeDb({ failPrepare = false, invitation = null, batchChanges = null, i
     },
     async batch(statements) {
       batchStatements.push(...statements);
+      if (failBatch) throw new Error("UNIQUE constraint failed: users.email");
       return statements.map((_, index) => ({ success: true, meta: { changes: batchChanges?.[index] ?? 1 } }));
     },
   };
@@ -189,6 +190,31 @@ test("existing invited email is directed to log in instead of creating a duplica
   });
   const response = await register({
     request: registrationRequest({ companyName: "", invitationToken: "e".repeat(40) }),
+    env: {
+      DB: db,
+      RESEND_API_KEY: "test-resend-key",
+      EMAIL_FROM: "test@example.test",
+    },
+  });
+
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "account_already_exists" });
+  assert.equal(db.batchStatements.length, 4);
+});
+
+test("D1 unique-email failure for an existing invited account returns the sign-in guidance", async () => {
+  const db = makeDb({
+    failBatch: true,
+    invitation: {
+      id: "invite-existing",
+      company_id: "company-existing",
+      role: "manager",
+      company_name: "Existing Cleaning Ltd",
+    },
+    invitationState: { invitation_valid: 1, user_exists: 1 },
+  });
+  const response = await register({
+    request: registrationRequest({ companyName: "", invitationToken: "u".repeat(40) }),
     env: {
       DB: db,
       RESEND_API_KEY: "test-resend-key",
