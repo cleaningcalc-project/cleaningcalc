@@ -785,9 +785,14 @@ if(!selected||selected.companyId===currentCompanyId)return;
 // payments, team roster or history can remain visible during a partial switch.
 window.location.assign('/?companyId='+encodeURIComponent(selected.companyId));
 });
-await loadCloudSettings();
-try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
-try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
+if(currentRole==='executor'){
+ settings.profile.company=initialCompany.companyName||'';
+ $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
+}else{
+ await loadCloudSettings();
+ try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
+ try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
+}
 try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
@@ -821,6 +826,8 @@ const administratorOption=$('inviteRole')?.querySelector('option[value="administ
 if(administratorOption) administratorOption.disabled=currentRole!=='owner';
 if(currentRole!=='owner' && $('inviteRole')?.value==='administrator') $('inviteRole').value='manager';
 const canCalculate=['owner','administrator','manager'].includes(currentRole);
+const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
+if(calculatorTab)calculatorTab.style.display=currentRole==='executor'?'none':'';
 $('ordersTab').style.display=cloudMode?'':'none';
 $('financeTab').style.display=cloudMode&&canCalculate?'':'none';
 if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator');
