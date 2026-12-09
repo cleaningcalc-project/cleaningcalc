@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { onRequestPost as invite } from "../functions/api/team/invitations.js";
 
-function makeDb({ actorRole = "owner", existingMember = null, company = { name: 'Clean <Team> "A"' }, failInsert = false } = {}) {
+function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation = null, company = { name: 'Clean <Team> "A"' }, failInsert = false } = {}) {
   const writes = [];
   return {
     writes,
@@ -21,6 +21,7 @@ function makeDb({ actorRole = "owner", existingMember = null, company = { name: 
             return { role: actorRole };
           }
           if (sql.includes("JOIN users")) return existingMember;
+          if (sql.includes("FROM invitations") && sql.includes("accepted_at IS NULL")) return pendingInvitation;
           if (sql.includes("SELECT name FROM companies")) return company;
           return null;
         },
@@ -129,6 +130,24 @@ test("failed invitation email delivery removes the pending invitation", async ()
     assert.deepEqual(await response.json(), { error: "invitation_email_failed" });
     assert.ok(db.writes.some((entry) => entry.sql.includes("INSERT INTO invitations")));
     assert.ok(db.writes.some((entry) => entry.sql.includes("DELETE FROM invitations WHERE id = ?")));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("an email with an active pending invitation cannot receive duplicate invitations", async () => {
+  const db = makeDb({ pendingInvitation: { id: "invite-existing" } });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("duplicate invitation must not send email"); };
+  try {
+    const response = await invite({
+      request: request(),
+      env: { DB: db, RESEND_API_KEY: "test-key", EMAIL_FROM: "test@example.test" },
+    });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "invitation_already_pending" });
+    assert.equal(db.writes.filter((entry) => entry.sql.includes("INSERT INTO invitations")).length, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
