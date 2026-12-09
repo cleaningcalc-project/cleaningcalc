@@ -197,8 +197,8 @@ export async function onRequestPatch({ request, env }) {
     const nextStatus = assignedTo ? "assigned" : "new";
     stateChangeIndex = statements.length;
     statements.push(env.DB.prepare(
-      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
-    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo));
+      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? AND (? IS NULL OR EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = orders.company_id AND m.user_id = ? AND m.is_active = 1 AND m.role = 'executor'))"
+    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo, assignedTo, assignedTo));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, assignedTo));
     if (current.status !== nextStatus) statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, nextStatus));
   }
