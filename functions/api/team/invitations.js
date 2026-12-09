@@ -48,6 +48,14 @@ export async function onRequestPost({ request, env }) {
   ).bind(companyId, email).first();
   if (existing?.is_active) return json({ error: "already_a_member" }, 409);
 
+  const pendingInvitation = await env.DB.prepare(
+    `SELECT id FROM invitations
+      WHERE company_id = ? AND email = ? COLLATE NOCASE
+        AND accepted_at IS NULL AND expires_at > unixepoch()
+      LIMIT 1`
+  ).bind(companyId, email).first();
+  if (pendingInvitation) return json({ error: "invitation_already_pending" }, 409);
+
   const company = await env.DB.prepare(
     "SELECT name FROM companies WHERE id = ? LIMIT 1"
   ).bind(companyId).first();
