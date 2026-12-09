@@ -119,14 +119,19 @@ test("calculations POST: owner, administrator and manager allowed; executor deni
   );
 });
 
-test("settings GET: every active role can read company settings", async () => {
-  for (const role of ["owner", "administrator", "manager", "executor"]) {
+test("settings GET: only calculation-capable roles can read company pricing", async () => {
+  for (const role of ["owner", "administrator", "manager"]) {
     assert.equal(
       await status(getSettings, role, request(`/api/settings?companyId=${COMPANY}`)),
       200,
       `${role} should read settings`,
     );
   }
+  assert.equal(
+    await status(getSettings, "executor", request(`/api/settings?companyId=${COMPANY}`)),
+    403,
+    "executor must not read company pricing",
+  );
 });
 
 test("settings PUT: only owner and administrator can update settings", async () => {
