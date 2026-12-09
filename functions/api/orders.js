@@ -46,7 +46,7 @@ export async function onRequestGet({ request, env }) {
   const scheduledFrom = url.searchParams.get("scheduledFrom");
   const scheduledTo = url.searchParams.get("scheduledTo");
   let scheduleFilter = "";
-  const queryValues = [companyId, status, status, executor ? 1 : 0, auth.user.id];
+  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, status, status, executor ? 1 : 0, auth.user.id];
   if (scheduledFrom !== null || scheduledTo !== null) {
     const start = scheduledFrom === null ? NaN : Number(scheduledFrom);
     const end = scheduledTo === null ? NaN : Number(scheduledTo);
@@ -64,9 +64,10 @@ export async function onRequestGet({ request, env }) {
             o.created_at AS createdAt, o.updated_at AS updatedAt,
             c.name AS customerName, c.phone AS customerPhone,
             u.full_name AS executorName, u.email AS executorEmail,
-            COALESCE(pay.paidAmount, 0) AS paidAmount,
-            MAX(0, o.price_amount - COALESCE(pay.paidAmount, 0)) AS balanceAmount,
-            CASE WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
+            CASE WHEN ? = 1 THEN NULL ELSE COALESCE(pay.paidAmount, 0) END AS paidAmount,
+            CASE WHEN ? = 1 THEN NULL ELSE MAX(0, o.price_amount - COALESCE(pay.paidAmount, 0)) END AS balanceAmount,
+            CASE WHEN ? = 1 THEN NULL
+                 WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
                  WHEN COALESCE(pay.paidAmount, 0) > 0 THEN 'partial'
                  ELSE 'unpaid' END AS paymentStatus
        FROM orders o
