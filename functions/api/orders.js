@@ -46,7 +46,7 @@ export async function onRequestGet({ request, env }) {
   const scheduledFrom = url.searchParams.get("scheduledFrom");
   const scheduledTo = url.searchParams.get("scheduledTo");
   let scheduleFilter = "";
-  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, status, status, executor ? 1 : 0, auth.user.id];
+  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, status, status, executor ? 1 : 0, auth.user.id];
   if (scheduledFrom !== null || scheduledTo !== null) {
     const start = scheduledFrom === null ? NaN : Number(scheduledFrom);
     const end = scheduledTo === null ? NaN : Number(scheduledTo);
@@ -60,7 +60,7 @@ export async function onRequestGet({ request, env }) {
   const rows = await env.DB.prepare(
     `SELECT o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
-            o.address, o.notes, o.price_amount AS priceAmount,
+            o.address, o.notes, CASE WHEN ? = 1 THEN NULL ELSE o.price_amount END AS priceAmount,
             o.created_at AS createdAt, o.updated_at AS updatedAt,
             c.name AS customerName, c.phone AS customerPhone,
             u.full_name AS executorName, u.email AS executorEmail,
@@ -172,6 +172,12 @@ export async function onRequestPatch({ request, env }) {
        FROM orders o WHERE o.id = ? AND o.company_id = ?`
   ).bind(orderId, companyId).first();
   if (!current) return json({ error: "order_not_found" }, 404);
+
+  if (MANAGERS.has(auth.role) && ["completed", "cancelled"].includes(current.status) &&
+      (body.assignedTo !== undefined || body.scheduledAt !== undefined ||
+       body.address !== undefined || body.notes !== undefined)) {
+    return json({ error: "order_closed" }, 409);
+  }
 
   if (auth.role === "executor") {
     if (current.assignedTo !== auth.user.id || !["assigned", "in_progress"].includes(current.status)) return json({ error: "forbidden" }, 403);
