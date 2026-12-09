@@ -1,4 +1,5 @@
 name: Integrated SaaS Preview smoke test
+# Runs on every update to the isolated integration branch.
 
 on:
   push:
