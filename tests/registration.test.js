@@ -24,6 +24,7 @@ function makeDb({ failPrepare = false, invitation = null, batchChanges = null } 
             return { attempts: 1 };
           }
           if (sql.includes("FROM invitations i")) return invitation;
+          if (sql.includes("AS invitation_valid")) return { invitation_valid: 1, user_exists: 1 };
           return null;
         },
       };
@@ -174,6 +175,30 @@ test("invited employee registration creates an inactive membership linked to the
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("existing invited email is directed to log in instead of creating a duplicate account", async () => {
+  const db = makeDb({
+    invitation: {
+      id: "invite-existing",
+      company_id: "company-existing",
+      role: "manager",
+      company_name: "Existing Cleaning Ltd",
+    },
+    batchChanges: [0, 0, 0, 1],
+  });
+  const response = await register({
+    request: registrationRequest({ companyName: "", invitationToken: "e".repeat(40) }),
+    env: {
+      DB: db,
+      RESEND_API_KEY: "test-resend-key",
+      EMAIL_FROM: "test@example.test",
+    },
+  });
+
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "account_already_exists" });
+  assert.equal(db.batchStatements.length, 4);
 });
 
 test("invitation cancelled between lookup and write batch cannot create an orphaned account", async () => {
