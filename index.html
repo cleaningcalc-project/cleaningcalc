@@ -617,11 +617,15 @@ async function createCloudOrder(){
  try{
   const current=calc();
   const fingerprint=cloudCalculationFingerprint(current);
-  const calculationId=savedCalculationId&&savedCalculationFingerprint===fingerprint?savedCalculationId:await saveCloudCalculation(current);
-  const idempotencyKey=localStorage.getItem(keyStorage)||crypto.randomUUID();
-  localStorage.setItem(keyStorage,idempotencyKey);
+  let pending=null;
+  try{pending=JSON.parse(localStorage.getItem(keyStorage)||'null');}catch{pending=null;}
+  if(!pending||pending.fingerprint!==fingerprint||typeof pending.idempotencyKey!=='string'||typeof pending.calculationId!=='string'){
+   const calculationId=savedCalculationId&&savedCalculationFingerprint===fingerprint?savedCalculationId:await saveCloudCalculation(current);
+   pending={fingerprint,calculationId,idempotencyKey:crypto.randomUUID()};
+   localStorage.setItem(keyStorage,JSON.stringify(pending));
+  }
   await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId,idempotencyKey,
+   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId:pending.calculationId,idempotencyKey:pending.idempotencyKey,
    address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
   })});
   localStorage.removeItem(keyStorage);
@@ -635,7 +639,6 @@ async function createCloudOrder(){
  }
  finally{button.disabled=false;}
 }
-
 function roleLabel(role){
  return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
 }
