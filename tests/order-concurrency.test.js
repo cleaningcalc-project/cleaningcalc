@@ -67,8 +67,8 @@ test("stale order state update is rejected and does not append history", async (
   assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
   assert.equal(db.batches.length, 1);
   assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?/);
+  assert.equal(db.batches[0].length, 2);
   assert.match(db.batches[0][1].sql, /WHERE changes\(\) = 1/);
-  assert.match(db.batches[0][2].sql, /WHERE changes\(\) = 1/);
 });
 
 test("successful state update uses compare-and-set and records its history", async () => {
