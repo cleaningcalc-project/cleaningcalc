@@ -50,6 +50,19 @@ test("company switching reloads a clean tenant context and validates the selecte
 });
 
 
+test("an expired invitation does not block an existing user from opening their own account", () => {
+  const start = authScript.indexOf("async function acceptInvitationIfNeeded()");
+  const end = authScript.indexOf("\nfunction escapeHTML", start);
+  const handler = authScript.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes('if (error.message === "invitation_invalid_or_expired")'));
+  assert.ok(handler.includes("invitationHandled = true;"));
+  assert.ok(handler.includes("return false;"));
+  assert.ok(handler.includes("Вы можете войти в свой аккаунт"));
+  assert.ok(handler.includes("throw error;"), "unexpected API failures must still surface");
+  assert.ok(authScript.includes("await acceptInvitationIfNeeded();\n    if (await loadAccount()) location.replace(\"/\");"));
+});
+
 test("invited users cannot replace the invitation company and must match the invited email", () => {
   assert.ok(authScript.includes('if (invitationToken) delete values.companyName;'));
   assert.ok(authScript.includes('if (invitationToken) values.invitationToken = invitationToken;'));
