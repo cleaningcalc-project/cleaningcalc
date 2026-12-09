@@ -651,18 +651,26 @@ function renderOrders(orders){
 }
 async function createCloudOrder(){
  const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Проверяем расчёт и создаём заказ...';
+ const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
   const current=calc();
   const fingerprint=cloudCalculationFingerprint(current);
   const calculationId=savedCalculationId&&savedCalculationFingerprint===fingerprint?savedCalculationId:await saveCloudCalculation(current);
-  const result=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId,
+  const idempotencyKey=localStorage.getItem(keyStorage)||crypto.randomUUID();
+  localStorage.setItem(keyStorage,idempotencyKey);
+  await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
+   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId,idempotencyKey,
    address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
   })});
+  localStorage.removeItem(keyStorage);
   $('orderCreateStatus').textContent='Заказ создан.';
   $('orderAddress').value='';$('orderNotes').value='';$('orderScheduledAt').value='';
-  await loadCloudOrders();toast('Заказ создан');
- }catch(error){$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;}
+  try{await loadCloudOrders();toast('Заказ создан');}
+  catch(refreshError){$('orderCreateStatus').textContent='Заказ создан. Не удалось обновить список: '+refreshError.message;}
+ }catch(error){
+  if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage);
+  $('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;
+ }
  finally{button.disabled=false;}
 }
 
