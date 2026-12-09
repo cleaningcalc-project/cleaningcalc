@@ -6,6 +6,7 @@ on:
       - main
       - feature/saas-foundation
       - fix/saas-order-calendar-integrity
+      - integration/saas-order-hardening-v2
   pull_request:
 
 jobs:
