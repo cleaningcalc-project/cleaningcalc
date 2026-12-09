@@ -113,6 +113,28 @@ connection.execute(
        (id, company_id, created_by, status, price_amount)
        VALUES ('order-a', 'company-a', 'user-a', 'new', 1000)"""
 )
+try:
+    connection.execute(
+        """INSERT INTO orders
+           (id, company_id, created_by, assigned_to, status)
+           VALUES ('bad-assignee', 'company-a', 'user-a', 'user-b', 'assigned')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Cross-company executor assignment was incorrectly accepted")
+
+try:
+    connection.execute(
+        """INSERT INTO order_events
+           (id, company_id, order_id, actor_id, event_type)
+           VALUES ('bad-event-actor', 'company-a', 'order-a', 'user-b', 'updated')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Cross-company order event actor was incorrectly accepted")
+
 connection.execute(
     """INSERT INTO order_events
        (id, company_id, order_id, actor_id, event_type, new_value)
@@ -149,6 +171,17 @@ except sqlite3.IntegrityError:
     pass
 else:
     raise SystemExit("Duplicate payment reversal was incorrectly accepted")
+
+try:
+    connection.execute(
+        """INSERT INTO order_payments
+           (id, company_id, order_id, received_by, amount, payment_method)
+           VALUES ('bad-payment-actor', 'company-a', 'order-a', 'user-b', 100, 'cash')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Cross-company payment recipient was incorrectly accepted")
 
 try:
     connection.execute(
