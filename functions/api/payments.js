@@ -62,8 +62,14 @@ export async function onRequestGet({ request, env }) {
          LEFT JOIN users u ON u.id = p.received_by
          LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
         WHERE p.company_id = ? AND p.order_id = ?
+          AND EXISTS (
+            SELECT 1 FROM orders current_order
+             WHERE current_order.id = p.order_id
+               AND current_order.company_id = p.company_id
+               AND current_order.assigned_to = ?
+          )
         ORDER BY p.paid_at DESC LIMIT 100`
-    ).bind(companyId, orderId).all();
+    ).bind(companyId, orderId, user.id).all();
     return json({ month: range.month, payments: rows.results || [] });
   }
   if (!MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
