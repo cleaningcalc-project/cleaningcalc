@@ -16,7 +16,10 @@ export async function onRequestGet({ request, env }) {
 
   const companyId = new URL(request.url).searchParams.get("companyId");
   if (!companyId) return json({ error: "company_id_required" }, 400);
-  if (!(await membership(env.DB, user.id, companyId))) return json({ error: "forbidden" }, 403);
+  const member = await membership(env.DB, user.id, companyId);
+  if (!member || !["owner", "administrator", "manager"].includes(member.role)) {
+    return json({ error: "forbidden" }, 403);
+  }
 
   const row = await env.DB.prepare(
     `SELECT c.id, c.name, c.city, c.phone,
