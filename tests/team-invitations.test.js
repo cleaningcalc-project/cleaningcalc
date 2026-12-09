@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { onRequestPost as invite } from "../functions/api/team/invitations.js";
 
-function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation = null, company = { name: 'Clean <Team> "A"' }, failInsert = false } = {}) {
+function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation = null, raceAtInsert = false, company = { name: 'Clean <Team> "A"' }, failInsert = false } = {}) {
   const writes = [];
   return {
     writes,
@@ -28,6 +28,7 @@ function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation 
         async run() {
           writes.push({ sql, values });
           if (failInsert && sql.includes("INSERT INTO invitations")) throw new Error("duplicate");
+          if (raceAtInsert && sql.includes("INSERT INTO invitations")) return { success: true, meta: { changes: 0 } };
           return { success: true, meta: { changes: 1 } };
         },
       };
@@ -148,6 +149,27 @@ test("an email with an active pending invitation cannot receive duplicate invita
     assert.equal(response.status, 409);
     assert.deepEqual(await response.json(), { error: "invitation_already_pending" });
     assert.equal(db.writes.filter((entry) => entry.sql.includes("INSERT INTO invitations")).length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("atomic invitation insert rejects a duplicate created after the pre-check", async () => {
+  const db = makeDb({ raceAtInsert: true });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("no email should be sent for a raced duplicate"); };
+  try {
+    const response = await invite({
+      request: request(),
+      env: { DB: db, RESEND_API_KEY: "test-key", EMAIL_FROM: "test@example.test" },
+    });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "invitation_already_pending" });
+    const insert = db.writes.find((entry) => entry.sql.includes("INSERT INTO invitations"));
+    assert.ok(insert);
+    assert.match(insert.sql, /WHERE NOT EXISTS/);
+    assert.deepEqual(insert.values.slice(-2), ["company-1", "staff@example.test"]);
   } finally {
     globalThis.fetch = originalFetch;
   }
