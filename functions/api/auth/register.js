@@ -207,13 +207,13 @@ async function registerRequest({ request, env }) {
     const results = await env.DB.batch(statements);
     if (invitation && Number(results?.[0]?.meta?.changes || 0) !== 1) {
       const state = await env.DB.prepare(
-        \`SELECT
+        `SELECT
            EXISTS (
              SELECT 1 FROM invitations
               WHERE id = ? AND email = ? COLLATE NOCASE
                 AND accepted_at IS NULL AND expires_at > unixepoch()
            ) AS invitation_valid,
-           EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE) AS user_exists\`
+           EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE) AS user_exists`
       ).bind(invitation.id, email, email).first();
       if (Number(state?.invitation_valid || 0) === 1 && Number(state?.user_exists || 0) === 1) {
         return json({ error: "account_already_exists" }, 409);
