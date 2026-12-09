@@ -141,7 +141,8 @@ export async function onRequestPost({ request, env }) {
     existing.scheduledAt === scheduledAt && existing.address === address &&
     existing.notes === notes && Number(existing.priceAmount) === priceAmount;
   if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
-  return json({ ok: true, order: { id: existing.id, status: "new" }, replayed: existing.id !== id }, existing.id !== id ? 200 : 201);
+  const replayed = Number(results?.[0]?.meta?.changes || 0) !== 1;
+  return json({ ok: true, order: { id: existing.id, status: "new" }, replayed }, replayed ? 200 : 201);
 }
 
 export async function onRequestPatch({ request, env }) {
