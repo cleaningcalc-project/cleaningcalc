@@ -481,6 +481,16 @@ async function loadCloudOrders(){
 let financeBalances=[];
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
 async function loadFinance(){
+ // Clear the previous report before requesting a new month. If the network fails,
+ // old figures must not remain visible under the newly selected month.
+ financeBalances=[];
+ $('financeReceived').textContent='—';
+ $('financeOutstanding').textContent='—';
+ $('financeCounts').textContent='Загружаем финансовый отчёт...';
+ $('paymentOrder').innerHTML='<option value="">Загрузка заказов...</option>';
+ $('paymentsList').innerHTML='<div class="empty">Загружаем поступления...</div>';
+ $('employeeFinanceReport').innerHTML='<div class="empty">Загружаем отчёт по сотрудникам...</div>';
+ $('orderFinanceReport').innerHTML='<div class="empty">Загружаем задолженность по заказам...</div>';
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
  const data=await apiRequest('/api/payments'+query);
