@@ -34,11 +34,21 @@ export async function onRequestPost({ request, env }) {
           AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
         ORDER BY i.created_at DESC LIMIT 1`
     ).bind(user.id, user.email).first();
-    const invitationId = invitation?.id || null;
-    const rawToken = randomToken();
-    const tokenHash = await sha256(rawToken);
-    const expiresAt = Math.floor(Date.now() / 1000) + 1800;
-    await env.DB.batch([
+    const inactiveInvitationMembership = !invitation
+      ? await env.DB.prepare(
+          "SELECT 1 AS pending FROM company_memberships WHERE user_id = ? AND is_active = 0 LIMIT 1"
+        ).bind(user.id).first()
+      : null;
+
+    // Never issue an owner-style verification token for an invited account
+    // whose invitation has expired or been cancelled. The inviter must send
+    // a fresh invitation first; otherwise verification would activate no company.
+    if (invitation || !inactiveInvitationMembership) {
+      const invitationId = invitation?.id || null;
+      const rawToken = randomToken();
+      const tokenHash = await sha256(rawToken);
+      const expiresAt = Math.floor(Date.now() / 1000) + 1800;
+      await env.DB.batch([
       env.DB.prepare(
         "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
       ).bind(user.id),
@@ -101,6 +111,7 @@ export async function onRequestPost({ request, env }) {
       await env.DB.prepare(
         "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
       ).bind(tokenHash).run();
+      }
     }
   }
 
