@@ -53,7 +53,7 @@ test("executor order list is restricted to their own assignment", async () => {
   const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.assigned_to = \?/);
-  assert.deepEqual(db.calls[0].values, [COMPANY, "", "", 1, USER.id, 50]);
+  assert.deepEqual(db.calls[0].values, [1, 1, 1, COMPANY, "", "", 1, USER.id, 50]);
 });
 
 test("executor cannot update an order assigned to another employee", async () => {
@@ -159,7 +159,7 @@ test("calendar order query is bounded to the requested half-open schedule range"
   });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.scheduled_at >= \? AND o\.scheduled_at < \?/);
-  assert.deepEqual(db.calls[0].values, [COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
+  assert.deepEqual(db.calls[0].values, [0, 0, 0, COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
 });
 
 test("calendar order query rejects incomplete or reversed schedule ranges", async () => {
@@ -444,4 +444,15 @@ test("client cannot override the server total when creating an order from a save
   });
   assert.equal(response.status, 201);
   assert.equal(db.batches[0][0].boundValues().at(-2), 12500);
+});
+
+test("executor order list omits payment totals and payment status in SQL projection", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const query = db.calls[0];
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE COALESCE\(pay\.paidAmount, 0\) END AS paidAmount/);
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE MAX\(0, o\.price_amount - COALESCE\(pay\.paidAmount, 0\)\) END AS balanceAmount/);
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL[\s\S]*END AS paymentStatus/);
+  assert.deepEqual(query.values.slice(0, 3), [1, 1, 1]);
 });
