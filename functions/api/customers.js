@@ -12,13 +12,14 @@ async function getMembership(db, userId, companyId) {
 
 function cleanField(value) {
   if (value === undefined || value === null) return null;
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") return undefined;
   const cleaned = value.trim();
   return cleaned || null;
 }
 
 function validProfile(name, phone, city) {
-  return Boolean(name || phone) &&
+  return name !== undefined && phone !== undefined && city !== undefined &&
+    Boolean(name || phone) &&
     (name === null || name.length <= MAX_NAME) &&
     (phone === null || phone.length <= MAX_PHONE) &&
     (city === null || city.length <= MAX_CITY);
