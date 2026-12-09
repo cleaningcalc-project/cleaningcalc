@@ -9,7 +9,7 @@ import {
 const USER = { id: "user-1", email: "user@example.test", full_name: "Test User" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null } = {}) {
+function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = [] } = {}) {
   const calls = [];
   const batches = [];
   return {
@@ -36,7 +36,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return []; },
+    async batch(statements) { batches.push(statements); return batchResults; },
   };
 }
 
@@ -169,11 +169,17 @@ test("creating an order from a calculation inherits its customer and server tota
   const db = makeDb({
     role: "manager",
     calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 1 } }, { meta: { changes: 1 } },
+      { results: [{ id: "order-1", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500 }] },
+    ],
   });
   const response = await createOrder({
     request: request("/api/orders", "POST", {
       companyId: COMPANY,
       calculationId: "calc-1",
+      idempotencyKey: "order-request-123456",
       priceAmount: 1,
       address: "СПб",
     }),
@@ -181,12 +187,60 @@ test("creating an order from a calculation inherits its customer and server tota
   });
   assert.equal(response.status, 201);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 2);
+  assert.equal(db.batches[0].length, 3);
   assert.match(db.batches[0][0].sql, /INSERT INTO orders/);
+  assert.match(db.batches[0][0].sql, /ON CONFLICT/);
   assert.deepEqual(db.batches[0][0].boundValues().slice(1, 5), [
     COMPANY, "customer-1", "calc-1", USER.id,
   ]);
-  assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
+  assert.equal(db.batches[0][0].boundValues().at(-2), 12500);
+  assert.equal(db.batches[0][0].boundValues().at(-1), "order-request-123456");
+});
+
+test("retrying an order with the same idempotency key returns the original order", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 0 } }, { meta: { changes: 0 } },
+      { results: [{ id: "order-original", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500 }] },
+    ],
+  });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-123456", address: "СПб",
+  }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.order, { id: "order-original", status: "new" });
+  assert.equal(body.replayed, true);
+});
+
+test("reusing an order idempotency key with changed details is rejected", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 0 } }, { meta: { changes: 0 } },
+      { results: [{ id: "order-original", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: "Other address", notes: null, priceAmount: 12500 }] },
+    ],
+  });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-123456", address: "СПб",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "idempotency_key_conflict" });
+});
+
+test("order writes require a valid idempotency key", async () => {
+  const db = makeDb({ role: "manager", calculation: { id: "calc-1", customer_id: null, total_amount: 100 } });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1",
+  }), env: { DB: db } });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_idempotency_key" });
+  assert.equal(db.batches.length, 0);
 });
 
 test("creating an order rejects a calculation linked to a different customer", async () => {
