@@ -227,6 +227,30 @@ async function registerRequest({ request, env }) {
       return json({ error: "invitation_invalid_or_expired" }, 400);
     }
   } catch {
+    // A real D1 UNIQUE constraint violation aborts the whole batch when an
+    // invited email already belongs to an account. Classify that case after
+    // rollback so the user is directed to sign in and accept the invitation.
+    if (invitation) {
+      try {
+        const state = await env.DB.prepare(
+          `SELECT
+             EXISTS (
+               SELECT 1 FROM invitations
+                WHERE id = ? AND email = ? COLLATE NOCASE
+                  AND accepted_at IS NULL AND expires_at > unixepoch()
+             ) AS invitation_valid,
+             EXISTS (SELECT 1 FROM users WHERE email = ? COLLATE NOCASE) AS user_exists`
+        ).bind(invitation.id, email, email).first();
+        if (Number(state?.invitation_valid || 0) === 1 && Number(state?.user_exists || 0) === 1) {
+          return json({ error: "account_already_exists" }, 409);
+        }
+        if (Number(state?.invitation_valid || 0) !== 1) {
+          return json({ error: "invitation_invalid_or_expired" }, 400);
+        }
+      } catch {
+        // Preserve the generic safe response if the diagnostic read also fails.
+      }
+    }
     return json({ error: "registration_could_not_be_completed" }, 409);
   }
 
