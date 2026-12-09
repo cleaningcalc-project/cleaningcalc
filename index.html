@@ -588,13 +588,17 @@ function renderOrders(orders){
  orders.forEach(order=>{
   const card=document.createElement('div');card.className='record';card.style.alignItems='flex-start';card.style.flexWrap='wrap';
   const details=document.createElement('div');details.style.minWidth='220px';
-  const title=document.createElement('strong');title.textContent=(order.customerName||'Без клиента')+' · '+rub(order.priceAmount||0);
+  const title=document.createElement('strong');title.textContent=currentRole==='executor'
+   ?(order.customerName||'Без клиента')
+   :(order.customerName||'Без клиента')+' · '+rub(order.priceAmount||0);
   const meta=document.createElement('small');meta.textContent=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен',order.address].filter(Boolean).join(' · ');
   const paymentMeta=document.createElement('small');paymentMeta.style.display='block';paymentMeta.style.marginTop='4px';
   paymentMeta.textContent=(order.paymentStatus==='paid'?'Оплачен полностью':order.paymentStatus==='partial'?'Частично оплачен':'Не оплачен')+' · Получено '+rub(order.paidAmount||0)+' · Остаток '+rub(order.balanceAmount||0);
   const notes=document.createElement('small');notes.textContent=order.notes||'';
   const schedule=document.createElement('small');schedule.style.display='block';schedule.style.marginTop='4px';schedule.textContent=order.scheduledAt?'Запланировано: '+formatOrderDateTime(order.scheduledAt):'Дата выполнения не назначена';
-  details.append(title,meta,paymentMeta,notes,schedule);card.append(details);
+  if(currentRole==='executor')details.append(title,meta,notes,schedule);
+  else details.append(title,meta,paymentMeta,notes,schedule);
+  card.append(details);
   const controls=document.createElement('div');controls.style.display='flex';controls.style.gap='7px';controls.style.flexWrap='wrap';
   const historyButton=document.createElement('button');historyButton.type='button';historyButton.textContent='История';
   historyButton.addEventListener('click',async()=>{
@@ -603,10 +607,8 @@ function renderOrders(orders){
    historyButton.disabled=true;
    historyBox.textContent='Загружаем историю заказа...';
    try{
-    const [data,payments]=await Promise.all([
-     apiRequest('/api/orders/events?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id)),
-     apiRequest('/api/payments?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id))
-    ]);
+    const data=await apiRequest('/api/orders/events?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id));
+    const payments=currentRole==='executor'?{payments:[]}:await apiRequest('/api/payments?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id));
     historyBox.innerHTML='';
     (data.events||[]).forEach(event=>{
      const line=document.createElement('div');
@@ -618,9 +620,11 @@ function renderOrders(orders){
      historyBox.append(line);
     });
     if(!data.events?.length)historyBox.textContent='История изменений пока пуста.';
-    const heading=document.createElement('strong');heading.textContent='История оплат';historyBox.append(heading);
-    if(!(payments.payments||[]).length){const empty=document.createElement('div');empty.textContent='Оплат пока нет.';historyBox.append(empty);}
-    (payments.payments||[]).forEach(payment=>{const line=document.createElement('div');line.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),rub(payment.amount),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.reversalReason?'Аннулировано: '+payment.reversalReason:payment.note].filter(Boolean).join(' · ');historyBox.append(line);});
+    if(currentRole!=='executor'){
+     const heading=document.createElement('strong');heading.textContent='История оплат';historyBox.append(heading);
+     if(!(payments.payments||[]).length){const empty=document.createElement('div');empty.textContent='Оплат пока нет.';historyBox.append(empty);}
+     (payments.payments||[]).forEach(payment=>{const line=document.createElement('div');line.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),rub(payment.amount),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.reversalReason?'Аннулировано: '+payment.reversalReason:payment.note].filter(Boolean).join(' · ');historyBox.append(line);});
+    }
    }catch(error){historyBox.textContent='Не удалось загрузить историю: '+error.message;toast('Ошибка загрузки истории заказа');}
    finally{historyButton.disabled=false;}
   });
