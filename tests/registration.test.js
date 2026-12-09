@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { onRequestPost as register } from "../functions/api/auth/register.js";
 
-function makeDb({ failPrepare = false, invitation = null, batchChanges = null } = {}) {
+function makeDb({ failPrepare = false, invitation = null, batchChanges = null, invitationState = { invitation_valid: 1, user_exists: 1 } } = {}) {
   const batchStatements = [];
   return {
     batchStatements,
@@ -24,7 +24,7 @@ function makeDb({ failPrepare = false, invitation = null, batchChanges = null } 
             return { attempts: 1 };
           }
           if (sql.includes("FROM invitations i")) return invitation;
-          if (sql.includes("AS invitation_valid")) return { invitation_valid: 1, user_exists: 1 };
+          if (sql.includes("AS invitation_valid")) return invitationState;
           return null;
         },
       };
@@ -210,6 +210,7 @@ test("invitation cancelled between lookup and write batch cannot create an orpha
       company_name: "Existing Cleaning Ltd",
     },
     batchChanges: [0, 0, 0, 1],
+    invitationState: { invitation_valid: 0, user_exists: 0 },
   });
   const response = await register({
     request: registrationRequest({ companyName: "", invitationToken: "r".repeat(40) }),
