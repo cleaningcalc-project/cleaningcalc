@@ -97,7 +97,7 @@ test("resending verification binds the token to the current valid invitation", a
     assert.ok(batch);
     assert.equal(batch.statements.length, 3);
     assert.match(batch.statements[0].sql, /INSERT INTO company_memberships/);
-    assert.match(batch.statements[0].sql, /ON CONFLICT\\(company_id, user_id\\) DO UPDATE/);
+    assert.ok(batch.statements[0].sql.includes("ON CONFLICT(company_id, user_id) DO UPDATE"));
     assert.equal(batch.statements[2].values[2], "invite-current");
   } finally {
     globalThis.fetch = originalFetch;
