@@ -814,6 +814,9 @@ console.error('Cloud session initialization failed:',error);
 
 function applyRolePermissions(){
 const canManage=['owner','administrator'].includes(currentRole);
+const cabinetTab=document.querySelector('button.tab[data-page="cabinet"]');
+if(cabinetTab)cabinetTab.style.display=canManage?'':'none';
+if(!canManage && $('cabinet').classList.contains('active'))showPage('calculator');
 const administratorOption=$('inviteRole')?.querySelector('option[value="administrator"]');
 if(administratorOption) administratorOption.disabled=currentRole!=='owner';
 if(currentRole!=='owner' && $('inviteRole')?.value==='administrator') $('inviteRole').value='manager';
