@@ -188,6 +188,7 @@ const missingIndexes = requiredIndexes.filter((name) => !indexNames.has(name));
 if (
   missingCalculationColumns.length ||
   missingPaymentColumns.length ||
+  missingOrderColumns.length ||
   missingTriggers.length ||
   missingIndexes.length
 ) {
@@ -195,6 +196,7 @@ if (
     `Preview migration verification failed: ${JSON.stringify({
       missingCalculationColumns,
       missingPaymentColumns,
+      missingOrderColumns,
       missingTriggers,
       missingIndexes,
     })}`,
