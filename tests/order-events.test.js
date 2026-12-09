@@ -38,8 +38,8 @@ test("executor history query rechecks current assignment atomically against reas
  const database=db({role:"executor"});
  const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
  assert.equal(response.status,200);
- assert.match(database.calls[0].sql,/EXISTS \\(SELECT 1 FROM orders current_order/);
- assert.match(database.calls[0].sql,/current_order\\.assigned_to = \\?/);
+ assert.match(database.calls[0].sql,/EXISTS \(SELECT 1 FROM orders current_order/);
+ assert.match(database.calls[0].sql,/current_order\.assigned_to = \?/);
  assert.deepEqual(database.calls[0].values,["company-1","order-1","user-1"]);
 });
 
