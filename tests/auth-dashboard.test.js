@@ -181,7 +181,7 @@ test("cloud company settings are committed to the UI only after the API save suc
 
 test("definitive payment API errors clear the pending key but ambiguous failures preserve it", () => {
   const start = appHtml.indexOf("async function recordPayment()");
-  const end = appHtml.indexOf("\\nlet calendarWeekStart", start);
+  const end = appHtml.indexOf("\nlet calendarWeekStart", start);
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(handler.includes("if(error?.status>=400&&error.status<500)"));
