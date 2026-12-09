@@ -63,22 +63,11 @@ test("executor cannot view company financial data", async () => {
   assert.equal(response.status, 403);
 });
 
-test("executor can view payment history only for an assigned order without company reports", async () => {
+test("executor cannot view payment history even for their currently assigned order", async () => {
   const db = makeDb({ role: "executor" });
   const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&orderId=order-1"), env: { DB: db } });
-  assert.equal(response.status, 200);
-  const body = await response.json();
-  assert.equal(body.payments.length, 1);
-  assert.equal("summary" in body, false);
-  assert.equal("outstanding" in body, false);
-  assert.equal("employeeReport" in body, false);
-  assert.equal("orderReport" in body, false);
-});
-
-test("executor cannot view payment history for another employee's order", async () => {
-  const db = makeDb({ role: "executor", assigned: false });
-  const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&orderId=order-2"), env: { DB: db } });
   assert.equal(response.status, 403);
+  assert.equal(db.calls.some(call => call.sql.includes("FROM order_payments p")), false);
 });
 
 test("manager can record a payment with an atomic outstanding-balance condition", async () => {
