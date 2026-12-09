@@ -95,7 +95,41 @@ test("resending verification binds the token to the current valid invitation", a
     assert.equal(response.status, 202);
     const batch = db.calls.find(call => call.kind === "batch");
     assert.ok(batch);
-    assert.equal(batch.statements[1].values[3], "invite-current");
+    assert.equal(batch.statements.length, 3);
+    assert.match(batch.statements[0].sql, /INSERT INTO company_memberships/);
+    assert.match(batch.statements[0].sql, /ON CONFLICT\\(company_id, user_id\\) DO UPDATE/);
+    assert.equal(batch.statements[2].values[2], "invite-current");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("a new company invitation can recover an unverified account stranded by an older invitation", async () => {
+  const db = makeDb({
+    inactiveMembership: true,
+    invitation: { id: "invite-new-company", company_id: "company-new", role: "executor" },
+  });
+  const originalFetch = globalThis.fetch;
+  let sent = false;
+  globalThis.fetch = async (_url, options) => {
+    sent = true;
+    const message = JSON.parse(options.body);
+    assert.deepEqual(message.to, ["person@example.test"]);
+    assert.match(message.html, /verify_email=/);
+    return new Response(JSON.stringify({ id: "email-recovery" }), { status: 200 });
+  };
+  try {
+    const response = await resendVerification({ request: request(), env: { ...env, DB: db } });
+    assert.equal(response.status, 202);
+    assert.equal(sent, true, "the current valid invitation should restore the verification path");
+    const batch = db.calls.find(call => call.kind === "batch");
+    assert.ok(batch);
+    assert.match(batch.statements[0].sql, /INSERT INTO company_memberships/);
+    assert.deepEqual(batch.statements[0].values, ["user-1", "invite-new-company"]);
+    assert.match(batch.statements[2].sql, /JOIN invitations i ON i.id = \?/);
+    assert.match(batch.statements[2].sql, /m\.is_active = 0/);
+    assert.equal(batch.statements[2].values[2], "invite-new-company");
   } finally {
     globalThis.fetch = originalFetch;
   }
