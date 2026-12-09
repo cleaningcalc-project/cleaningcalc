@@ -543,7 +543,13 @@ async function recordPayment(){
   toast('Оплата зарегистрирована');
   try{await loadFinance();}
   catch(refreshError){$('paymentStatus').textContent='Оплата сохранена. Не удалось обновить финансовый экран: '+refreshError.message;}
- }catch(error){$('paymentStatus').textContent='Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных: '+error.message;}
+ }catch(error){
+  // A definite 4xx response means the API rejected the write, so a corrected
+  // payment may use a fresh key. Keep the key for network/5xx failures because
+  // the server may have committed the payment before the response was lost.
+  if(error?.status>=400&&error.status<500){pendingPaymentIdempotencyKey=null;localStorage.removeItem(paymentIdempotencyStorageKey());}
+  $('paymentStatus').textContent='Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных: '+error.message;
+ }
  finally{button.disabled=false;}
 }
 
