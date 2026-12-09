@@ -165,7 +165,7 @@ test("invited employee registration creates an inactive membership linked to the
     assert.equal(db.batchStatements[1].values[3], "registration@example.test");
     assert.match(db.batchStatements[0].sql, /INSERT INTO users[\s\S]*FROM invitations/);
     assert.match(db.batchStatements[1].sql, /INSERT INTO company_memberships[\s\S]*FROM invitations/);
-    assert.match(db.batchStatements[2].sql, /INSERT INTO email_verification_tokens[\s\S]*FROM invitations/);
+    assert.match(db.batchStatements[2].sql, /INSERT INTO email_verification_tokens[\s\S]*JOIN invitations/);
     assert.match(db.batchStatements[3].sql, /DELETE FROM users/);
     assert.doesNotMatch(db.batchStatements.map(statement => statement.sql).join("\n"), /INSERT INTO companies|INSERT INTO company_settings/);
     const parsedEmail = JSON.parse(emailBody);
