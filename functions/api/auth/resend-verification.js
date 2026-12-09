@@ -92,7 +92,7 @@ export async function onRequestPost({ request, env }) {
         ]);
       }
 
-      const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\\/+$/, "");
+      const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
       const link = `${origin}/auth.html?verify_email=${encodeURIComponent(rawToken)}`;
       try {
         const response = await fetch("https://api.resend.com/emails", {
