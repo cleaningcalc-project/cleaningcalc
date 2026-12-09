@@ -151,3 +151,26 @@ test("customer fields above their documented limits are rejected without writes"
   assert.deepEqual(await response.json(), { error: "invalid_customer" });
   assert.equal(db.calls.length, 0);
 });
+
+
+test("customer creation rejects non-string profile fields without writes", async () => {
+  const db = makeDb();
+  const response = await createCustomer({
+    request: request("/api/customers", "POST", { ...profile, name: { value: "Injected" } }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_customer" });
+  assert.equal(db.calls.length, 0);
+});
+
+test("customer updates reject non-string fields instead of silently clearing saved data", async () => {
+  const db = makeDb();
+  const response = await updateCustomer({
+    request: request("/api/customers", "PUT", { ...profile, name: 123, customerId: "customer-1" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_customer" });
+  assert.equal(db.calls.length, 0);
+});
