@@ -157,7 +157,7 @@ test("calendar order query rejects incomplete or reversed schedule ranges", asyn
 test("creating an order requires a saved calculation and cannot accept a browser price", async () => {
   const db = makeDb({ role: "manager" });
   const response = await createOrder({
-    request: request("/api/orders", "POST", { companyId: COMPANY, priceAmount: 1, address: "СПб" }),
+    request: request("/api/orders", "POST", { companyId: COMPANY, idempotencyKey: "order-request-123456", priceAmount: 1, address: "СПб" }),
     env: { DB: db },
   });
   assert.equal(response.status, 400);
@@ -254,6 +254,7 @@ test("creating an order rejects a calculation linked to a different customer", a
       companyId: COMPANY,
       customerId: "customer-2",
       calculationId: "calc-1",
+      idempotencyKey: "order-request-123456",
     }),
     env: { DB: db },
   });
@@ -265,7 +266,7 @@ test("creating an order rejects a calculation linked to a different customer", a
 test("creating an order rejects a calculation from another company without writes", async () => {
   const db = makeDb({ role: "manager", calculation: null });
   const response = await createOrder({
-    request: request("/api/orders", "POST", { companyId: COMPANY, calculationId: "foreign-calc" }),
+    request: request("/api/orders", "POST", { companyId: COMPANY, calculationId: "foreign-calc", idempotencyKey: "order-request-123456" }),
     env: { DB: db },
   });
   assert.equal(response.status, 404);
