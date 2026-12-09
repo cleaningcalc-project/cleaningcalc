@@ -307,7 +307,7 @@ test("manager can clear an order address and notes explicitly", async () => {
   assert.equal(db.batches.length, 1);
   const update = db.batches[0][0];
   assert.match(update.sql, /CASE WHEN \? = 1 THEN \?/);
-  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY]);
+  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY, "assigned", USER.id]);
 });
 
 
@@ -321,7 +321,37 @@ test("manager can schedule an order and the change is recorded", async () => {
   assert.equal(db.batches.length, 1);
   assert.equal(db.batches[0].length, 2);
   assert.match(db.batches[0][0].sql, /SET scheduled_at = \?/);
-  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY]);
+  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY, "assigned", USER.id]);
+});
+
+test("schedule update is conditional on the order remaining open and assigned as read", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }],
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1790000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
+  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
+});
+
+test("details update is conditional on the order remaining open and assigned as read", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }],
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", notes: "Updated" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
+  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
 });
 
 test("manager can clear an order schedule", async () => {
