@@ -595,7 +595,7 @@ function renderOrders(orders){
   let customerContact=null;
   if(order.customerPhone){
    customerContact=document.createElement('a');
-   const dialNumber=String(order.customerPhone).replace(/[^\\d+]/g,'');
+   const dialNumber=String(order.customerPhone).replace(/[^\d+]/g,'');
    if(/^\+?\d{5,15}$/.test(dialNumber))customerContact.href='tel:'+dialNumber;
    customerContact.textContent='Телефон клиента: '+order.customerPhone;
    customerContact.style.display='block';customerContact.style.marginTop='4px';customerContact.style.color='var(--green)';
