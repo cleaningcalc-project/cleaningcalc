@@ -1,0 +1,77 @@
+name: Integrated SaaS Preview smoke test
+
+on:
+  push:
+    branches:
+      - integration/saas-order-hardening-v2
+  pull_request:
+    branches:
+      - fix/saas-order-calendar-integrity
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+permissions:
+  contents: read
+
+jobs:
+  preview-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Wait for the dedicated Cloudflare Pages Preview and D1 schema
+        env:
+          PREVIEW_URL: https://integration-saas-order-hardening-v2.cleaningcalc.pages.dev
+        run: |
+          for attempt in $(seq 1 60); do
+            http_code=$(curl --silent --show-error --max-time 10 \
+              --output /tmp/health.json --write-out '%{http_code}' \
+              "$PREVIEW_URL/api/health" || true)
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+            if [ "$http_code" = "200" ] &&
+               printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' &&
+               printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
+              echo "Integrated Preview D1 health passed: $body"
+              break
+            fi
+            if [ "$attempt" = "60" ]; then
+              echo "Integrated Preview did not become healthy within 10 minutes."
+              exit 1
+            fi
+            echo "Attempt $attempt/60: HTTP $http_code; response: $body"
+            sleep 10
+          done
+
+      - name: Verify calculator, account dashboard and unauthenticated session behavior
+        env:
+          PREVIEW_URL: https://integration-saas-order-hardening-v2.cleaningcalc.pages.dev
+        run: |
+          page_code=$(curl --location --silent --show-error --max-time 15 \
+            --output /tmp/auth.html --write-out '%{http_code}' "$PREVIEW_URL/auth.html")
+          if [ "$page_code" != "200" ]; then
+            echo "Auth page failed: HTTP $page_code"
+            exit 1
+          fi
+          for expected in 'Личный кабинет' 'id="authControls"' 'id="account"' 'function renderAccount(data)' 'Выйти из аккаунта'; do
+            if ! grep -Fq "$expected" /tmp/auth.html; then
+              echo "Auth dashboard is missing expected content: $expected"
+              exit 1
+            fi
+          done
+
+          root_code=$(curl --location --silent --show-error --max-time 15 \
+            --output /tmp/home.html --write-out '%{http_code}' "$PREVIEW_URL/")
+          if [ "$root_code" != "200" ] || ! grep -Fq 'id="calculator"' /tmp/home.html; then
+            echo "Calculator homepage failed: HTTP $root_code"
+            exit 1
+          fi
+
+          api_code=$(curl --location --silent --show-error --max-time 15 \
+            --output /tmp/auth-me.json --write-out '%{http_code}' "$PREVIEW_URL/api/auth/me")
+          api_body=$(cat /tmp/auth-me.json 2>/dev/null || true)
+          if [ "$api_code" != "401" ] || ! printf '%s' "$api_body" | grep -Eq '"authenticated"[[:space:]]*:[[:space:]]*false'; then
+            echo "Unauthenticated session check failed: HTTP $api_code; $api_body"
+            exit 1
+          fi
+          echo "Integrated Preview calculator, account UI and auth routing passed."
