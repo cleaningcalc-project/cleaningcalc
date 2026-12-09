@@ -341,6 +341,7 @@ let currentUser=null;
 let currentCompanyId=null;
 let currentRole=null;
 let cloudCompanies=[];
+let companySettingsLoaded=false;
 let cloudCustomers=[];
 let selectedCustomerId=null;
 
@@ -751,6 +752,7 @@ async function loadCloudTeam(){
 }
 
 async function initializeCloudSession(){
+companySettingsLoaded=false;
 try{
 const data=await apiRequest('/api/auth/me');
 currentUser=data.user;
@@ -790,12 +792,25 @@ if(currentRole==='executor'){
  settings.profile.company=initialCompany.companyName||'';
  $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 }else{
- await loadCloudSettings();
+ try{
+  await loadCloudSettings();
+  companySettingsLoaded=true;
+ }catch(error){
+  // Never present device-local defaults as if they were the company's saved prices.
+  $('storageNotice').textContent='Не удалось загрузить тарифы компании. Калькулятор временно отключён; обновите страницу после восстановления соединения.';
+  console.error('Company settings could not be loaded:',error);
+ }
  try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
  try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
 }
 try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
+if(currentRole!=='executor'&&!companySettingsLoaded){
+ const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
+ if(calculatorTab)calculatorTab.style.display='none';
+ $('save').disabled=true;
+ if($('calculator').classList.contains('active'))showPage('orders');
+}
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
