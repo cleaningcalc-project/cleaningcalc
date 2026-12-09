@@ -22,18 +22,15 @@ export async function onRequestPost({ request, env }) {
   ).bind(email).first();
 
   if (user) {
-    // Bind the new verification link to the newest currently valid invitation,
-    // rather than copying an expired invitation ID from an older token.
+    // Bind verification to the newest currently valid invitation for this
+    // email. A prior invitation may have expired or been cancelled after the
+    // account was created, while a different company has since invited the user.
     const invitation = await env.DB.prepare(
-      `SELECT i.id FROM invitations i
-        JOIN company_memberships m
-          ON m.company_id = i.company_id
-         AND m.user_id = ?
-         AND m.is_active = 0
+      `SELECT i.id, i.company_id, i.role FROM invitations i
         WHERE i.email = ? COLLATE NOCASE
           AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
         ORDER BY i.created_at DESC LIMIT 1`
-    ).bind(user.id, user.email).first();
+    ).bind(user.email).first();
 
     const inactiveInvitationMembership = !invitation
       ? await env.DB.prepare(
@@ -42,24 +39,60 @@ export async function onRequestPost({ request, env }) {
       : null;
 
     // Never issue an owner-style verification token for an invited account
-    // whose invitation has expired or been cancelled. The inviter must send
-    // a fresh invitation first; otherwise verification would activate no company.
+    // whose invitations have all expired or been cancelled. If a new valid
+    // invitation exists, attach its inactive membership atomically first.
     if (invitation || !inactiveInvitationMembership) {
-      const invitationId = invitation?.id || null;
       const rawToken = randomToken();
       const tokenHash = await sha256(rawToken);
       const expiresAt = Math.floor(Date.now() / 1000) + 1800;
 
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
-        ).bind(user.id),
-        env.DB.prepare(
-          "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, ?)"
-        ).bind(tokenHash, user.id, expiresAt, invitationId),
-      ]);
+      if (invitation) {
+        const results = await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO company_memberships (company_id, user_id, role, is_active)
+             SELECT i.company_id, u.id, i.role, 0
+               FROM invitations i
+               JOIN users u ON u.id = ?
+              WHERE i.id = ? AND i.email = u.email COLLATE NOCASE
+                AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
+                AND u.email_verified_at IS NULL
+             ON CONFLICT(company_id, user_id) DO UPDATE SET role = excluded.role
+               WHERE company_memberships.is_active = 0`
+          ).bind(user.id, invitation.id),
+          env.DB.prepare(
+            "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
+          ).bind(user.id),
+          env.DB.prepare(
+            `INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id)
+             SELECT ?, u.id, ?, i.id
+               FROM users u
+               JOIN invitations i ON i.id = ?
+               JOIN company_memberships m
+                 ON m.company_id = i.company_id AND m.user_id = u.id AND m.is_active = 0
+              WHERE u.id = ? AND u.email = i.email COLLATE NOCASE
+                AND u.email_verified_at IS NULL
+                AND i.accepted_at IS NULL AND i.expires_at > unixepoch()`
+          ).bind(tokenHash, expiresAt, invitation.id, user.id),
+        ]);
+        if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+            Number(results?.[2]?.meta?.changes || 0) !== 1) {
+          return json({
+            ok: true,
+            message: "Если для этого адреса ожидается подтверждение, письмо будет отправлено.",
+          }, 202);
+        }
+      } else {
+        await env.DB.batch([
+          env.DB.prepare(
+            "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
+          ).bind(user.id),
+          env.DB.prepare(
+            "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, NULL)"
+          ).bind(tokenHash, user.id, expiresAt),
+        ]);
+      }
 
-      const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
+      const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\\/+$/, "");
       const link = `${origin}/auth.html?verify_email=${encodeURIComponent(rawToken)}`;
       try {
         const response = await fetch("https://api.resend.com/emails", {
