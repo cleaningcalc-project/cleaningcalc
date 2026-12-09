@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { onRequestPost as resendVerification } from "../functions/api/auth/resend-verification.js";
 
-function makeDb() {
+function makeDb({ linkedInvitationId = null } = {}) {
   const calls = [];
   return {
     calls,
@@ -16,6 +16,8 @@ function makeDb() {
           calls.push({ kind: "first", sql, values });
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
           if (sql.includes("FROM users WHERE email")) return { id: "user-1", email: "person@example.test" };
+          if (sql.includes("FROM email_verification_tokens")) return { invitation_id: linkedInvitationId };
+          if (sql.includes("FROM invitations i")) return linkedInvitationId ? { id: linkedInvitationId } : null;
           return null;
         },
         async run() {
@@ -63,6 +65,37 @@ test("verification resend applies both IP and normalized-email rate limits", asy
     const cleanupWrites = db.calls.filter(call => call.kind === "run" && call.sql.includes("DELETE FROM auth_rate_limits"));
     assert.equal(cleanupWrites.length, 1, "expired buckets are pruned once per request");
     assert.equal(db.calls.some(call => call.kind === "batch"), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("resend keeps the original invitation when the same email has invitations from multiple companies", async () => {
+  const db = makeDb({ linkedInvitationId: "invite-original" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ id: "email-original-invite" }), { status: 200 });
+  try {
+    const response = await resendVerification({
+      request: request(),
+      env: { ...env, DB: db },
+    });
+    assert.equal(response.status, 202);
+    const previousTokenLookup = db.calls.find(call =>
+      call.kind === "first" && call.sql.includes("FROM email_verification_tokens")
+    );
+    assert.ok(previousTokenLookup);
+    assert.deepEqual(previousTokenLookup.values, ["user-1"]);
+    assert.match(previousTokenLookup.sql, /ORDER BY created_at DESC LIMIT 1/);
+
+    const invitationLookup = db.calls.find(call =>
+      call.kind === "first" && call.sql.includes("FROM invitations i")
+    );
+    assert.ok(invitationLookup);
+    assert.deepEqual(invitationLookup.values, ["user-1", "invite-original", "person@example.test"]);
+
+    const batch = db.calls.find(call => call.kind === "batch").statements;
+    assert.equal(batch[1].values[3], "invite-original");
   } finally {
     globalThis.fetch = originalFetch;
   }
