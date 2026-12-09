@@ -34,6 +34,7 @@ export async function onRequestPost({ request, env }) {
           AND i.accepted_at IS NULL AND i.expires_at > unixepoch()
         ORDER BY i.created_at DESC LIMIT 1`
     ).bind(user.id, user.email).first();
+
     const inactiveInvitationMembership = !invitation
       ? await env.DB.prepare(
           "SELECT 1 AS pending FROM company_memberships WHERE user_id = ? AND is_active = 0 LIMIT 1"
@@ -48,69 +49,70 @@ export async function onRequestPost({ request, env }) {
       const rawToken = randomToken();
       const tokenHash = await sha256(rawToken);
       const expiresAt = Math.floor(Date.now() / 1000) + 1800;
-      await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
-      ).bind(user.id),
-      env.DB.prepare(
-        "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, ?)"
-      ).bind(tokenHash, user.id, expiresAt, invitationId),
-    ]);
 
-    const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
-    const link = `${origin}/auth.html?verify_email=${encodeURIComponent(rawToken)}`;
-    try {
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          "authorization": `Bearer ${env.RESEND_API_KEY}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          from: env.EMAIL_FROM,
-          to: [user.email],
-          subject: "Подтвердите адрес электронной почты — КлинингКальк",
-          html: `<p>Для подтверждения адреса электронной почты перейдите по ссылке:</p><p><a href="${link}">Подтвердить почту</a></p><p>Ссылка действует 30 минут.</p>`,
-        }),
-      });
-      if (!response.ok) {
-        let providerError = null;
-        try {
-          const payload = await response.clone().json();
-          providerError = {
-            name: typeof payload.name === "string" ? payload.name.slice(0, 100) : null,
-            message: typeof payload.message === "string" ? payload.message.slice(0, 300) : null,
-          };
-        } catch {
-          providerError = { message: "Provider returned a non-JSON error response" };
-        }
-        console.error("[api/auth/resend-verification] Email provider rejected message", {
-          status: response.status,
-          providerError,
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
+        ).bind(user.id),
+        env.DB.prepare(
+          "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, ?)"
+        ).bind(tokenHash, user.id, expiresAt, invitationId),
+      ]);
+
+      const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\\/+$/, "");
+      const link = `${origin}/auth.html?verify_email=${encodeURIComponent(rawToken)}`;
+      try {
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            "authorization": `Bearer ${env.RESEND_API_KEY}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            from: env.EMAIL_FROM,
+            to: [user.email],
+            subject: "Подтвердите адрес электронной почты — КлинингКальк",
+            html: `<p>Для подтверждения адреса электронной почты перейдите по ссылке:</p><p><a href="${link}">Подтвердить почту</a></p><p>Ссылка действует 30 минут.</p>`,
+          }),
         });
+        if (!response.ok) {
+          let providerError = null;
+          try {
+            const payload = await response.clone().json();
+            providerError = {
+              name: typeof payload.name === "string" ? payload.name.slice(0, 100) : null,
+              message: typeof payload.message === "string" ? payload.message.slice(0, 300) : null,
+            };
+          } catch {
+            providerError = { message: "Provider returned a non-JSON error response" };
+          }
+          console.error("[api/auth/resend-verification] Email provider rejected message", {
+            status: response.status,
+            providerError,
+          });
+          await env.DB.prepare(
+            "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
+          ).bind(tokenHash).run();
+        } else {
+          let providerId = null;
+          try {
+            const payload = await response.clone().json();
+            providerId = typeof payload.id === "string" ? payload.id : null;
+          } catch {}
+          console.log("[api/auth/resend-verification] Email accepted by provider", {
+            status: response.status,
+            providerId,
+          });
+        }
+      } catch (error) {
+        console.error("[api/auth/resend-verification] Email request failed", {
+          name: error?.name || "Error",
+          message: error?.message || String(error),
+        });
+        // Invalidate a token whose email could not be sent; keep the response generic.
         await env.DB.prepare(
           "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
         ).bind(tokenHash).run();
-      } else {
-        let providerId = null;
-        try {
-          const payload = await response.clone().json();
-          providerId = typeof payload.id === "string" ? payload.id : null;
-        } catch {}
-        console.log("[api/auth/resend-verification] Email accepted by provider", {
-          status: response.status,
-          providerId,
-        });
-      }
-    } catch (error) {
-      console.error("[api/auth/resend-verification] Email request failed", {
-        name: error?.name || "Error",
-        message: error?.message || String(error),
-      });
-      // Invalidate a token whose email could not be sent; keep the response generic.
-      await env.DB.prepare(
-        "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
-      ).bind(tokenHash).run();
       }
     }
   }
