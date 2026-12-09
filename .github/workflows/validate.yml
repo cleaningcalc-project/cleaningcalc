@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/saas-foundation
+      - fix/saas-order-calendar-integrity
   pull_request:
 
 jobs:
