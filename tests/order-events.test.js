@@ -24,7 +24,7 @@ test("manager can read activity history for an order in their company",async()=>
  assert.equal(response.status,200);
  assert.equal((await response.json()).events[0].eventType,"created");
  assert.match(database.calls[0].sql,/e\.company_id = \? AND e\.order_id = \?/);
- assert.deepEqual(database.calls[0].values,["company-1","order-1"]);
+ assert.deepEqual(database.calls[0].values,[0,0,0,"company-1","order-1"]);
 });
 
 test("executor can read history only for an order assigned to them",async()=>{
@@ -40,7 +40,9 @@ test("executor history query rechecks current assignment atomically against reas
  assert.equal(response.status,200);
  assert.match(database.calls[0].sql,/EXISTS \(SELECT 1 FROM orders current_order/);
  assert.match(database.calls[0].sql,/current_order\.assigned_to = \?/);
- assert.deepEqual(database.calls[0].values,["company-1","order-1","user-1"]);
+ assert.deepEqual(database.calls[0].values,[1,1,1,"company-1","order-1","user-1"]);
+ assert.match(database.calls[0].sql,/CASE WHEN \? = 1 THEN NULL ELSE u\.email END AS actorEmail/);
+ assert.match(database.calls[0].sql,/e\.event_type = 'assigned'[\s\S]*THEN COALESCE\(old_u\.full_name/);
 });
 
 test("order history does not disclose orders from another company",async()=>{
