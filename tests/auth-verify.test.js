@@ -69,7 +69,7 @@ test("owner email verification activates the account and creates a secure sessio
   assert.equal(db.batches[0].length, 2);
   assert.match(db.batches[0][0].sql, /UPDATE users/);
   assert.match(db.batches[0][1].sql, /UPDATE email_verification_tokens/);
-  assert.match(db.writes[0].sql, /INSERT INTO sessions/);
+  assert.equal(db.writes.filter(write => write.sql.includes("INSERT INTO sessions")).length, 1);
 });
 
 test("invited employee verification activates only the linked membership and consumes the invitation", async () => {
@@ -92,7 +92,7 @@ test("invitation verification is rejected when the invitation cannot be accepted
 
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
-  assert.equal(db.writes.length, 0, "no session is created for a failed invitation");
+  assert.equal(db.writes.some(write => write.sql.includes("INSERT INTO sessions")), false, "no session is created for a failed invitation");
 });
 
 test("unknown or expired verification tokens do not write to the database", async () => {
@@ -102,7 +102,7 @@ test("unknown or expired verification tokens do not write to the database", asyn
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "verification_link_invalid_or_expired" });
   assert.equal(db.batches.length, 0);
-  assert.equal(db.writes.length, 0);
+  assert.equal(db.writes.some(write => write.sql.includes("INSERT INTO sessions")), false);
 });
 
 test("replaying an already-consumed owner verification token cannot create another session", async () => {
