@@ -19,6 +19,9 @@ export async function onRequestGet({ request, env }) {
   ).bind(orderId, companyId).first();
   if (!order) return json({ error: "order_not_found" }, 404);
   if (member.role === "executor" && order.assignedTo !== user.id) return json({ error: "forbidden" }, 403);
+  const executorHistoryGuard = member.role === "executor"
+    ? " AND EXISTS (SELECT 1 FROM orders current_order WHERE current_order.id = e.order_id AND current_order.company_id = e.company_id AND current_order.assigned_to = ?)"
+    : "";
   const result = await env.DB.prepare(
     `SELECT e.id, e.event_type AS eventType, e.old_value AS oldValue,
             e.new_value AS newValue, e.created_at AS createdAt,
@@ -32,9 +35,9 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN users old_u ON old_u.id = old_m.user_id
        LEFT JOIN company_memberships new_m ON new_m.company_id = e.company_id AND new_m.user_id = e.new_value
        LEFT JOIN users new_u ON new_u.id = new_m.user_id
-      WHERE e.company_id = ? AND e.order_id = ?
+      WHERE e.company_id = ? AND e.order_id = ?${executorHistoryGuard}
       ORDER BY e.created_at DESC, e.rowid DESC
       LIMIT 100`
-  ).bind(companyId, orderId).all();
+  ).bind(...(member.role === "executor" ? [companyId, orderId, user.id] : [companyId, orderId])).all();
   return json({ events: result.results || [] });
 }
