@@ -359,7 +359,15 @@ credentials:'same-origin',
 headers:{'content-type':'application/json',...(options.headers||{})}
 });
 const data=await response.json().catch(()=>({}));
-if(!response.ok){const error=new Error(data.error||'request_failed');error.status=response.status;throw error;}
+if(!response.ok){
+const messages={
+order_changed_concurrently:'Заказ уже изменён другим сотрудником. Обновите список заказов и повторите действие.',
+order_has_active_payments:'Заказ нельзя отменить: по нему уже есть действующие платежи. Сначала оформите возврат оплаты.',
+payment_exceeds_balance_or_order_unavailable:'Сумма превышает остаток заказа или заказ уже недоступен.',
+invitation_invalid_or_expired:'Приглашение недействительно или срок его действия истёк.'
+};
+const error=new Error(messages[data.error]||data.error||'request_failed');error.status=response.status;throw error;
+}
 return data;
 }
 
