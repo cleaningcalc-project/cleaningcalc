@@ -188,3 +188,17 @@ test("definitive payment API errors clear the pending key but ambiguous failures
   assert.ok(handler.includes("pendingPaymentIdempotencyKey=null;localStorage.removeItem(paymentIdempotencyStorageKey());"));
   assert.ok(handler.includes("Keep the key for network/5xx failures"));
 });
+
+
+test("order creation reuses a stored idempotency key after an ambiguous response", () => {
+  const start = appHtml.indexOf("async function createCloudOrder()");
+  const end = appHtml.indexOf("\nfunction roleLabel", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("ck_pending_order_"));
+  assert.ok(handler.includes("localStorage.getItem(keyStorage)||crypto.randomUUID()"));
+  assert.ok(handler.includes("localStorage.setItem(keyStorage,idempotencyKey)"));
+  assert.ok(handler.includes("idempotencyKey"));
+  assert.ok(handler.includes("if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage)"));
+  assert.ok(handler.includes("Заказ создан. Не удалось обновить список:"));
+});
