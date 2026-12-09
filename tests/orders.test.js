@@ -53,7 +53,7 @@ test("executor order list is restricted to their own assignment", async () => {
   const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.assigned_to = \?/);
-  assert.deepEqual(db.calls[0].values, [1, 1, 1, COMPANY, "", "", 1, USER.id, 50]);
+  assert.deepEqual(db.calls[0].values, [1, 1, 1, 1, COMPANY, "", "", 1, USER.id, 50]);
 });
 
 test("executor cannot update an order assigned to another employee", async () => {
@@ -159,7 +159,7 @@ test("calendar order query is bounded to the requested half-open schedule range"
   });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.scheduled_at >= \? AND o\.scheduled_at < \?/);
-  assert.deepEqual(db.calls[0].values, [0, 0, 0, COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
+  assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
 });
 
 test("calendar order query rejects incomplete or reversed schedule ranges", async () => {
@@ -455,4 +455,26 @@ test("executor order list omits payment totals and payment status in SQL project
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE MAX\(0, o\.price_amount - COALESCE\(pay\.paidAmount, 0\)\) END AS balanceAmount/);
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL[\s\S]*END AS paymentStatus/);
   assert.deepEqual(query.values.slice(0, 3), [1, 1, 1]);
+});
+
+test("manager cannot edit scheduling or details after an order is completed", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "completed", assignedTo: USER.id } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1800000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_closed" });
+  assert.equal(db.batches.length, 0);
+});
+
+test("manager cannot edit order details after cancellation without reopening it", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "cancelled", assignedTo: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", notes: "Changed" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_closed" });
+  assert.equal(db.batches.length, 0);
 });
