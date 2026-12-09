@@ -193,3 +193,13 @@ test("payment reversal rejects duplicate or foreign payment without modifying or
   assert.equal(response.status, 409);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
 });
+
+test("executor payment history query rechecks current assignment atomically against reassignment races", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&orderId=order-1"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const historyQuery = db.calls.find(call => call.sql.includes("FROM order_payments p") && call.sql.includes("current_order.assigned_to"));
+  assert.ok(historyQuery, "payment history must enforce the current assignment in its own SELECT");
+  assert.match(historyQuery.sql, /EXISTS\s*\([\s\S]*current_order\.assigned_to = \?/);
+  assert.deepEqual(historyQuery.values, [COMPANY, "order-1", USER.id]);
+});
