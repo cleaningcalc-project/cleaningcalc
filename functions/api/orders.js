@@ -63,7 +63,7 @@ export async function onRequestGet({ request, env }) {
             o.address, o.notes, CASE WHEN ? = 1 THEN NULL ELSE o.price_amount END AS priceAmount,
             o.created_at AS createdAt, o.updated_at AS updatedAt,
             c.name AS customerName, c.phone AS customerPhone,
-            u.full_name AS executorName, u.email AS executorEmail,
+            u.full_name AS executorName,
             CASE WHEN ? = 1 THEN NULL ELSE COALESCE(pay.paidAmount, 0) END AS paidAmount,
             CASE WHEN ? = 1 THEN NULL ELSE MAX(0, o.price_amount - COALESCE(pay.paidAmount, 0)) END AS balanceAmount,
             CASE WHEN ? = 1 THEN NULL
