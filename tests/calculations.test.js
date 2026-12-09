@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { onRequestPost as createCalculation } from "../functions/api/calculations.js";
+import { onRequestGet as listCalculations, onRequestPost as createCalculation } from "../functions/api/calculations.js";
 
 const USER = { id: "user-1", email: "owner@example.test", full_name: "Test Owner" };
 const COMPANY = "company-1";
 
 function makeDb({ role = "owner", customer = null, rates = { regular: 90, general: 160, after: 220 },
-  prices = { windows: 350, fridge: 700, oven: 800, balcony: 900, ironing: 600, supplies: 400 } } = {}) {
+  prices = { windows: 350, fridge: 700, oven: 800, balcony: 900, ironing: 600, supplies: 400 }, calculations = [] } = {}) {
   const batches = [];
   return {
     batches,
@@ -19,6 +19,7 @@ function makeDb({ role = "owner", customer = null, rates = { regular: 90, genera
           values = args;
           return statement;
         },
+        async all() { return { results: calculations }; },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships")) {
@@ -203,6 +204,9 @@ test("a calculation can link an existing customer in the same company without cr
   assert.equal(db.batches[0].length, 1, "only the calculation row is inserted");
   assert.match(db.batches[0][0].sql, /INSERT INTO calculations/);
   assert.equal(db.batches[0][0].values[3], customer.id);
+  assert.deepEqual(db.batches[0][0].values.slice(14, 17), [
+    customer.name, customer.phone, customer.city,
+  ], "the calculation stores contact details as an immutable snapshot");
 });
 
 test("a calculation cannot link a customer belonging to another company", async () => {
@@ -214,4 +218,20 @@ test("a calculation cannot link a customer belonging to another company", async 
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: "customer_not_found" });
   assert.equal(db.batches.length, 0, "foreign customer IDs must never be written");
+});
+
+
+test("calculation history returns stored contact snapshots and marks legacy rows", async () => {
+  const calculations = [
+    { id: "legacy", client: "Current customer name", phone: "+79990000000", city: "СПб", contactSnapshotAvailable: 0 },
+    { id: "new", client: "Snapshot name", phone: "+79991111111", city: "Пушкин", contactSnapshotAvailable: 1 },
+  ];
+  const db = makeDb({ calculations });
+  const request = new Request("https://preview.example.test/api/calculations?companyId=company-1", {
+    headers: { Cookie: "__Host-ck_session=test-session" },
+  });
+  const response = await listCalculations({ request, env: { DB: db } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.calculations, calculations);
 });
