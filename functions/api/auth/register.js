@@ -133,11 +133,49 @@ async function registerRequest({ request, env }) {
     ];
 
     if (invitation) {
-      // Membership remains inactive until the invitee verifies their email.
+      // Re-check the invitation inside the write batch. It may have been
+      // cancelled or expired after the initial lookup but before registration.
+      // Keep the new membership inactive until email verification succeeds.
+      statements[0] = env.DB.prepare(
+        \`INSERT INTO users (id, email, password_hash, full_name)
+         SELECT ?, ?, ?, ?
+          WHERE EXISTS (
+            SELECT 1 FROM invitations
+             WHERE id = ? AND email = ? COLLATE NOCASE
+               AND accepted_at IS NULL AND expires_at > unixepoch()
+          )\`
+      ).bind(userId, email, passwordHash, fullName, invitation.id, email);
       statements.push(
         env.DB.prepare(
-          "INSERT INTO company_memberships (company_id, user_id, role, is_active) VALUES (?, ?, ?, 0)"
-        ).bind(invitation.company_id, userId, invitation.role)
+          \`INSERT INTO company_memberships (company_id, user_id, role, is_active)
+           SELECT i.company_id, ?, i.role, 0
+             FROM invitations i
+             JOIN users u ON u.id = ?
+            WHERE i.id = ? AND i.email = ? COLLATE NOCASE
+              AND i.accepted_at IS NULL AND i.expires_at > unixepoch()\`
+        ).bind(userId, userId, invitation.id, email),
+        env.DB.prepare(
+          \`INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id)
+           SELECT ?, u.id, ?, i.id
+             FROM users u
+             JOIN invitations i ON i.id = ?
+            WHERE u.id = ? AND u.email = ? COLLATE NOCASE
+              AND u.email_verified_at IS NULL
+              AND i.email = ? COLLATE NOCASE
+              AND i.accepted_at IS NULL AND i.expires_at > unixepoch()\`
+        ).bind(tokenHash, expiresAt, invitation.id, userId, email, email),
+        env.DB.prepare(
+          \`DELETE FROM users
+            WHERE id = ? AND email_verified_at IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM company_memberships
+                 WHERE user_id = users.id AND is_active = 1
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM email_verification_tokens
+                 WHERE user_id = users.id AND used_at IS NULL
+              )\`
+        ).bind(userId)
       );
     } else {
       statements.push(
@@ -153,12 +191,21 @@ async function registerRequest({ request, env }) {
       );
     }
 
-    statements.push(
-      env.DB.prepare(
-        "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, ?)"
-      ).bind(tokenHash, userId, expiresAt, invitation?.id || null)
-    );
-    await env.DB.batch(statements);
+    if (!invitation) {
+      statements.push(
+        env.DB.prepare(
+          "INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id) VALUES (?, ?, ?, NULL)"
+        ).bind(tokenHash, userId, expiresAt)
+      );
+    }
+    const results = await env.DB.batch(statements);
+    if (invitation && (
+      Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+      Number(results?.[1]?.meta?.changes || 0) !== 1 ||
+      Number(results?.[2]?.meta?.changes || 0) !== 1
+    )) {
+      return json({ error: "invitation_invalid_or_expired" }, 400);
+    }
   } catch {
     return json({ error: "registration_could_not_be_completed" }, 409);
   }
