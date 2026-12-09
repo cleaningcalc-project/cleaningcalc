@@ -109,6 +109,8 @@ export async function onRequestPost({ request, env }) {
   if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
   let customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
   const calculationId = body.calculationId == null || body.calculationId === "" ? null : String(body.calculationId);
+  const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+  if (idempotencyKey.length < 16 || idempotencyKey.length > 128) return json({ error: "invalid_idempotency_key" }, 400);
   if (!calculationId) return json({ error: "calculation_required" }, 400);
   if ((customerId && !validId(customerId)) || !validId(calculationId)) return json({ error: "invalid_order" }, 400);
   if (customerId) {
@@ -123,13 +125,23 @@ export async function onRequestPost({ request, env }) {
     if (!customerId) customerId = calculation.customer_id || null;
   }
   const id = crypto.randomUUID();
+  const priceAmount = Number(calculation.total_amount || 0);
   const statements = [
-    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)")
-      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, Number(calculation.total_amount || 0)),
+    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount, idempotency_key) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?) ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING")
+      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
+    env.DB.prepare("SELECT id, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1")
+      .bind(companyId, idempotencyKey),
   ];
-  await env.DB.batch(statements);
-  return json({ ok: true, order: { id, status: "new" } }, 201);
+  const results = await env.DB.batch(statements);
+  const existing = results?.[2]?.results?.[0] || null;
+  if (!existing) return json({ error: "order_creation_failed" }, 500);
+  const sameRequest = existing.customerId === customerId &&
+    existing.calculationId === calculationId && existing.createdBy === auth.user.id &&
+    existing.scheduledAt === scheduledAt && existing.address === address &&
+    existing.notes === notes && Number(existing.priceAmount) === priceAmount;
+  if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
+  return json({ ok: true, order: { id: existing.id, status: "new" }, replayed: existing.id !== id }, existing.id !== id ? 200 : 201);
 }
 
 export async function onRequestPatch({ request, env }) {
