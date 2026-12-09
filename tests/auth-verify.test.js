@@ -6,18 +6,22 @@ import { onRequestPost as verifyEmail } from "../functions/api/auth/verify.js";
 const USER_ID = "user-verify-1";
 const INVITATION_ID = "invite-verify-1";
 
-function makeDb({ invitationId = null, validToken = true, batchChanges = [1, 1, 1, 1, 1] } = {}) {
+function makeDb({ invitationId = null, validToken = true, batchChanges = [1, 1, 1, 1, 1], rateLimitAttempts = 1 } = {}) {
   const batches = [];
   const writes = [];
+  const reads = [];
   return {
     batches,
     writes,
+    reads,
     prepare(sql) {
       let values = [];
       const statement = {
         sql,
         bind(...args) { values = args; return statement; },
         async first() {
+          reads.push({ sql, values });
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: rateLimitAttempts };
           if (sql.includes("FROM email_verification_tokens")) {
             return validToken ? { user_id: USER_ID, invitation_id: invitationId } : null;
           }
@@ -45,6 +49,7 @@ function request(token = "v".repeat(40)) {
     method: "POST",
     headers: {
       Origin: "https://preview.example.test",
+      "CF-Connecting-IP": "192.0.2.40",
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ token }),
@@ -78,7 +83,7 @@ test("invited employee verification activates only the linked membership and con
   assert.match(db.batches[0][2].sql, /UPDATE invitations/);
   assert.match(db.batches[0][3].sql, /UPDATE email_verification_tokens/);
   assert.match(db.batches[0][4].sql, /UPDATE email_verification_tokens/);
-  assert.equal(db.writes.length, 1, "a session is created only after verification and invitation acceptance");
+  assert.equal(db.writes.filter(write => write.sql.includes("INSERT INTO sessions")).length, 1, "a session is created only after verification and invitation acceptance");
 });
 
 test("invitation verification is rejected when the invitation cannot be accepted", async () => {
@@ -107,4 +112,15 @@ test("replaying an already-consumed owner verification token cannot create anoth
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "verification_link_invalid_or_expired" });
   assert.equal(db.writes.filter(write => write.sql.includes("INSERT INTO sessions")).length, 0);
+});
+
+test("public email verification is rate limited before token lookup", async () => {
+  const db = makeDb({ rateLimitAttempts: 31 });
+  const response = await verifyEmail({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), { error: "too_many_requests" });
+  assert.equal(db.reads.some(read => read.sql.includes("FROM email_verification_tokens")), false);
+  assert.equal(db.batches.length, 0);
+  assert.equal(db.writes.some(write => write.sql.includes("INSERT INTO sessions")), false);
 });
