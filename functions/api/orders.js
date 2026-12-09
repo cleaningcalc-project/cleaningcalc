@@ -25,8 +25,10 @@ function validId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 64;
 }
 function event(db, companyId, orderId, actorId, type, oldValue, newValue) {
+  // The preceding conditional UPDATE is the source of truth. changes() prevents
+  // a stale concurrent request from appending an event when its UPDATE lost the race.
   return db.prepare(
-    "INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value) SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1"
   ).bind(crypto.randomUUID(), companyId, orderId, actorId, type, oldValue, newValue);
 }
 
@@ -167,6 +169,7 @@ export async function onRequestPatch({ request, env }) {
   } else return json({ error: "forbidden" }, 403);
 
   const statements = [];
+  let stateChangeIndex = -1;
   if (body.assignedTo !== undefined) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
     if (!["new", "assigned"].includes(current.status)) return json({ error: "invalid_assignment_transition" }, 400);
@@ -179,9 +182,10 @@ export async function onRequestPatch({ request, env }) {
       if (!member || member.role !== "executor") return json({ error: "invalid_assignee" }, 400);
     }
     const nextStatus = assignedTo ? "assigned" : "new";
+    stateChangeIndex = statements.length;
     statements.push(env.DB.prepare(
-      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(assignedTo, nextStatus, orderId, companyId));
+      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, assignedTo));
     if (current.status !== nextStatus) statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, nextStatus));
   }
@@ -206,14 +210,16 @@ export async function onRequestPatch({ request, env }) {
     }
     if (body.status === "new" && current.assignedTo) {
       // Reopening an order into the unassigned queue must not leave a stale executor link.
+      stateChangeIndex = statements.length;
       statements.push(env.DB.prepare(
-        "UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-      ).bind(body.status, orderId, companyId));
+        "UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+      ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
       statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, null));
     } else {
+      stateChangeIndex = statements.length;
       statements.push(env.DB.prepare(
-        "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-      ).bind(body.status, orderId, companyId));
+        "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+      ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
     }
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
   }
@@ -237,6 +243,10 @@ export async function onRequestPatch({ request, env }) {
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", null, "details"));
   }
   if (!statements.length) return json({ ok: true, unchanged: true });
-  await env.DB.batch(statements);
+  const results = await env.DB.batch(statements);
+  if (stateChangeIndex >= 0 && results?.[stateChangeIndex]?.meta &&
+      Number(results[stateChangeIndex].meta.changes || 0) !== 1) {
+    return json({ error: "order_changed_concurrently" }, 409);
+  }
   return json({ ok: true });
 }
