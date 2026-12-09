@@ -271,9 +271,21 @@ $("resendRegistrationButton").addEventListener("click", async () => {
 });
 
 async function acceptInvitationIfNeeded() {
-  if (!invitationToken || invitationHandled) return;
-  await api("/api/team/accept", { token: invitationToken });
-  invitationHandled = true;
+  if (!invitationToken || invitationHandled) return true;
+  try {
+    await api("/api/team/accept", { token: invitationToken });
+    invitationHandled = true;
+    return true;
+  } catch (error) {
+    // A stale or mismatched invitation must not lock an existing user out
+    // of their own account. The API still grants no membership for that token.
+    if (error.message === "invitation_invalid_or_expired") {
+      invitationHandled = true;
+      showMessage("Приглашение недействительно или срок его действия истёк. Вы можете войти в свой аккаунт; для доступа к компании попросите владельца отправить новое приглашение.", true);
+      return false;
+    }
+    throw error;
+  }
 }
 
 function escapeHTML(value) {
