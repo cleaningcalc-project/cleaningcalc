@@ -190,6 +190,9 @@ export async function onRequestPatch({ request, env }) {
 
   const statements = [];
   let stateChangeIndex = -1;
+  const guardedUpdateIndexes = [];
+  let writeStatus = current.status;
+  let writeAssignedTo = current.assignedTo;
   if (body.assignedTo !== undefined) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
     if (!["new", "assigned"].includes(current.status)) return json({ error: "invalid_assignment_transition" }, 400);
@@ -206,6 +209,8 @@ export async function onRequestPatch({ request, env }) {
     statements.push(env.DB.prepare(
       "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? AND (? IS NULL OR EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = orders.company_id AND m.user_id = ? AND m.is_active = 1 AND m.role = 'executor'))"
     ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo, assignedTo, assignedTo));
+    writeStatus = nextStatus;
+    writeAssignedTo = assignedTo;
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, assignedTo));
     if (current.status !== nextStatus) statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, nextStatus));
   }
@@ -234,6 +239,8 @@ export async function onRequestPatch({ request, env }) {
       statements.push(env.DB.prepare(
         "UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
       ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
+      writeStatus = body.status;
+      writeAssignedTo = null;
       statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, null));
     } else {
       stateChangeIndex = statements.length;
@@ -243,6 +250,7 @@ export async function onRequestPatch({ request, env }) {
       statements.push(env.DB.prepare(
         `UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? ${paymentGuard}`
       ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
+      writeStatus = body.status;
     }
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
   }
@@ -250,9 +258,10 @@ export async function onRequestPatch({ request, env }) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
     const scheduledAt = body.scheduledAt === null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
     if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
+    guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
-      "UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(scheduledAt, orderId, companyId));
+      "UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+    ).bind(scheduledAt, orderId, companyId, writeStatus, writeAssignedTo));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", current.scheduledAt == null ? null : String(current.scheduledAt), scheduledAt == null ? null : String(scheduledAt)));
   }
   if (body.address !== undefined || body.notes !== undefined) {
@@ -260,15 +269,17 @@ export async function onRequestPatch({ request, env }) {
     const address = body.address === undefined ? null : cleanText(body.address, MAX_ADDRESS);
     const notes = body.notes === undefined ? null : cleanText(body.notes, MAX_NOTES);
     if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
+    guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
-      "UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId));
+      "UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId, writeStatus, writeAssignedTo));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", null, "details"));
   }
   if (!statements.length) return json({ ok: true, unchanged: true });
   const results = await env.DB.batch(statements);
-  if (stateChangeIndex >= 0 && results?.[stateChangeIndex]?.meta &&
-      Number(results[stateChangeIndex].meta.changes || 0) !== 1) {
+  const guardedIndexes = [...(stateChangeIndex >= 0 ? [stateChangeIndex] : []), ...guardedUpdateIndexes];
+  if (guardedIndexes.some(index => results?.[index]?.meta &&
+      Number(results[index].meta.changes || 0) !== 1)) {
     return json({ error: "order_changed_concurrently" }, 409);
   }
   return json({ ok: true });
