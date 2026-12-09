@@ -483,6 +483,7 @@ test("executor order list omits payment totals and payment status in SQL project
   assert.equal(response.status, 200);
   const query = db.calls[0];
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE o\.price_amount END AS priceAmount/);
+  assert.doesNotMatch(query.sql, /u\.email AS executorEmail/);
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE COALESCE\(pay\.paidAmount, 0\) END AS paidAmount/);
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE MAX\(0, o\.price_amount - COALESCE\(pay\.paidAmount, 0\)\) END AS balanceAmount/);
   assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL[\s\S]*END AS paymentStatus/);
