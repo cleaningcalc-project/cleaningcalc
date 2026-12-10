@@ -280,7 +280,7 @@ test("cleaning type selector exposes its selected state accessibly", () => {
 
 test("order retry fingerprint changes when the selected customer changes", () => {
   const start = appHtml.indexOf("async function createCloudOrder()");
-  const end = appHtml.indexOf("\\nfunction roleLabel", start);
+  const end = appHtml.indexOf("\nfunction roleLabel", start);
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(handler.includes("customerId:selectedCustomerId||null"));
