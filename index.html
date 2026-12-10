@@ -1456,6 +1456,14 @@ menuToggle?.addEventListener('click',()=>setMobileMenu(!mainNav.classList.contai
 $('menuClose')?.addEventListener('click',()=>setMobileMenu(false));
 menuBackdrop?.addEventListener('click',()=>setMobileMenu(false));
 document.addEventListener('keydown',event=>{if(event.key==='Escape')setMobileMenu(false);});
+document.addEventListener('keydown',event=>{
+ if(event.key!=='Tab'||!mainNav?.classList.contains('open'))return;
+ const focusable=[...mainNav.querySelectorAll('a[href],button:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);
+ if(!focusable.length)return;
+ const first=focusable[0],last=focusable[focusable.length-1];
+ if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+ else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+});
 window.addEventListener('resize',()=>{if(!window.matchMedia('(max-width:800px)').matches)setMobileMenu(false);});
 document.querySelectorAll('button.tab[data-page]').forEach(t=>{
  t.addEventListener('click',()=>{showPage(t.dataset.page);setMobileMenu(false);});
