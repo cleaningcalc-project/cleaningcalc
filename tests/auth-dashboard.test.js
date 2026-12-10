@@ -398,3 +398,17 @@ test("customer, order, finance and history records have consistent interactive c
   assert.ok(interactionCss.includes("prefers-reduced-motion:reduce"));
   assert.ok(interactionCss.includes("@media(max-width:600px)"));
 });
+
+test("customer editing uses an inline mobile-friendly form instead of browser prompts", () => {
+  const start = appHtml.indexOf("function renderCustomers()");
+  const end = appHtml.indexOf("const orderStatusLabels", start);
+  const renderer = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(renderer.includes("customer-edit-form"));
+  assert.ok(renderer.includes("customer-edit-actions"));
+  assert.ok(renderer.includes("await apiRequest('/api/customers',{method:'PUT'"));
+  assert.ok(renderer.includes("cancel.addEventListener('click',renderCustomers)"));
+  assert.ok(!renderer.includes("prompt("));
+  assert.ok(appHtml.includes("#customers .customer-edit-form{display:grid"));
+  assert.ok(appHtml.includes("@media(max-width:600px){#customers .customer-edit-form{grid-template-columns:1fr}"));
+});
