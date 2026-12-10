@@ -240,3 +240,8 @@ test("finance and history cards use distinct headings beneath their page titles"
   assert.ok(appHtml.slice(financeStart, financeEnd).includes('<h2>Сводка за месяц</h2>'));
   assert.ok(appHtml.slice(historyStart, historyEnd).includes('<h2>Сохранённые сметы</h2>'));
 });
+
+test("workspace controls expose visible keyboard focus styling", () => {
+  assert.ok(appHtml.includes(":where(button,a,input,select,textarea,[tabindex]):focus-visible"));
+  assert.ok(appHtml.includes(".field input:focus-visible,.field select:focus-visible,.field textarea:focus-visible"));
+});
