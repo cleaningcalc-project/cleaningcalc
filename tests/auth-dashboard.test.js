@@ -220,8 +220,9 @@ test("payment retry keys are isolated by company and preserved after ambiguous f
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(handler.includes("const storageKey=paymentIdempotencyStorageKey();"));
-  assert.ok(handler.includes("localStorage.getItem(storageKey)||crypto.randomUUID()"));
-  assert.ok(handler.includes("localStorage.setItem(storageKey,idempotencyKey)"));
+  assert.ok(handler.includes("JSON.parse(localStorage.getItem(storageKey)||'null')"));
+  assert.ok(handler.includes("pendingPayment?.fingerprint===paymentFingerprint"));
+  assert.ok(handler.includes("JSON.stringify({fingerprint:paymentFingerprint,idempotencyKey})"));
   assert.ok(handler.includes("idempotencyKey"));
   assert.ok(handler.includes("if(error?.status>=400&&error.status<500)localStorage.removeItem(storageKey)"));
   assert.ok(handler.includes("Keep the key for network/5xx failures"));
