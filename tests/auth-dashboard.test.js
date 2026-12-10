@@ -202,7 +202,7 @@ test("cloud company settings are committed to the UI only after the API save suc
 
 test("payment retry key is reused only for an identical payment intent", () => {
   const start = appHtml.indexOf("async function recordPayment()");
-  const end = appHtml.indexOf("\\nlet calendarWeekStart", start);
+  const end = appHtml.indexOf("\nlet calendarWeekStart", start);
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(handler.includes("const paymentFingerprint=JSON.stringify({"));
