@@ -851,9 +851,12 @@ async function saveCloudCalculation(c){
  savedCalculationFingerprint=fingerprint;
  return calculationId;
 }
+let executorLoadRequest=0;
 async function loadCloudExecutors(){
+ const requestId=++executorLoadRequest;
  if(!['owner','administrator','manager'].includes(currentRole)){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
+ if(requestId!==executorLoadRequest)return;
  cloudExecutors=data.executors||[];
 }
 let orderLoadRequest=0;
