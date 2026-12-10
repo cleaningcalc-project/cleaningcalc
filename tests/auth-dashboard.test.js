@@ -245,3 +245,8 @@ test("workspace controls expose visible keyboard focus styling", () => {
   assert.ok(appHtml.includes(":where(button,a,input,select,textarea,[tabindex]):focus-visible"));
   assert.ok(appHtml.includes(".field input:focus-visible,.field select:focus-visible,.field textarea:focus-visible"));
 });
+
+test("active workspace navigation item exposes aria-current page state", () => {
+  assert.ok(appHtml.includes("if(active)t.setAttribute('aria-current','page')"));
+  assert.ok(appHtml.includes("else t.removeAttribute('aria-current')"));
+});
