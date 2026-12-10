@@ -189,6 +189,34 @@ main{padding-top:18px}
  #cabinet .section{padding:17px 0}
  #teamCard .record{flex-wrap:wrap}
 }
+
+/* Customer, order and finance workspace polish */
+#customers>.card,#orders>.card,#finance>.card,#history>.card{padding:22px}
+#customers .field input,#orders .field input,#orders .field select,#finance .field input,#finance .field select,#history .field input{width:100%;min-height:48px;border:1px solid #dce7e1;border-radius:13px;padding:12px 14px;background:#fff;color:var(--ink);font:inherit}
+#customers .field input:focus,#orders .field input:focus,#orders .field select:focus,#finance .field input:focus,#finance .field select:focus,#history .field input:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 3px rgba(19,121,91,.12)}
+#customers .list,#orders .list,#finance .list,#history .list{gap:10px}
+#customers .record,#orders .record,#finance .record,#history .record{background:#fbfdfc;border-color:#e1eae5;padding:15px;border-radius:15px;min-width:0}
+#customers .record>div,#orders .record>div,#finance .record>div,#history .record>div{min-width:0;overflow-wrap:anywhere}
+#customers .record button,#orders .record button,#finance .record button,#history .record button{min-height:40px;border-radius:10px;font-weight:700}
+#orders .calendar-nav{gap:10px}
+#orders .calendar-nav-actions{gap:7px}
+#orders .calendar-nav .btn{min-height:42px;padding:9px 12px}
+#orders #ordersCalendar{gap:10px!important}
+#orders #ordersCalendar>div{border:1px solid var(--line);border-radius:14px;background:#fbfdfc;padding:11px;min-width:0}
+#finance .grid2 .record{min-height:96px;align-items:center}
+#finance .grid2 .record small{display:block;color:var(--muted);font-weight:650}
+#finance .grid2 .record h2{font-size:clamp(20px,4vw,27px);margin:5px 0 0;letter-spacing:-.03em;overflow-wrap:anywhere}
+#finance #financeCounts{margin-top:13px}
+#finance .success,#customers .success,#orders .success{display:block;margin-top:10px}
+#history .empty,#customers .empty,#orders .empty,#finance .empty{background:#fbfdfc;border-color:#dce7e1}
+@media(max-width:480px){
+ #customers>.card,#orders>.card,#finance>.card,#history>.card{padding:17px}
+ #customers .record,#orders .record,#finance .record,#history .record{flex-wrap:wrap;gap:10px}
+ #orders .calendar-nav{align-items:stretch}
+ #orders .calendar-nav>.btn,#orders .calendar-nav-actions{flex:1 1 100%}
+ #orders .calendar-nav-actions .btn{flex:1}
+ #finance .grid2 .record{min-height:86px}
+}
 </style>
 </head>
 <body>
