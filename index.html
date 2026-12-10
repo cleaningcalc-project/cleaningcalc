@@ -78,7 +78,10 @@ main{padding:24px 0 50px}
 .calendar-nav{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
 .calendar-nav .btn{width:auto;flex:0 1 auto;margin:0}
 .calendar-nav-actions{display:flex;gap:8px;flex-wrap:wrap}
-.menu-toggle,.menu-backdrop,.menu-close{display:none}
+.menu-toggle,.menu-backdrop,.menu-close,.menu-account{display:none}
+.menu-account strong,.menu-account span{display:block}
+.menu-account strong{font-size:17px;color:var(--ink)}
+.menu-account span{font-size:13px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
 @media(max-width:800px){
 .top{position:relative}
 .layout{grid-template-columns:1fr}
@@ -88,6 +91,7 @@ main{padding:24px 0 50px}
 .nav .brand{margin-right:auto}
 .tabs{display:none;position:fixed;z-index:21;inset:0 auto 0 0;width:min(84vw,340px);height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:#fff;box-shadow:12px 0 36px rgba(0,0,0,.16);padding:76px 16px 24px;flex-direction:column;align-items:stretch;gap:6px}
 .tabs.open{display:flex}
+.tabs .menu-account{display:block;padding:10px 14px 18px;margin:0 0 8px;border-bottom:1px solid var(--line)}
 .tabs .tab{display:block;width:100%;text-align:left;padding:14px 15px;border-radius:12px;white-space:normal}
 .tabs select.tab{max-width:none!important}
 .menu-close{display:flex;position:absolute;top:16px;right:16px;width:40px;height:40px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font-size:22px}
@@ -108,6 +112,10 @@ body.menu-open{overflow:hidden}
 <div class="brand"><div class="logo">К</div><span id="brandTitle">КлинингКальк</span></div>
 <nav class="tabs" id="mainNav" aria-label="Основная навигация">
 <button class="menu-close" id="menuClose" type="button" aria-label="Закрыть меню">×</button>
+<div class="menu-account" id="menuAccount" aria-live="polite">
+<strong id="menuAccountName">Гость</strong>
+<span id="menuAccountMeta">Войдите, чтобы открыть рабочее пространство</span>
+</div>
 <button class="tab active" data-page="calculator">Калькулятор</button>
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
@@ -783,7 +791,10 @@ const data=await apiRequest('/api/auth/me');
 currentUser=data.user;
 cloudCompanies=data.companies||[];
 if(!cloudCompanies.length){
-$('authLink').textContent='Аккаунт: '+(currentUser?.fullName||currentUser?.email||'выполнен вход');
+const accountName=currentUser?.fullName||currentUser?.email||'Пользователь';
+$('authLink').textContent='Аккаунт: '+accountName;
+$('menuAccountName').textContent=accountName;
+$('menuAccountMeta').textContent=currentUser?.email||'Вход выполнен · нет активной компании';
 $('storageNotice').textContent='Вы вошли в аккаунт, но у него пока нет активной компании. Калькулятор сейчас работает локально; расчёты не сохраняются в общей базе.';
 return;
 }
@@ -793,7 +804,11 @@ const requestedCompany=cloudCompanies.find(company=>company.companyId===requeste
 const initialCompany=requestedCompany||cloudCompanies[0];
 currentCompanyId=initialCompany.companyId;
 currentRole=initialCompany.role;
-$('authLink').textContent='Аккаунт: '+(currentUser.fullName||currentUser.email);
+const accountName=currentUser.fullName||currentUser.email||'Пользователь';
+$('authLink').textContent='Аккаунт: '+accountName;
+$('menuAccountName').textContent=accountName;
+const roleLabels={owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'};
+$('menuAccountMeta').textContent=(initialCompany.companyName||'Компания')+' · '+(roleLabels[currentRole]||'Участник');
 $('storageNotice').textContent='Облачный режим включён. Данные компании сохраняются в общей базе и доступны её сотрудникам.';
 $('historyDescription').textContent='Расчёты компании, сохранённые в облаке.';
 $('clearHistory').style.display='none';
