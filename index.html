@@ -78,7 +78,24 @@ main{padding:24px 0 50px}
 .calendar-nav{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
 .calendar-nav .btn{width:auto;flex:0 1 auto;margin:0}
 .calendar-nav-actions{display:flex;gap:8px;flex-wrap:wrap}
-@media(max-width:800px){.top{position:static}.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%;flex-wrap:wrap;overflow:visible}}
+.menu-toggle,.menu-backdrop,.menu-close{display:none}
+@media(max-width:800px){
+.top{position:relative}
+.layout{grid-template-columns:1fr}
+.grid2{grid-template-columns:1fr 1fr}
+.nav{align-items:center;flex-direction:row;padding:10px 0;min-height:62px}
+.menu-toggle{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:23px}
+.nav .brand{margin-right:auto}
+.tabs{display:none;position:fixed;z-index:21;inset:0 auto 0 0;width:min(84vw,340px);height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:#fff;box-shadow:12px 0 36px rgba(0,0,0,.16);padding:76px 16px 24px;flex-direction:column;align-items:stretch;gap:6px}
+.tabs.open{display:flex}
+.tabs .tab{display:block;width:100%;text-align:left;padding:14px 15px;border-radius:12px;white-space:normal}
+.tabs select.tab{max-width:none!important}
+.menu-close{display:flex;position:absolute;top:16px;right:16px;width:40px;height:40px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font-size:22px}
+.menu-backdrop{position:fixed;inset:0;z-index:20;background:rgba(15,30,25,.42);border:0;padding:0}
+.menu-backdrop.open{display:block}
+body.menu-open{overflow:hidden}
+}
+@media(max-width:480px){.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}#ordersList .record{align-items:stretch;gap:10px}#ordersList .record>div:first-child{min-width:0!important;flex:1 1 100%;overflow-wrap:anywhere}#ordersList .record>div:last-child{width:100%;display:flex;flex-direction:column;align-items:stretch}#ordersList .record button,#ordersList .record select,#ordersList .record input{width:100%;max-width:none!important;min-height:42px}}
 @media(max-width:480px){.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}#ordersList .record{align-items:stretch;gap:10px}#ordersList .record>div:first-child{min-width:0!important;flex:1 1 100%;overflow-wrap:anywhere}#ordersList .record>div:last-child{width:100%;display:flex;flex-direction:column;align-items:stretch}#ordersList .record button,#ordersList .record select,#ordersList .record input{width:100%;max-width:none!important;min-height:42px}}
 @media print{body{background:#fff}.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}.page{display:none!important}#calculator.page{display:block!important}.layout{display:block}.summary{box-shadow:none;border:0}.sumhead{background:#fff;color:var(--ink);border-bottom:2px solid var(--green)}.sumhead small{color:var(--muted)}.sumbody{padding:18px 0}.print-only{display:block}.card{box-shadow:none}}
 </style>
@@ -87,8 +104,10 @@ main{padding:24px 0 50px}
 
 <header class="top">
 <div class="wrap nav">
+<button class="menu-toggle" id="menuToggle" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="mainNav">☰</button>
 <div class="brand"><div class="logo">К</div><span id="brandTitle">КлинингКальк</span></div>
-<nav class="tabs">
+<nav class="tabs" id="mainNav" aria-label="Основная навигация">
+<button class="menu-close" id="menuClose" type="button" aria-label="Закрыть меню">×</button>
 <button class="tab active" data-page="calculator">Калькулятор</button>
 <button class="tab" data-page="cabinet">Мой кабинет</button>
 <button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
@@ -99,6 +118,7 @@ main{padding:24px 0 50px}
 <select id="companySelector" class="tab" style="display:none;max-width:210px" aria-label="Выбрать компанию"></select>
 </nav>
 </div>
+<button class="menu-backdrop" id="menuBackdrop" type="button" aria-label="Закрыть меню"></button>
 </header>
 
 <main class="wrap">
@@ -1041,9 +1061,26 @@ if(name==='orders'&&selectedCustomerId){const customer=cloudCustomers.find(x=>x.
 window.scrollTo({top:0,behavior:'smooth'});
 }
 
+const menuToggle=$('menuToggle'),mainNav=$('mainNav'),menuBackdrop=$('menuBackdrop');
+function setMobileMenu(open){
+ if(!menuToggle||!mainNav||!menuBackdrop)return;
+ const visible=Boolean(open&&window.matchMedia('(max-width:800px)').matches);
+ mainNav.classList.toggle('open',visible);
+ menuBackdrop.classList.toggle('open',visible);
+ document.body.classList.toggle('menu-open',visible);
+ menuToggle.setAttribute('aria-expanded',String(visible));
+ menuToggle.setAttribute('aria-label',visible?'Закрыть меню':'Открыть меню');
+}
+menuToggle?.addEventListener('click',()=>setMobileMenu(!mainNav.classList.contains('open')));
+$('menuClose')?.addEventListener('click',()=>setMobileMenu(false));
+menuBackdrop?.addEventListener('click',()=>setMobileMenu(false));
+document.addEventListener('keydown',event=>{if(event.key==='Escape')setMobileMenu(false);});
+window.addEventListener('resize',()=>{if(!window.matchMedia('(max-width:800px)').matches)setMobileMenu(false);});
 document.querySelectorAll('button.tab[data-page]').forEach(t=>{
-t.addEventListener('click',()=>showPage(t.dataset.page));
+ t.addEventListener('click',()=>{showPage(t.dataset.page);setMobileMenu(false);});
 });
+$('authLink')?.addEventListener('click',()=>setMobileMenu(false));
+$('companySelector')?.addEventListener('change',()=>setMobileMenu(false));
 
 document.querySelectorAll('.type').forEach(b=>{
 b.addEventListener('click',()=>{
