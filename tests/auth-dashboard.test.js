@@ -28,6 +28,12 @@ test("successful login and email verification open the app after loading the acc
   assert.ok(authScript.includes('await api("/api/auth/verify", { token });\n    if (await loadAccount()) location.replace("/");'));
 });
 
+test("the promotional workspace hero appears only inside the calculator page", () => {
+  const calculatorStart = appHtml.indexOf('<section class="page active" id="calculator">');
+  const heroStart = appHtml.indexOf('<section class="intro">');
+  assert.ok(calculatorStart >= 0 && heroStart > calculatorStart);
+});
+
 test("calculator is the default application page and company settings remain available", () => {
   assert.ok(appHtml.includes('class="page active" id="calculator"'));
   assert.ok(appHtml.includes("requestedPage==='cabinet'"));
