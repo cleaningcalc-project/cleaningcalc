@@ -231,3 +231,12 @@ test("order creation reuses the saved calculation and idempotency key after an a
   assert.ok(handler.includes("localStorage.removeItem(keyStorage)"));
   assert.ok(handler.includes("Заказ создан. Не удалось обновить список:"));
 });
+
+test("finance and history cards use distinct headings beneath their page titles", () => {
+  const financeStart = appHtml.indexOf('<section class="page" id="finance">');
+  const historyStart = appHtml.indexOf('<section class="page" id="history">');
+  const financeEnd = appHtml.indexOf('</section>', financeStart);
+  const historyEnd = appHtml.indexOf('</section>', historyStart);
+  assert.ok(appHtml.slice(financeStart, financeEnd).includes('<h2>Сводка за месяц</h2>'));
+  assert.ok(appHtml.slice(historyStart, historyEnd).includes('<h2>Сохранённые сметы</h2>'));
+});
