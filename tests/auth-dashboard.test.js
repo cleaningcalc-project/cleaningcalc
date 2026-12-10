@@ -377,3 +377,13 @@ test("sign-in and account dashboard share the polished responsive workspace desi
   assert.ok(authCss.includes("@media(max-width:520px)"));
   assert.ok(authCss.includes("prefers-reduced-motion:reduce"));
 });
+
+test("company workspace sections use structured desktop grids and mobile stacking", () => {
+  const workspaceCss = appHtml.slice(appHtml.lastIndexOf("/* KLININGKALK — unified responsive company workspace layouts */"));
+  assert.ok(workspaceCss.includes("#customers.page.active"));
+  assert.ok(workspaceCss.includes("#orders>.card:nth-of-type(3){grid-column:span 6}"));
+  assert.ok(workspaceCss.includes("#finance>.card:nth-of-type(4),#finance>.card:nth-of-type(5),#finance>.card:nth-of-type(6){grid-column:span 4}"));
+  assert.ok(workspaceCss.includes("@media(max-width:999px)"));
+  assert.ok(workspaceCss.includes("flex-direction:column"));
+  assert.ok(workspaceCss.includes("@media(max-width:600px)"));
+});
