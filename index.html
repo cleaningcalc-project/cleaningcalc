@@ -507,6 +507,60 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
  #teamCard #teamRoster{grid-template-columns:1fr}
 }
 
+
+/* Refined interaction states for customer, order, finance and history records */
+#customers #customerList,#orders #ordersList,#finance .list,#history #historyList{
+ display:flex;flex-direction:column;gap:10px;
+}
+#customers .record,#orders .record,#finance .list .record,#history .record{
+ border-color:#e4ece7;border-radius:15px;background:linear-gradient(145deg,#fff,#fcfefd);
+ box-shadow:0 2px 8px rgba(24,55,43,.025);
+ transition:border-color .16s,box-shadow .16s,transform .16s;
+}
+#customers .record:hover,#orders .record:hover,#finance .list .record:hover,#history .record:hover{
+ border-color:#c8dfd2;box-shadow:0 7px 18px rgba(24,55,43,.055);transform:translateY(-1px);
+}
+#customers .record strong,#orders .record strong,#finance .list .record strong,#history .record strong{
+ color:#1b342a;line-height:1.4;
+}
+#customers .record small,#orders .record small,#finance .list .record small,#history .record small{
+ display:block;margin-top:4px;line-height:1.5;color:#70817a;
+}
+#customers .record button,#orders .record button,#finance .list .record button,#history .record button{
+ min-height:38px;padding:8px 12px;border:1px solid #dce9e1;border-radius:10px;
+ background:#f4faf6;color:#176b50;font-weight:750;transition:background .15s,border-color .15s;
+}
+#customers .record button:hover,#orders .record button:hover,#finance .list .record button:hover,#history .record button:hover{
+ background:#e9f5ee;border-color:#bdd9c8;
+}
+#customers .record button:focus-visible,#orders .record button:focus-visible,#finance .list .record button:focus-visible,#history .record button:focus-visible{
+ outline:3px solid rgba(19,121,91,.25);outline-offset:2px;
+}
+#ordersCalendar>div{
+ border-radius:15px!important;box-shadow:0 3px 12px rgba(24,55,43,.035);
+ background-image:linear-gradient(160deg,rgba(255,255,255,.8),rgba(245,250,247,.35));
+}
+#ordersCalendar>div>strong{font-size:13px;letter-spacing:-.01em;color:#28483b}
+#ordersCalendar>div>small{font-size:11px;line-height:1.4}
+#ordersCalendar>div>div{border-color:#e8efea!important}
+#ordersCalendar>div>div>strong{font-size:12px;line-height:1.4}
+#ordersCalendar>div>div>small{font-size:11px;color:#71827a}
+#ordersCalendar>div[style*="background:var(--soft)"]{
+ border-color:#9bcbb0!important;box-shadow:0 0 0 2px rgba(19,121,91,.08),0 5px 16px rgba(24,55,43,.05);
+}
+.empty{background:linear-gradient(145deg,#fbfdfb,#f7faf8);border-color:#d5e3da;line-height:1.6}
+#finance .grid2 .record{background:linear-gradient(145deg,#f9fcfa,#f0f7f3);border-color:#e0ebe4}
+#finance .grid2 .record small{font-weight:700;letter-spacing:.01em}
+@media(max-width:600px){
+ #customers .record,#orders .record,#finance .list .record,#history .record{padding:13px;gap:10px}
+ #customers .record button,#orders .record button,#finance .list .record button,#history .record button{min-height:40px}
+ #ordersCalendar>div{min-height:94px!important;padding:9px!important}
+}
+@media(prefers-reduced-motion:reduce){
+ #customers .record,#orders .record,#finance .list .record,#history .record,
+ #customers .record button,#orders .record button,#finance .list .record button,#history .record button{transition:none}
+}
+
 </style>
 </head>
 <body>
