@@ -264,3 +264,8 @@ test("open mobile navigation keeps Tab focus inside the drawer", () => {
   assert.ok(appHtml.includes("event.preventDefault();last.focus()"));
   assert.ok(appHtml.includes("event.preventDefault();first.focus()"));
 });
+
+test("mobile navigation makes background workspace inert while drawer is open", () => {
+  assert.ok(appHtml.includes("workspaceMain=document.querySelector('main')"));
+  assert.ok(appHtml.includes("if(workspaceMain)workspaceMain.inert=visible"));
+});
