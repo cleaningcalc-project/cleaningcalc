@@ -803,8 +803,12 @@ async function loadCloudHistory(){
  history=(data.calculations||[]).map(cloudRecord);
  renderHistory();
 }
+let customerSearchRequest=0;
 async function loadCloudCustomers(query=''){
+ const requestId=++customerSearchRequest;
  const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query));
+ // Search requests can finish out of order; only the newest query may update the list.
+ if(requestId!==customerSearchRequest)return;
  cloudCustomers=data.customers||[];renderCustomers();
 }
 function renderCustomers(){
