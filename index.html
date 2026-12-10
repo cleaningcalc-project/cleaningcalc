@@ -779,7 +779,7 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 
 <section class="page" id="orders">
 <div class="workspace-heading"><div class="workspace-heading-icon">▤</div><div><div class="workspace-kicker">ОПЕРАЦИОННАЯ РАБОТА</div><h2>Заказы и расписание</h2><p>Планируйте выезды, назначайте исполнителей и контролируйте выполнение.</p></div></div>
-<div class="card">
+<div class="card" id="orderCreateCard">
 <h2>Новый заказ</h2><p class="sub">Создайте заказ из выбранного клиента и текущего расчёта.</p>
 <div class="grid2">
 <div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения"></div>
@@ -1447,6 +1447,7 @@ const canCalculate=['owner','administrator','manager'].includes(currentRole);
 const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
 if(calculatorTab)calculatorTab.style.display=currentRole==='executor'?'none':'';
 $('ordersTab').style.display=cloudMode?'':'none';
+$('orderCreateCard').style.display=canCalculate?'':'none';
 $('financeTab').style.display=cloudMode&&canCalculate?'':'none';
 if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator');
 $('customersTab').style.display=cloudMode&&canCalculate?'':'none';
