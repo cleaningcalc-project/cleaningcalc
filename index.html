@@ -1294,7 +1294,7 @@ async function loadCloudTeam(){
    const details=document.createElement('div'), name=document.createElement('strong'), meta=document.createElement('small');
    name.textContent=member.fullName||member.email; meta.textContent=member.email+' · '+roleLabel(member.role);
    details.append(name,meta); row.append(details);
-   const canManageMember=member.role!=='owner' && (currentRole==='owner' || ['manager','executor'].includes(member.role));
+   const canManageMember=member.role!=='owner' && ['owner','administrator'].includes(currentRole) && (currentRole==='owner' || ['manager','executor'].includes(member.role));
    if(canManageMember){
     const controls=document.createElement('div'); controls.style.display='flex'; controls.style.gap='7px'; controls.style.flexWrap='wrap';
     const select=document.createElement('select'); select.setAttribute('aria-label','Роль сотрудника');
@@ -1327,7 +1327,7 @@ async function loadCloudTeam(){
    const details=document.createElement('div'),email=document.createElement('strong'),meta=document.createElement('small');
    email.textContent=invite.email;meta.textContent=roleLabel(invite.role)+' · приглашение отправлено';
    details.append(email,meta);row.append(details);
-   if(currentRole==='owner' || invite.role!=='administrator'){
+   if(currentRole==='owner' || (currentRole==='administrator' && invite.role!=='administrator')){
     const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Отменить приглашение';cancel.style.color='#a33';
     cancel.addEventListener('click',async()=>{
      if(!confirm('Отменить приглашение для '+invite.email+'?'))return;
