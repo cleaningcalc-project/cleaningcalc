@@ -407,6 +407,18 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
  .window-count{padding:12px}
 }
 
+
+
+/* KLININGKALK — redesigned calculator workspace */
+.intro{display:flex;align-items:center;justify-content:space-between;gap:28px;min-height:250px;padding:34px 42px;background:linear-gradient(112deg,#172e28 0%,#21483a 66%,#16765a 100%);border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 46px rgba(20,54,41,.16)}
+.intro-copy{position:relative;z-index:2;max-width:720px}.intro .eyebrow{display:flex;align-items:center;gap:9px;color:#a8e5c9;font-size:10px;letter-spacing:1.55px}.eyebrow-dot,.live-dot{width:7px;height:7px;border-radius:50%;background:#62d59d;box-shadow:0 0 0 4px rgba(98,213,157,.14)}
+.intro h1{max-width:650px;font-size:clamp(30px,4vw,43px);line-height:1.08;letter-spacing:-1.5px}.intro p{max-width:590px;font-size:15px}.intro-points{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;color:#e1eee7;font-size:12px;font-weight:650}.intro-points span{display:flex;align-items:center;gap:7px}.intro-points i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:rgba(127,224,174,.16);color:#9ce7be;font-style:normal}
+.intro-art{position:relative;flex:0 0 230px;height:180px;display:grid;place-items:center}.art-orbit{position:absolute;border:1px solid rgba(255,255,255,.16);border-radius:50%;transform:rotate(-25deg)}.orbit-one{width:210px;height:130px}.orbit-two{width:250px;height:160px;transform:rotate(28deg)}.art-card{position:relative;width:185px;padding:19px;border:1px solid rgba(255,255,255,.23);border-radius:18px;background:linear-gradient(145deg,rgba(255,255,255,.2),rgba(255,255,255,.08));box-shadow:0 15px 32px rgba(0,0,0,.15);backdrop-filter:blur(12px);transform:rotate(-5deg);color:white}.art-card-label{display:block;color:#b9e8d0;font-size:9px;letter-spacing:1.3px;font-weight:800}.art-card strong{display:block;margin:9px 0 13px;font-size:29px;letter-spacing:-1px}.art-card-line{display:block;width:100%;height:5px;border-radius:8px;background:rgba(255,255,255,.23);margin-top:7px}.art-card-line.short{width:62%}.art-card-check{position:absolute;right:-10px;top:-10px;display:grid;place-items:center;width:31px;height:31px;border:3px solid #21483a;border-radius:50%;background:#8ee0b4;color:#174332;font-weight:900}
+.calc-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:5px 0 17px}.calc-kicker{color:#16815f;font-size:10px;font-weight:850;letter-spacing:1.55px}.calc-heading h2{margin:4px 0 3px;font-size:27px;letter-spacing:-.8px}.calc-heading p{margin:0;color:var(--muted);font-size:13px}.calc-heading-badge{display:flex;align-items:center;gap:9px;padding:10px 13px;border:1px solid #dcebe2;border-radius:30px;background:#fff;color:#527066;font-size:11px;font-weight:750;white-space:nowrap}.calc-layout{grid-template-columns:minmax(0,1.35fr) minmax(310px,.65fr);gap:20px}.formcard{padding:26px}.formcard-head{display:flex;align-items:center;gap:13px;padding-bottom:19px;border-bottom:1px solid #edf2ee}.formcard-head h2{margin:0 0 3px}.formcard-head .sub{margin:0;font-size:12px}.formcard-icon{display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border-radius:15px;background:#e8f5ef;color:#16815f;font-size:24px;font-weight:800}.calc-section{padding:22px 0}.step-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:15px}.step-number{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:11px;background:#eaf5ef;color:#147d5c;font-size:11px;font-weight:900;letter-spacing:.3px}.step-heading .section-title{margin:0;color:#213b31;font-size:15px}.step-heading p{margin:3px 0 0;color:#85938d;font-size:11px}.optional-tag{display:inline-block;margin-left:5px;padding:3px 7px;border-radius:20px;background:#f0f3f1;color:#778780;font-size:9px;font-weight:700;vertical-align:2px}.calc-section .types{gap:9px}.calc-section .type{min-height:68px;padding:13px;border-radius:14px}.calc-section .type b{font-size:12px}.calc-section .type small{font-size:11px}.calc-section .grid2{gap:13px}.calc-section .field input{background:#fbfdfc}.calc-section .checks{gap:9px}.calc-section .check{min-height:56px;padding:11px 12px;border-radius:13px}.calc-summary{position:sticky;top:95px;align-self:start;padding:0;overflow:hidden}.summary-topline{display:flex;align-items:center;gap:8px;padding:17px 20px 0;color:#7a8c84;font-size:9px;font-weight:850;letter-spacing:1.15px}.summary-icon{display:grid;place-items:center;width:26px;height:26px;border-radius:9px;background:#eaf5ef;color:#147d5c;font-size:15px}.summary-status{display:flex;align-items:center;gap:6px;margin-left:auto;padding:5px 8px;border-radius:20px;background:#eff8f2;color:#21805f;font-size:9px;letter-spacing:0}.summary-status i{width:5px;height:5px;border-radius:50%;background:#2bb879}.calc-summary .sumhead{margin:13px 17px 0;padding:20px 21px;border-radius:17px;background:linear-gradient(135deg,#203b31,#17654c)}.calc-summary .sumhead small{font-size:11px}.calc-summary .price{margin:5px 0;font-size:clamp(34px,4vw,43px);letter-spacing:-1.7px}.calc-summary .sumbody{padding:20px 22px 22px}.summary-details-title{margin:0 0 13px;color:#334d42;font-size:12px;font-weight:850}.calc-summary .line{padding:8px 0;margin:0;border-bottom:1px solid #eff3f0;font-size:12px}.calc-summary .line span{color:#778780}.calc-summary .line b{color:#263d33;font-weight:750}.calc-summary .line.total{margin-top:5px;padding:14px 0 5px;border:0;font-size:14px}.calc-summary .line.total b{color:#147d5c;font-size:18px}.summary-actions{display:grid;gap:8px;margin-top:17px}.summary-actions .btn{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;min-height:47px;font-size:12px}.summary-footnote{margin:14px 0 0;color:#8a9891;font-size:10px;line-height:1.55}.calc-summary #client-details:empty{display:none}
+@media(max-width:900px){.calc-layout{grid-template-columns:minmax(0,1fr) minmax(270px,.72fr)}.intro{padding:28px}.intro-art{flex-basis:190px}.calc-summary{top:12px}}
+@media(max-width:700px){.intro{min-height:0;padding:25px 22px;border-radius:21px}.intro-art{display:none}.intro h1{font-size:clamp(28px,7vw,36px)}.intro-points{gap:9px 14px;margin-top:16px}.calc-heading{align-items:flex-start;flex-direction:column;gap:10px}.calc-heading h2{font-size:24px}.calc-layout{display:flex;flex-direction:column;gap:12px}.formcard{order:1;width:100%;padding:20px}.calc-summary{position:static;order:2;width:100%}.calc-section{padding:18px 0}.calc-summary .sumhead{margin:10px 12px 0}.calc-summary .sumbody{padding:17px}.calc-heading-badge{font-size:10px}}
+@media(max-width:480px){.intro{padding:22px 18px}.intro .eyebrow{font-size:9px;letter-spacing:1px}.intro h1{font-size:29px;letter-spacing:-1px}.intro p{font-size:13px}.intro-points{font-size:10px}.formcard{padding:17px}.formcard-head{gap:10px}.formcard-icon{width:40px;height:40px;flex-basis:40px}.formcard-head h2{font-size:18px}.formcard-head .sub{font-size:11px}.calc-section .types{grid-template-columns:1fr}.calc-section .type{display:flex;align-items:center;justify-content:space-between;min-height:55px}.calc-section .type b,.calc-section .type small{font-size:12px}.calc-section .grid2{gap:10px}.calc-section .checks{grid-template-columns:1fr 1fr;gap:7px}.calc-section .check{min-height:64px;padding:9px;font-size:11px}.calc-section .check em{font-size:10px}.calc-summary .price{font-size:36px}}
+
 </style>
 </head>
 <body>
@@ -443,20 +455,34 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 
 <main class="wrap">
 <section class="intro">
-<div class="eyebrow">Инструмент для клининговых специалистов</div>
-<h1>Расчёты и предложения в одном месте</h1>
-<p>Настройте свои цены, подготовьте предложение и сохраните расчёт в истории.</p>
+<div class="intro-copy">
+<div class="eyebrow"><span class="eyebrow-dot"></span> РАБОЧЕЕ ПРОСТРАНСТВО КЛИНИНГОВОЙ КОМПАНИИ</div>
+<h1>Управляйте расчётами и заказами в одном месте</h1>
+<p>Рассчитайте стоимость уборки, подготовьте предложение клиенту и сохраните результат в рабочей системе.</p>
+<div class="intro-points"><span><i>✓</i> Быстрый расчёт</span><span><i>✓</i> Ваши тарифы</span><span><i>✓</i> История и заказы</span></div>
+</div>
+<div class="intro-art" aria-hidden="true"><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-card"><span class="art-card-label">СМЕТА ГОТОВА</span><strong>4 950 ₽</strong><span class="art-card-line"></span><span class="art-card-line short"></span><span class="art-card-check">✓</span></div></div>
 </section>
 
 <section class="page active" id="calculator">
-<div class="layout">
+<div class="calc-heading">
+<div>
+<div class="calc-kicker">КАЛЬКУЛЯТОР СТОИМОСТИ</div>
+<h2>Новая смета</h2>
+<p>Заполните параметры объекта — стоимость обновится автоматически.</p>
+</div>
+<div class="calc-heading-badge"><span class="live-dot"></span> Расчёт в реальном времени</div>
+</div>
 
+<div class="layout calc-layout">
 <section class="card formcard">
-<h2>Параметры заказа</h2>
-<p class="sub">Сумма пересчитывается автоматически по вашим тарифам.</p>
+<div class="formcard-head">
+<div class="formcard-icon" aria-hidden="true">⌘</div>
+<div><h2>Параметры уборки</h2><p class="sub">Все поля можно изменить перед сохранением предложения.</p></div>
+</div>
 
-<div class="section">
-<div class="section-title">1. Тип уборки</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">01</span><div><div class="section-title">Выберите тип уборки</div><p>Стоимость зависит от сложности работ.</p></div></div>
 <div class="types">
 <button class="type active" data-type="regular"><b>Поддерживающая</b><small id="rate-regular">90 ₽/м²</small></button>
 <button class="type" data-type="general"><b>Генеральная</b><small id="rate-general">160 ₽/м²</small></button>
@@ -464,8 +490,8 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </div>
 </div>
 
-<div class="section">
-<div class="section-title">2. Площадь и объект</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">02</span><div><div class="section-title">Параметры объекта</div><p>Укажите площадь и количество помещений.</p></div></div>
 <div class="grid2">
 <div class="field"><label for="area">Площадь, м²</label><input id="area" type="number" min="10" max="2000" value="55"></div>
 <div class="field"><label for="rooms">Количество комнат</label><input id="rooms" type="number" min="0" max="30" value="2"></div>
@@ -474,8 +500,8 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </div>
 </div>
 
-<div class="section">
-<div class="section-title">3. Дополнительные услуги</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">03</span><div><div class="section-title">Дополнительные услуги</div><p>Добавьте работы, которые нужны клиенту.</p></div></div>
 <div class="checks">
 <label class="check"><input type="checkbox" data-extra="windows" id="windowsCheck"><span>Мытьё окон<em id="extra-windows">350 ₽ за окно</em></span></label>
 <label class="check"><input type="checkbox" data-extra="fridge"><span>Мытьё холодильника<em id="extra-fridge">700 ₽</em></span></label>
@@ -484,17 +510,11 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 <label class="check"><input type="checkbox" data-extra="ironing"><span>Глажка белья<em id="extra-ironing">600 ₽</em></span></label>
 <label class="check"><input type="checkbox" data-extra="supplies"><span>Профессиональная химия<em id="extra-supplies">400 ₽</em></span></label>
 </div>
-
-<div class="window-count" id="windowsCountWrap">
-<div class="field">
-<label for="windowsCount">Количество окон</label>
-<input id="windowsCount" type="number" min="1" max="100" value="1">
-</div>
-</div>
+<div class="window-count" id="windowsCountWrap"><div class="field"><label for="windowsCount">Количество окон</label><input id="windowsCount" type="number" min="1" max="100" value="1"></div></div>
 </div>
 
-<div class="section">
-<div class="section-title">4. Данные клиента (необязательно)</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">04</span><div><div class="section-title">Контакты клиента <span class="optional-tag">необязательно</span></div><p>Чтобы сохранить расчёт вместе с контактами.</p></div></div>
 <div class="grid2">
 <div class="field"><label for="client">Имя клиента</label><input id="client" maxlength="60" placeholder="Имя"></div>
 <div class="field"><label for="phone">Телефон / мессенджер</label><input id="phone" maxlength="40" placeholder="Контакт клиента"></div>
@@ -502,30 +522,29 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </div>
 </section>
 
-<aside class="card summary">
+<aside class="card summary calc-summary">
+<div class="summary-topline"><span class="summary-icon" aria-hidden="true">₽</span><span>ПРЕДВАРИТЕЛЬНАЯ СМЕТА</span><span class="summary-status"><i></i> Онлайн</span></div>
 <div class="sumhead">
-<small>Предварительная стоимость</small>
+<small>Итоговая стоимость</small>
 <div class="price" id="price">4 950 ₽</div>
 <small id="companyLine">Ориентировочная цена</small>
 </div>
-
 <div class="sumbody">
-<div class="print-only">
-<h2>Коммерческое предложение на уборку</h2>
-<p id="print-company"></p>
-<p id="print-date"></p>
-</div>
+<div class="print-only"><h2>Коммерческое предложение на уборку</h2><p id="print-company"></p><p id="print-date"></p></div>
+<div class="summary-details-title">Состав расчёта</div>
 <div class="line"><span>Тип уборки</span><b id="s-type">Поддерживающая</b></div>
 <div class="line"><span>Площадь</span><b id="s-area">55 м²</b></div>
 <div class="line"><span>Базовая уборка</span><b id="s-base">4 950 ₽</b></div>
 <div class="line"><span>Дополнительные услуги</span><b id="s-extra">0 ₽</b></div>
 <div class="line"><span>Поправка на объект</span><b id="s-adjust">0 ₽</b></div>
-<div class="line total"><span>Итого</span><b id="s-total">4 950 ₽</b></div>
+<div class="line total"><span>Итого к оплате</span><b id="s-total">4 950 ₽</b></div>
 <div id="client-details" class="note"></div>
-<button class="btn no-print" id="save">Сохранить расчёт</button>
-<button class="btn secondary no-print" id="pdf">Скачать предложение в PDF</button>
+<div class="summary-actions">
+<button class="btn no-print" id="save"><span aria-hidden="true">✓</span> Сохранить расчёт</button>
+<button class="btn secondary no-print" id="pdf"><span aria-hidden="true">↓</span> Скачать предложение в PDF</button>
 <button class="btn ghost no-print" id="reset">Сбросить параметры</button>
-<p class="note">Предварительный расчёт. Фактическую стоимость исполнитель подтверждает после оценки объекта.</p>
+</div>
+<p class="summary-footnote">Предварительная стоимость. Окончательную цену исполнитель подтверждает после оценки объекта.</p>
 </div>
 </aside>
 </div>
