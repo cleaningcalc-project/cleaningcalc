@@ -1050,7 +1050,7 @@ async function createCloudOrder(){
  const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
   const current=calc();
-  const fingerprint=JSON.stringify({calculation:cloudCalculationFingerprint(current),address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value||''});
+  const fingerprint=JSON.stringify({calculation:cloudCalculationFingerprint(current),customerId:selectedCustomerId||null,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value||''});
   let pending=null;
   try{pending=JSON.parse(localStorage.getItem(keyStorage)||'null');}catch{pending=null;}
   if(!pending||pending.fingerprint!==fingerprint||typeof pending.idempotencyKey!=='string'||typeof pending.calculationId!=='string'){
