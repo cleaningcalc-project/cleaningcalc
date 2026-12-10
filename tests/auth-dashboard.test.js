@@ -231,22 +231,22 @@ test("payment retry key is reused only for an identical payment intent", () => {
   assert.ok(handler.includes("orderId:balance.orderId,amount"));
   assert.ok(handler.includes("paymentMethod:$('paymentMethod').value"));
   assert.ok(handler.includes("note:$('paymentNote').value.trim()"));
-  assert.ok(handler.includes("pendingPayment?.fingerprint===paymentFingerprint"));
-  assert.ok(handler.includes("JSON.stringify({fingerprint:paymentFingerprint,idempotencyKey})"));
-  assert.ok(!handler.includes("localStorage.getItem(storageKey)||crypto.randomUUID()"));
+  assert.ok(handler.includes("typeof pendingPayments[paymentFingerprint]==='string'"));
+  assert.ok(handler.includes("pendingPayments[paymentFingerprint]=idempotencyKey"));
+  assert.ok(handler.includes("localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
 });
 
-test("payment retry keys are isolated by company and preserved after ambiguous failures", () => {
+test("payment retries preserve other ambiguous intents and remove only the confirmed intent", () => {
   const start = appHtml.indexOf("async function recordPayment()");
   const end = appHtml.indexOf("\nlet calendarWeekStart", start);
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(handler.includes("const storageKey=paymentIdempotencyStorageKey();"));
-  assert.ok(handler.includes("JSON.parse(localStorage.getItem(storageKey)||'null')"));
-  assert.ok(handler.includes("pendingPayment?.fingerprint===paymentFingerprint"));
-  assert.ok(handler.includes("JSON.stringify({fingerprint:paymentFingerprint,idempotencyKey})"));
-  assert.ok(handler.includes("idempotencyKey"));
-  assert.ok(handler.includes("if(error?.status>=400&&error.status<500)localStorage.removeItem(storageKey)"));
+  assert.ok(handler.includes("pendingPayments={...stored.keys}"));
+  assert.ok(handler.includes("pendingPayments[stored.fingerprint]=stored.idempotencyKey"));
+  assert.ok(handler.includes("delete pendingPayments[paymentFingerprint]"));
+  assert.ok(handler.includes("if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
+  assert.ok(handler.includes("if(error?.status>=400&&error.status<500&&paymentFingerprint)"));
   assert.ok(handler.includes("Keep the key for network/5xx failures"));
   assert.ok(!appHtml.includes("let pendingPaymentIdempotencyKey=null"));
 });
