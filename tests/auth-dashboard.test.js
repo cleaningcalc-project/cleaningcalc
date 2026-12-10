@@ -222,6 +222,17 @@ test("payment retries preserve separate pending intents until each is confirmed"
   assert.ok(handler.includes("typeof pendingPayments[paymentFingerprint]==='string'"));
 });
 
+test("finance report ignores stale month responses that finish after a newer request", () => {
+  const start = appHtml.indexOf("let financeBalances=[];");
+  const end = appHtml.indexOf("\nfunction paymentIdempotencyStorageKey()", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("let financeLoadRequest=0;"));
+  assert.ok(loader.includes("const requestId=++financeLoadRequest;"));
+  assert.ok(loader.includes("if(requestId!==financeLoadRequest)return;"));
+  assert.ok(loader.indexOf("if(requestId!==financeLoadRequest)return;") < loader.indexOf("$('financeReceived').textContent=rub(data.summary"));
+});
+
 test("payment retry key is reused only for an identical payment intent", () => {
   const start = appHtml.indexOf("async function recordPayment()");
   const end = appHtml.indexOf("\nlet calendarWeekStart", start);
