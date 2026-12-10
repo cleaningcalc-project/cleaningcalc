@@ -434,6 +434,79 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
  outline:3px solid rgba(19,121,91,.3);
  outline-offset:1px;
 }
+
+/* KLININGKALK — unified responsive company workspace layouts */
+@media(min-width:1000px){
+ #cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{
+  display:grid;
+  grid-template-columns:repeat(12,minmax(0,1fr));
+  align-items:start;
+  gap:18px;
+ }
+ #cabinet>.workspace-heading,#customers>.workspace-heading,#orders>.workspace-heading,#finance>.workspace-heading,#history>.workspace-heading{
+  grid-column:1/-1;width:100%;margin:2px 0 0;
+ }
+ #cabinet>.notice{grid-column:1/-1;margin:0}
+ #cabinet>.card:nth-of-type(2){grid-column:span 5}
+ #cabinet>.card:nth-of-type(3){grid-column:span 7}
+ #cabinet>#teamCard{grid-column:1/-1}
+ #customers>.card:nth-of-type(2){grid-column:span 5}
+ #customers>.card:nth-of-type(3){grid-column:span 7}
+ #orders>.card:nth-of-type(2){grid-column:1/-1}
+ #orders>.card:nth-of-type(3){grid-column:span 6}
+ #orders>.card:nth-of-type(4){grid-column:span 6}
+ #finance>.card:nth-of-type(2){grid-column:1/-1}
+ #finance>.card:nth-of-type(3){grid-column:1/-1}
+ #finance>.card:nth-of-type(4),#finance>.card:nth-of-type(5),#finance>.card:nth-of-type(6){grid-column:span 4}
+ #history>.card:nth-of-type(2){grid-column:1/-1;max-width:100%}
+}
+#cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{gap:16px}
+#cabinet>.card,#customers>.card,#orders>.card,#finance>.card,#history>.card{
+ height:100%;min-width:0;display:flex;flex-direction:column;gap:3px;
+}
+#cabinet>.card h2,#customers>.card h2,#orders>.card h2,#finance>.card h2,#history>.card h2{
+ display:flex;align-items:center;gap:9px;margin-bottom:5px;
+}
+#cabinet>.card>.sub,#customers>.card>.sub,#orders>.card>.sub,#finance>.card>.sub,#history>.card>.sub{
+ margin-bottom:15px;
+}
+#customers #customerList,#orders #ordersList,#finance #paymentsList,#finance #employeeFinanceReport,#finance #orderFinanceReport,#history #historyList{
+ min-width:0;flex:1;
+}
+#orders #ordersCalendar{align-content:start}
+#orders .calendar-nav{padding:10px 0 13px;border-bottom:1px solid #edf2ee}
+#finance .grid2 .record{border-radius:16px;padding:17px}
+#finance .grid2 .record h2{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.7px}
+#finance .field{max-width:280px}
+#teamCard{min-width:0}
+#teamCard #teamRoster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:9px}
+#teamCard #teamRoster>.record{height:100%;align-content:start}
+#history #clearHistory{align-self:flex-start;margin-top:16px}
+@media(min-width:1000px) and (max-width:1200px){
+ #cabinet>.card:nth-of-type(2){grid-column:span 6}
+ #cabinet>.card:nth-of-type(3){grid-column:span 6}
+ #finance>.card:nth-of-type(4),#finance>.card:nth-of-type(5),#finance>.card:nth-of-type(6){grid-column:span 4}
+}
+@media(max-width:999px){
+ #cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{
+  display:flex;flex-direction:column;gap:12px;
+ }
+ #cabinet>.workspace-heading,#customers>.workspace-heading,#orders>.workspace-heading,#finance>.workspace-heading,#history>.workspace-heading{width:100%}
+ #cabinet>.card,#customers>.card,#orders>.card,#finance>.card,#history>.card{width:100%;height:auto}
+}
+@media(max-width:600px){
+ #cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{gap:10px}
+ #customers>.card,#orders>.card,#finance>.card,#history>.card,#cabinet>.card{padding:17px}
+ #orders .calendar-nav{align-items:stretch}
+ #orders .calendar-nav>strong{order:-1;width:100%;text-align:center}
+ #orders .calendar-nav-actions{flex:1}
+ #orders .calendar-nav-actions .btn,#orders .calendar-nav>.btn{flex:1;min-width:0;padding:9px 8px;font-size:11px}
+ #finance .grid2{grid-template-columns:1fr}
+ #finance .field{max-width:none}
+ #finance .grid2 .record{min-height:80px}
+ #teamCard #teamRoster{grid-template-columns:1fr}
+}
+
 </style>
 </head>
 <body>
