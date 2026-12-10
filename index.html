@@ -561,6 +561,18 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
  #customers .record button,#orders .record button,#finance .list .record button,#history .record button{transition:none}
 }
 
+
+/* Inline customer editing — touch-friendly and keyboard accessible */
+#customers .customer-edit-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;width:100%}
+#customers .customer-edit-form label{display:flex;flex-direction:column;gap:6px;color:#52675e;font-size:12px;font-weight:750}
+#customers .customer-edit-form input{width:100%;min-width:0;min-height:43px;padding:10px 12px;border:1px solid #dce7e1;border-radius:10px;background:#fff;color:var(--ink);font:inherit}
+#customers .customer-edit-form input:focus-visible{outline:3px solid rgba(19,121,91,.2);outline-offset:1px;border-color:#16815f}
+#customers .customer-edit-status{grid-column:1/-1;margin:0;color:#a33;font-size:12px}
+#customers .customer-edit-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+#customers .customer-edit-actions button{min-height:40px;padding:8px 14px;border:1px solid #dce9e1;border-radius:10px;background:#f0f8f3;color:#176b50;font-weight:750}
+#customers .customer-edit-actions .customer-edit-cancel{background:#fff;color:#65756e}
+@media(max-width:600px){#customers .customer-edit-form{grid-template-columns:1fr}#customers .customer-edit-actions{display:grid;grid-template-columns:1fr 1fr}}
+
 </style>
 </head>
 <body>
@@ -947,10 +959,38 @@ function renderCustomers(){
   name.textContent=customer.name||'Без имени';meta.textContent=[customer.phone,customer.city,'Расчётов: '+(customer.calculationsCount||0)].filter(Boolean).join(' · ');details.append(name,meta);row.append(details);
   const actions=document.createElement('div');actions.style.display='flex';actions.style.gap='7px';actions.style.flexWrap='wrap';
   const use=document.createElement('button');use.type='button';use.textContent='В расчёт';use.addEventListener('click',()=>{selectedCustomerId=customer.id;$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';showPage('calculator');calc();toast('Клиент выбран для расчёта');});
-  const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';edit.addEventListener('click',async()=>{
-   const n=prompt('Имя клиента:',customer.name||'');if(n===null)return;const p=prompt('Телефон:',customer.phone||'');if(p===null)return;const city=prompt('Город:',customer.city||'');if(city===null)return;edit.disabled=true;
-   try{await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,name:n,phone:p,city})});await loadCloudCustomers($('customerSearch').value);toast('Карточка клиента обновлена');}
-   catch(error){toast('Не удалось обновить клиента: '+error.message);edit.disabled=false;}
+  const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';
+  edit.addEventListener('click',()=>{
+   row.innerHTML='';
+   const form=document.createElement('form');form.className='customer-edit-form';
+   const fields=[
+    {key:'name',label:'Имя клиента',value:customer.name||'',max:100,placeholder:'Имя или название'},
+    {key:'phone',label:'Телефон',value:customer.phone||'',max:40,placeholder:'+7 ...'},
+    {key:'city',label:'Город',value:customer.city||'',max:80,placeholder:'Город'}
+   ];
+   const inputs={};
+   fields.forEach(field=>{
+    const label=document.createElement('label');label.textContent=field.label;
+    const input=document.createElement('input');input.type='text';input.name=field.key;input.value=field.value;input.maxLength=field.max;input.placeholder=field.placeholder;input.autocomplete='off';
+    label.append(input);form.append(label);inputs[field.key]=input;
+   });
+   const status=document.createElement('p');status.className='customer-edit-status';status.setAttribute('aria-live','polite');
+   const controls=document.createElement('div');controls.className='customer-edit-actions';
+   const save=document.createElement('button');save.type='submit';save.textContent='Сохранить';
+   const cancel=document.createElement('button');cancel.type='button';cancel.className='customer-edit-cancel';cancel.textContent='Отмена';
+   cancel.addEventListener('click',renderCustomers);
+   controls.append(save,cancel);form.append(status,controls);
+   form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const profile={name:inputs.name.value.trim(),phone:inputs.phone.value.trim(),city:inputs.city.value.trim()};
+    if(!profile.name&&!profile.phone){status.textContent='Укажите имя или телефон клиента.';return;}
+    save.disabled=true;cancel.disabled=true;status.textContent='Сохраняем изменения...';
+    try{
+     await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,...profile})});
+     await loadCloudCustomers($('customerSearch').value);toast('Карточка клиента обновлена');
+    }catch(error){status.textContent='Не удалось сохранить: '+error.message;save.disabled=false;cancel.disabled=false;}
+   });
+   row.append(form);inputs.name.focus();
   });
   actions.append(use,edit);row.append(actions);box.append(row);
  });
