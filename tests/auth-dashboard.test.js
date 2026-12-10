@@ -250,3 +250,9 @@ test("active workspace navigation item exposes aria-current page state", () => {
   assert.ok(appHtml.includes("if(active)t.setAttribute('aria-current','page')"));
   assert.ok(appHtml.includes("else t.removeAttribute('aria-current')"));
 });
+
+test("mobile navigation moves keyboard focus into and back out of the drawer", () => {
+  assert.ok(appHtml.includes("if(visible&&!wasOpen)$('menuClose')?.focus()"));
+  assert.ok(appHtml.includes("if(isMobile)menuToggle.focus()"));
+  assert.ok(appHtml.includes("mainNav.querySelector('button.tab.active')?.focus()"));
+});
