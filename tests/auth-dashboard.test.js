@@ -421,3 +421,14 @@ test("team management controls are shown only to roles authorized by the API", (
   assert.ok(loader.includes("['owner','administrator'].includes(currentRole)"));
   assert.ok(loader.includes("currentRole==='owner' || (currentRole==='administrator' && invite.role!=='administrator')"));
 });
+
+test("order creation form is hidden from executors while their order workspace remains available", () => {
+  assert.ok(appHtml.includes('<div class="card" id="orderCreateCard">'));
+  const start = appHtml.indexOf("function applyRolePermissions()");
+  const end = appHtml.indexOf("\nfunction toast(", start);
+  const permissions = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(permissions.includes("$('orderCreateCard').style.display=canCalculate?'':'none'"));
+  assert.ok(permissions.includes("$('ordersTab').style.display=cloudMode?'':'none'"));
+  assert.ok(permissions.includes("const canCalculate=['owner','administrator','manager'].includes(currentRole)"));
+});
