@@ -200,6 +200,20 @@ test("cloud company settings are committed to the UI only after the API save suc
 });
 
 
+test("payment retry key is reused only for an identical payment intent", () => {
+  const start = appHtml.indexOf("async function recordPayment()");
+  const end = appHtml.indexOf("\\nlet calendarWeekStart", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("const paymentFingerprint=JSON.stringify({"));
+  assert.ok(handler.includes("orderId:balance.orderId,amount"));
+  assert.ok(handler.includes("paymentMethod:$('paymentMethod').value"));
+  assert.ok(handler.includes("note:$('paymentNote').value.trim()"));
+  assert.ok(handler.includes("pendingPayment?.fingerprint===paymentFingerprint"));
+  assert.ok(handler.includes("JSON.stringify({fingerprint:paymentFingerprint,idempotencyKey})"));
+  assert.ok(!handler.includes("localStorage.getItem(storageKey)||crypto.randomUUID()"));
+});
+
 test("payment retry keys are isolated by company and preserved after ambiguous failures", () => {
   const start = appHtml.indexOf("async function recordPayment()");
   const end = appHtml.indexOf("\nlet calendarWeekStart", start);
