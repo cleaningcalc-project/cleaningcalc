@@ -338,6 +338,75 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
  *,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
 
+
+/* Calculator UX redesign: compact hero, clear price preview and faster service selection */
+.intro{padding:24px 28px;margin:6px 0 18px;min-height:0}
+.intro h1{max-width:680px;font-size:clamp(27px,3.5vw,36px);line-height:1.12}
+.intro p{font-size:14px;max-width:650px}
+.formcard{position:relative}
+.formcard>h2{font-size:23px;margin-bottom:7px}
+.formcard>.sub{max-width:540px;margin-bottom:21px}
+.formcard .section-title{display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:14px}
+.formcard .section-title:before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#15936d;box-shadow:0 0 0 4px #e6f4ed}
+.types{grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.type{min-height:104px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:9px;padding:14px;border-radius:17px}
+.type b{font-size:13px;line-height:1.3}
+.type small{font-size:12px;color:#0f795b;font-weight:750}
+.checks{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.check{min-height:64px;align-items:center;padding:12px 13px}
+.check span{line-height:1.3}
+.check em{margin-top:5px;font-weight:700;color:#0f795b}
+.window-count{max-width:100%;padding:14px;border:1px solid #dcebe2;border-radius:15px;background:#f6fbf8}
+.window-count .field{max-width:220px}
+.summary .sumhead{background:linear-gradient(125deg,#142e26 0%,#176347 100%);padding:22px 24px}
+.summary .price{font-size:clamp(40px,4.5vw,48px)}
+.summary .sumbody{padding:19px 22px}
+.summary .line{margin:10px 0}
+.summary .line.total{padding-top:14px}
+.summary .btn{min-height:49px}
+@media(min-width:801px){
+ .layout{grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);align-items:start}
+ .summary{order:2;top:20px}
+ .formcard{order:1}
+}
+@media(max-width:800px){
+ .intro{padding:21px 20px;margin:5px 0 14px}
+ .intro h1{font-size:clamp(25px,6.8vw,32px);max-width:590px}
+ .intro p{font-size:13px}
+ .layout{display:flex;flex-direction:column;gap:12px}
+ .summary{order:-1;width:100%;margin-bottom:0}
+ .formcard{order:1;width:100%}
+ .summary .sumhead{padding:17px 19px}
+ .summary .price{font-size:36px;margin:4px 0}
+ .summary .sumbody{padding:14px 18px}
+ .summary .line{font-size:12px;margin:7px 0}
+ .summary .line.total{font-size:16px;margin-top:10px;padding-top:10px}
+ .summary .btn{margin-top:7px;min-height:46px}
+ .summary .note{font-size:11px}
+}
+@media(max-width:480px){
+ .intro{padding:19px 17px;border-radius:18px}
+ .intro h1{font-size:26px;line-height:1.12}
+ .intro p{font-size:12px;line-height:1.5}
+ .formcard>h2{font-size:21px}
+ .formcard>.sub{font-size:13px;margin-bottom:16px}
+ .types{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ .type{min-height:92px;padding:10px 8px;align-items:center;text-align:center;gap:7px;border-radius:14px}
+ .type b{font-size:11px;line-height:1.25}
+ .type small{font-size:10px}
+ .checks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .check{min-height:68px;padding:10px 9px;gap:7px;align-items:flex-start;font-size:12px}
+ .check input{width:17px;height:17px;flex:0 0 17px;margin-top:1px}
+ .check em{font-size:11px}
+ .summary .sumhead{padding:16px 17px}
+ .summary .price{font-size:34px}
+ .summary .sumbody{padding:13px 15px}
+ .summary .line{font-size:11px}
+ .summary .line.total{font-size:15px}
+ .summary .btn{font-size:13px}
+ .window-count{padding:12px}
+}
+
 </style>
 </head>
 <body>
