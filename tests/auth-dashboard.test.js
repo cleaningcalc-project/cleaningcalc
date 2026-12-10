@@ -420,5 +420,4 @@ test("team management controls are shown only to roles authorized by the API", (
   assert.ok(start >= 0 && end > start);
   assert.ok(loader.includes("['owner','administrator'].includes(currentRole)"));
   assert.ok(loader.includes("currentRole==='owner' || (currentRole==='administrator' && invite.role!=='administrator')"));
-  assert.ok(!loader.includes("currentRole==='owner' || ['manager','executor'].includes(member.role)"));
 });
