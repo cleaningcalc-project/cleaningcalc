@@ -856,7 +856,9 @@ async function loadCloudExecutors(){
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  cloudExecutors=data.executors||[];
 }
+let orderLoadRequest=0;
 async function loadCloudOrders(){
+ const requestId=++orderLoadRequest;
  if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
  const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+7);
  const base='/api/orders?companyId='+encodeURIComponent(currentCompanyId);
@@ -865,6 +867,8 @@ async function loadCloudOrders(){
   apiRequest(base),
   apiRequest(base+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100')
  ]);
+ // Calendar navigation and background refreshes may overlap; ignore older results.
+ if(requestId!==orderLoadRequest)return;
  renderOrderCalendar(calendarData.orders||[]);
  renderOrders(listData.orders||[]);
 }
