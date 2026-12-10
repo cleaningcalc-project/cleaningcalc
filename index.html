@@ -424,6 +424,16 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 .workspace-heading{display:flex;align-items:center;gap:15px;margin:6px 0 20px;padding:19px 22px;border:1px solid #e1ebe5;border-radius:19px;background:linear-gradient(110deg,#fff 0%,#f7fbf8 100%);box-shadow:0 7px 22px rgba(22,48,39,.035)}.workspace-heading-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:15px;background:#e8f5ef;color:#13795b;font-size:23px;font-weight:800}.workspace-kicker{margin-bottom:3px;color:#178260;font-size:9px;font-weight:900;letter-spacing:1.45px}.workspace-heading h2{margin:0;color:#1c342b;font-size:20px;letter-spacing:-.5px}.workspace-heading p{margin:4px 0 0;color:#7a8a83;font-size:12px;line-height:1.5}.page .card{min-width:0}.page .card h2{color:#1e382e}.page .card .sub{max-width:760px}.page .notice{border-radius:14px;box-shadow:0 5px 16px rgba(112,85,28,.04)}
 @media(max-width:600px){.workspace-heading{align-items:flex-start;margin:3px 0 14px;padding:15px;gap:11px}.workspace-heading-icon{width:41px;height:41px;flex-basis:41px;border-radius:13px;font-size:20px}.workspace-heading h2{font-size:18px}.workspace-heading p{font-size:11px}}
 
+
+/* Keyboard accessibility: keep a clear focus indicator across the workspace */
+:where(button,a,input,select,textarea,[tabindex]):focus-visible{
+ outline:3px solid rgba(19,121,91,.42);
+ outline-offset:3px;
+}
+.field input:focus-visible,.field select:focus-visible,.field textarea:focus-visible{
+ outline:3px solid rgba(19,121,91,.3);
+ outline-offset:1px;
+}
 </style>
 </head>
 <body>
