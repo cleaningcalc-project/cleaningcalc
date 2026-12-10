@@ -269,3 +269,10 @@ test("mobile navigation makes background workspace inert while drawer is open", 
   assert.ok(appHtml.includes("workspaceMain=document.querySelector('main')"));
   assert.ok(appHtml.includes("if(workspaceMain)workspaceMain.inert=visible"));
 });
+
+test("cleaning type selector exposes its selected state accessibly", () => {
+  assert.ok(appHtml.includes('data-type="regular" aria-pressed="true"'));
+  assert.ok(appHtml.includes('data-type="general" aria-pressed="false"'));
+  assert.ok(appHtml.includes("x.setAttribute('aria-pressed',String(x.dataset.type===type))"));
+  assert.ok(appHtml.includes("x.setAttribute('aria-pressed',String(x.dataset.type==='regular'))"));
+});
