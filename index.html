@@ -1399,7 +1399,8 @@ $('windowsCount').value=r.windowsCount||1;
 type=r.type;
 
 document.querySelectorAll('.type').forEach(x=>{
-x.classList.toggle('active',x.dataset.type===type);\nx.setAttribute('aria-pressed',String(x.dataset.type===type));
+x.classList.toggle('active',x.dataset.type===type);
+x.setAttribute('aria-pressed',String(x.dataset.type===type));
 });
 
 document.querySelectorAll('[data-extra]').forEach(x=>{
@@ -1590,7 +1591,8 @@ x.checked=false;
 });
 
 document.querySelectorAll('.type').forEach(x=>{
-x.classList.toggle('active',x.dataset.type==='regular');\nx.setAttribute('aria-pressed',String(x.dataset.type==='regular'));
+x.classList.toggle('active',x.dataset.type==='regular');
+x.setAttribute('aria-pressed',String(x.dataset.type==='regular'));
 });
 
 syncWindowsField();
