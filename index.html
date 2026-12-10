@@ -78,54 +78,575 @@ main{padding:24px 0 50px}
 .calendar-nav{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
 .calendar-nav .btn{width:auto;flex:0 1 auto;margin:0}
 .calendar-nav-actions{display:flex;gap:8px;flex-wrap:wrap}
-@media(max-width:800px){.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
+.menu-toggle,.menu-backdrop,.menu-close,.menu-account,.drawer-head,.drawer-caption,.drawer-bottom{display:none}
+.menu-account strong,.menu-account span{display:block}
+.menu-account strong{font-size:17px;color:var(--ink)}
+.menu-account span{font-size:13px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+@media(max-width:800px){
+.top{position:relative}
+.layout{grid-template-columns:1fr}
+.grid2{grid-template-columns:1fr 1fr}
+.nav{align-items:center;flex-direction:row;padding:10px 0;min-height:62px}
+.menu-toggle{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:23px}
+.nav .brand{margin-right:auto}
+.tabs{display:none;position:fixed;z-index:21;inset:0 auto 0 0;width:min(86vw,350px);height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:#222725;color:#f7faf8;box-shadow:12px 0 36px rgba(0,0,0,.28);padding:18px 16px 22px;flex-direction:column;align-items:stretch;gap:5px}
+.tabs.open{display:flex}
+.tabs .drawer-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 18px;margin-bottom:12px;border-bottom:1px solid rgba(255,255,255,.1)}
+.drawer-brand{display:flex;align-items:center;gap:11px;color:#fff;font-size:18px}
+.drawer-logo{display:flex;width:42px;height:42px;align-items:center;justify-content:center;border-radius:13px;background:#13795b;color:#fff;font-size:23px;font-weight:800}
+.tabs .menu-account{display:block;padding:4px 8px 17px;margin:0 0 9px;border-bottom:1px solid rgba(255,255,255,.1)}
+.tabs .menu-account strong{color:#fff;font-size:16px}
+.tabs .menu-account span{color:#b8c5bf;font-size:13px}
+.drawer-caption{display:block;color:#9eaaa4;font-size:11px;font-weight:800;letter-spacing:1.6px;padding:8px 12px 5px}
+.tabs .tab{display:flex;align-items:center;gap:13px;width:100%;min-height:54px;text-align:left;padding:12px 13px;border:0;border-radius:12px;background:transparent;color:#f7faf8;font-size:16px;font-weight:650;white-space:normal}
+.tabs .tab.active{background:#173c31;color:#c5f0df}
+.tabs .tab:active{background:#31423a}
+.menu-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;color:#14966f;font-size:24px;line-height:1}
+.tabs select.tab{max-width:none!important;background:#303a35;color:#fff;border:1px solid #53635b}
+.drawer-bottom{display:block;margin-top:auto;padding-top:16px;border-top:1px solid rgba(255,255,255,.12)}
+.tabs .drawer-logout{color:#f2f4f3}
+.tabs .drawer-logout .menu-icon{color:#b7c1bc}
+.menu-close{display:flex;width:40px;height:40px;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.18);border-radius:11px;background:#303a35;color:#fff;font-size:22px}
+.menu-backdrop{position:fixed;inset:0;z-index:20;background:rgba(15,30,25,.56);border:0;padding:0}
+.menu-backdrop.open{display:block}
+body.menu-open{overflow:hidden}
+}
 @media(max-width:480px){.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}#ordersList .record{align-items:stretch;gap:10px}#ordersList .record>div:first-child{min-width:0!important;flex:1 1 100%;overflow-wrap:anywhere}#ordersList .record>div:last-child{width:100%;display:flex;flex-direction:column;align-items:stretch}#ordersList .record button,#ordersList .record select,#ordersList .record input{width:100%;max-width:none!important;min-height:42px}}
 @media print{body{background:#fff}.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}.page{display:none!important}#calculator.page{display:block!important}.layout{display:block}.summary{box-shadow:none;border:0}.sumhead{background:#fff;color:var(--ink);border-bottom:2px solid var(--green)}.sumhead small{color:var(--muted)}.sumbody{padding:18px 0}.print-only{display:block}.card{box-shadow:none}}
+
+/* Unified visual system: graphite surfaces, clean cards and emerald accents */
+:root{--ink:#172b27;--muted:#687b75;--green:#13795b;--mint:#eaf6f0;--line:#e1eae5;--paper:#fff;--bg:#f4f7f5;--shadow:0 10px 28px rgba(24,55,43,.055)}
+body{letter-spacing:-.01em}
+.brand{letter-spacing:-.035em}
+.intro{margin:12px 0 24px}
+.intro .eyebrow{font-size:11px;letter-spacing:1.55px}
+.intro h1{letter-spacing:-.045em;font-weight:850}
+.card{border-radius:22px;border-color:#e2ebe6;box-shadow:0 8px 26px rgba(22,49,39,.045)}
+.card h2{font-size:21px;letter-spacing:-.025em;font-weight:850}
+.sub{line-height:1.55}
+.section{padding:19px 0}
+.section-title{font-size:15px;letter-spacing:-.01em}
+.field label{font-size:12px;line-height:1.45}
+.field input{min-height:48px;border-radius:13px;border-color:#dce7e1;padding:12px 14px;transition:border-color .15s,box-shadow .15s}
+.field input:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 3px rgba(19,121,91,.12)}
+.type{min-height:58px;border-radius:14px;padding:13px 12px;border-color:#e1eae5;transition:background .15s,border-color .15s,transform .15s}
+.type b{font-size:14px}
+.type small{font-size:12px;margin-top:3px}
+.type.active{border:1.5px solid var(--green);background:#eaf6f0;box-shadow:inset 0 0 0 1px rgba(19,121,91,.04)}
+.check{padding:9px 10px;border:1px solid #e6ede9;border-radius:12px;background:#fff;min-height:46px}
+.check:has(input:checked){border-color:#b7d9c9;background:#f0f8f4}
+.check input{width:17px;height:17px;flex:0 0 17px}
+.summary{border-radius:22px}
+.sumhead{padding:23px;background:#20332e}
+.sumhead small{font-size:12px}
+.price{font-size:clamp(34px,5vw,42px);letter-spacing:-.045em}
+.sumbody{padding:21px}
+.line{font-size:13px;align-items:flex-start}
+.line b{text-align:right}
+.line.total{font-size:16px;color:var(--ink)}
+.btn{min-height:48px;border-radius:13px;padding:13px 17px;transition:transform .12s,filter .12s}
+.btn:active,.type:active{transform:translateY(1px)}
+.btn.secondary{background:#eaf6f0;border-color:#d4e9de}
+.btn.ghost{border-color:#dce7e1}
+.record{border-radius:15px;border-color:#e3ebe6}
+.notice{border-radius:14px}
+.empty{border-radius:15px}
+@media(max-width:800px){
+main{padding-top:18px}
+.intro{margin:8px 0 18px}
+.intro h1{font-size:clamp(29px,8vw,36px);line-height:1.08}
+.layout{gap:12px}
+.card{margin-bottom:13px}
+.summary{order:2}
+.formcard{order:1}
+.sumhead{padding:19px 20px}
+.sumbody{padding:17px}
+}
+@media(max-width:480px){
+.section{padding:16px 0}
+.type{min-height:54px}
+.check{padding:10px}
+}
+
+
+/* Cabinet and company workspace polish */
+#cabinet>.card{padding:22px}
+#cabinet>.card h2{display:flex;align-items:center;gap:9px}
+#cabinet .section{padding:21px 0}
+#cabinet .section-title{font-size:14px;color:var(--ink);margin-bottom:13px}
+#cabinet .field input,#cabinet .field select{min-height:48px;border:1px solid #dce7e1;border-radius:13px;padding:12px 14px;background:#fff;color:var(--ink);width:100%;font:inherit}
+#cabinet .field input:focus,#cabinet .field select:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 3px rgba(19,121,91,.12)}
+#teamCard{border-color:#dce9e2}
+#teamCard .list{gap:9px}
+#teamCard .record{background:#fbfdfc;padding:14px}
+#teamCard .record button{min-height:38px;border-radius:10px;font-weight:700}
+#teamCard .empty{background:#fbfdfc}
+#teamCard select{min-height:44px;border:1px solid #dce7e1;border-radius:11px;padding:9px 11px;background:#fff;color:var(--ink);font:inherit}
+#cabinet .btn{max-width:100%}
+@media(max-width:480px){
+ #cabinet>.card{padding:17px}
+ #cabinet .section{padding:17px 0}
+ #teamCard .record{flex-wrap:wrap}
+}
+
+/* Customer, order and finance workspace polish */
+#customers>.card,#orders>.card,#finance>.card,#history>.card{padding:22px}
+#customers .field input,#orders .field input,#orders .field select,#finance .field input,#finance .field select,#history .field input{width:100%;min-height:48px;border:1px solid #dce7e1;border-radius:13px;padding:12px 14px;background:#fff;color:var(--ink);font:inherit}
+#customers .field input:focus,#orders .field input:focus,#orders .field select:focus,#finance .field input:focus,#finance .field select:focus,#history .field input:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 3px rgba(19,121,91,.12)}
+#customers .list,#orders .list,#finance .list,#history .list{gap:10px}
+#customers .record,#orders .record,#finance .record,#history .record{background:#fbfdfc;border-color:#e1eae5;padding:15px;border-radius:15px;min-width:0}
+#customers .record>div,#orders .record>div,#finance .record>div,#history .record>div{min-width:0;overflow-wrap:anywhere}
+#customers .record button,#orders .record button,#finance .record button,#history .record button{min-height:40px;border-radius:10px;font-weight:700}
+#orders .calendar-nav{gap:10px}
+#orders .calendar-nav-actions{gap:7px}
+#orders .calendar-nav .btn{min-height:42px;padding:9px 12px}
+#orders #ordersCalendar{gap:10px!important}
+#orders #ordersCalendar>div{border:1px solid var(--line);border-radius:14px;background:#fbfdfc;padding:11px;min-width:0}
+#finance .grid2 .record{min-height:96px;align-items:center}
+#finance .grid2 .record small{display:block;color:var(--muted);font-weight:650}
+#finance .grid2 .record h2{font-size:clamp(20px,4vw,27px);margin:5px 0 0;letter-spacing:-.03em;overflow-wrap:anywhere}
+#finance #financeCounts{margin-top:13px}
+#finance .success,#customers .success,#orders .success{display:block;margin-top:10px}
+#history .empty,#customers .empty,#orders .empty,#finance .empty{background:#fbfdfc;border-color:#dce7e1}
+@media(max-width:480px){
+ #customers>.card,#orders>.card,#finance>.card,#history>.card{padding:17px}
+ #customers .record,#orders .record,#finance .record,#history .record{flex-wrap:wrap;gap:10px}
+ #orders .calendar-nav{align-items:stretch}
+ #orders .calendar-nav>.btn,#orders .calendar-nav-actions{flex:1 1 100%}
+ #orders .calendar-nav-actions .btn{flex:1}
+ #finance .grid2 .record{min-height:86px}
+}
+
+/* Refine the estimate header to match the rounded card system */
+.summary .sumhead{border-radius:16px}
+
+/* KLININGKALK — complete visual refresh, layout and behavior preserved */
+:root{
+ --ink:#172b27;--muted:#71817c;--green:#128365;--mint:#e8f5ef;
+ --line:#e2ebe6;--paper:#fff;--bg:#f3f7f5;
+ --shadow:0 14px 36px rgba(22,48,39,.07);
+}
+html{scroll-behavior:smooth}
+body{background:linear-gradient(180deg,#edf4f0 0,#f6f8f6 340px,#f3f7f5 100%);color:var(--ink);font-size:15px}
+.top{background:rgba(255,255,255,.94);border-bottom:1px solid rgba(220,232,225,.9);box-shadow:0 4px 18px rgba(26,52,42,.035);backdrop-filter:blur(16px)}
+.nav{min-height:76px}
+.brand{font-size:21px;letter-spacing:-.7px}
+.logo{width:42px;height:42px;border-radius:14px;box-shadow:0 5px 12px rgba(18,131,101,.2)}
+.tabs{gap:5px}
+.tab{border-radius:12px;padding:10px 13px;font-size:13px;transition:background .16s,color .16s,border-color .16s}
+.tab:hover{background:#f0f6f2;color:var(--green)}
+.tab.active{background:#e8f5ef;border-color:#cfe7da;color:#0d7558}
+main{padding-top:30px}
+.intro{position:relative;overflow:hidden;margin:6px 0 25px;padding:30px 32px;border-radius:24px;background:linear-gradient(125deg,#1b302a 0%,#263d35 62%,#174b3b 100%);box-shadow:0 16px 34px rgba(24,52,41,.13)}
+.intro:after{content:"";position:absolute;width:260px;height:260px;right:-72px;top:-145px;border:1px solid rgba(255,255,255,.11);border-radius:50%;box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025);pointer-events:none}
+.intro .eyebrow{position:relative;z-index:1;color:#9be0c4;font-size:11px;letter-spacing:1.8px}
+.intro h1{position:relative;z-index:1;max-width:760px;margin:10px 0 9px;color:#fff;font-size:clamp(29px,4.2vw,43px);line-height:1.08;letter-spacing:-1.6px}
+.intro p{position:relative;z-index:1;max-width:720px;color:#d0ddd7;font-size:16px;line-height:1.6}
+.card{border:1px solid #e1ebe5;border-radius:23px;background:#fff;box-shadow:var(--shadow);padding:24px;transition:box-shadow .18s,border-color .18s}
+.card h2{font-size:21px;letter-spacing:-.55px;line-height:1.25}
+.sub{font-size:14px;line-height:1.6;color:#788781}
+.section{padding:21px 0;border-color:#edf1ee}
+.section-title{font-size:16px;font-weight:800;letter-spacing:-.25px;margin-bottom:14px}
+.grid2{gap:14px}
+.field label{font-size:12px;font-weight:750;color:#64766f;margin-bottom:7px}
+.field input,.field select,.field textarea,select.tab{
+ min-height:50px;border:1px solid #dce7e1;border-radius:14px;padding:12px 14px;
+ background:#fbfdfc;color:var(--ink);font:inherit;transition:border-color .16s,box-shadow .16s,background .16s;
+}
+.field input:hover,.field select:hover,.field textarea:hover{border-color:#b9d5c7;background:#fff}
+.field input:focus,.field select:focus,.field textarea:focus{outline:0;border-color:var(--green);background:#fff;box-shadow:0 0 0 4px rgba(18,131,101,.11)}
+.types{gap:10px}
+.type{min-height:66px;padding:14px;border:1px solid #e1eae5;border-radius:16px;background:#fbfdfc;transition:all .16s}
+.type b{font-size:14px;font-weight:800}
+.type small{font-size:12px}
+.type:hover{border-color:#a9d2bf;transform:translateY(-1px)}
+.type.active{border:1.5px solid var(--green);background:#eaf6f0;box-shadow:inset 0 0 0 1px rgba(18,131,101,.07)}
+.check{min-height:58px;padding:12px 13px;gap:10px;border:1px solid #e5ede8;border-radius:15px;background:#fbfdfc;font-size:14px;transition:border-color .16s,background .16s}
+.check:hover{border-color:#b8d8c8}
+.check input{width:19px;height:19px;margin-top:2px;accent-color:var(--green)}
+.check em{font-size:12px;margin-top:2px}
+.check:has(input:checked){border-color:#a9d7c1;background:#edf8f2}
+.summary{border-radius:24px;box-shadow:0 16px 38px rgba(22,48,39,.09)}
+.summary .sumhead{margin:0;border-radius:17px;background:linear-gradient(135deg,#20352e,#1b493a);padding:25px 24px}
+.sumhead small{font-size:13px;color:#d2e0d9;opacity:1}
+.price{margin:7px 0 4px;font-size:clamp(38px,5vw,46px);font-weight:900;letter-spacing:-1.8px}
+.sumbody{padding:23px}
+.line{font-size:14px;margin:13px 0;gap:16px}
+.line span{color:#71817b}
+.line b{font-weight:750}
+.line.total{margin-top:17px;padding-top:17px;border-color:#e4ece7;font-size:19px}
+.btn{min-height:52px;margin-top:10px;border-radius:15px;background:linear-gradient(135deg,#138665,#0e7658);box-shadow:0 6px 14px rgba(18,131,101,.15);font-size:14px;font-weight:800;letter-spacing:.05px;transition:transform .16s,box-shadow .16s,filter .16s}
+.btn:hover{filter:brightness(1.04);box-shadow:0 9px 18px rgba(18,131,101,.2);transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn.secondary{background:#eaf6f0;border:1px solid #d2e9dc;color:#117454;box-shadow:none}
+.btn.secondary:hover{background:#e0f1e8;box-shadow:none}
+.btn.ghost{background:#fff;border:1px solid #dce8e1;color:#168060;box-shadow:none}
+.btn.ghost:hover{background:#f6faf7;box-shadow:none}
+.record{min-height:58px;border:1px solid #e3ebe6;border-radius:16px;background:#fbfdfc;padding:15px}
+.record button{border-radius:11px;padding:9px 12px;font-weight:700}
+.empty{border:1px dashed #cbdcd2;border-radius:16px;background:#fbfdfc;padding:28px 20px}
+.notice{border-radius:15px;padding:14px 16px;line-height:1.55}
+.success{color:#087553}
+.note{font-size:12px;line-height:1.65}
+#teamCard{background:linear-gradient(180deg,#fff,#fbfdfc)}
+#orders #ordersCalendar>div{border:1px solid #e1ebe5;border-radius:16px;background:#fbfdfc;padding:13px}
+#finance .grid2 .record{background:linear-gradient(145deg,#fff,#f8fbf9)}
+#finance .grid2 .record h2{color:#147b5e}
+.footer{border-color:#e2ebe6}
+.toast{border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.2);padding:13px 18px}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba(18,131,101,.28);outline-offset:2px}
+@media(min-width:801px){
+ .layout{grid-template-columns:minmax(0,1.18fr) minmax(320px,.82fr);gap:22px}
+ .summary{position:sticky;top:18px}
+}
+@media(max-width:800px){
+ main{padding-top:18px}
+ .nav{min-height:68px}
+ .intro{padding:25px 22px;border-radius:21px;margin:8px 0 18px}
+ .intro h1{font-size:clamp(29px,7.8vw,37px);letter-spacing:-1.1px}
+ .intro p{font-size:14px}
+ .card{padding:19px;border-radius:20px}
+ .layout{gap:13px}
+ .summary{position:static}
+ .tabs{background:#202a26}
+}
+@media(max-width:480px){
+ .wrap{padding-left:13px;padding-right:13px}
+ main{padding-bottom:30px}
+ .brand{font-size:18px}
+ .logo{width:39px;height:39px}
+ .intro{padding:23px 19px}
+ .intro:after{right:-135px}
+ .card{padding:17px;border-radius:19px}
+ .card h2{font-size:19px}
+ .grid2{gap:11px}
+ .types{grid-template-columns:1fr}
+ .type{min-height:59px}
+ .checks{grid-template-columns:1fr}
+ .check{min-height:56px}
+ .summary .sumhead{padding:22px 20px;border-radius:15px}
+ .sumbody{padding:17px}
+ .price{font-size:39px}
+ .line{font-size:13px}
+ .line.total{font-size:18px}
+ .btn{min-height:51px}
+ #customers>.card,#orders>.card,#finance>.card,#history>.card,#cabinet>.card{padding:17px}
+ #orders .calendar-nav{gap:8px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+}
+
+
+/* Calculator UX redesign: compact hero, clear price preview and faster service selection */
+.intro{padding:24px 28px;margin:6px 0 18px;min-height:0}
+.intro h1{max-width:680px;font-size:clamp(27px,3.5vw,36px);line-height:1.12}
+.intro p{font-size:14px;max-width:650px}
+.formcard{position:relative}
+.formcard>h2{font-size:23px;margin-bottom:7px}
+.formcard>.sub{max-width:540px;margin-bottom:21px}
+.formcard .section-title{display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:14px}
+.formcard .section-title:before{content:"";width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#15936d;box-shadow:0 0 0 4px #e6f4ed}
+.types{grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
+.type{min-height:104px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:9px;padding:14px;border-radius:17px}
+.type b{font-size:13px;line-height:1.3}
+.type small{font-size:12px;color:#0f795b;font-weight:750}
+.checks{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.check{min-height:64px;align-items:center;padding:12px 13px}
+.check span{line-height:1.3}
+.check em{margin-top:5px;font-weight:700;color:#0f795b}
+.window-count{max-width:100%;padding:14px;border:1px solid #dcebe2;border-radius:15px;background:#f6fbf8}
+.window-count .field{max-width:220px}
+.summary .sumhead{background:linear-gradient(125deg,#142e26 0%,#176347 100%);padding:22px 24px}
+.summary .price{font-size:clamp(40px,4.5vw,48px)}
+.summary .sumbody{padding:19px 22px}
+.summary .line{margin:10px 0}
+.summary .line.total{padding-top:14px}
+.summary .btn{min-height:49px}
+@media(min-width:801px){
+ .layout{grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);align-items:start}
+ .summary{order:2;top:20px}
+ .formcard{order:1}
+}
+@media(max-width:800px){
+ .intro{padding:21px 20px;margin:5px 0 14px}
+ .intro h1{font-size:clamp(25px,6.8vw,32px);max-width:590px}
+ .intro p{font-size:13px}
+ .layout{display:flex;flex-direction:column;gap:12px}
+ .summary{order:-1;width:100%;margin-bottom:0}
+ .formcard{order:1;width:100%}
+ .summary .sumhead{padding:17px 19px}
+ .summary .price{font-size:36px;margin:4px 0}
+ .summary .sumbody{padding:14px 18px}
+ .summary .line{font-size:12px;margin:7px 0}
+ .summary .line.total{font-size:16px;margin-top:10px;padding-top:10px}
+ .summary .btn{margin-top:7px;min-height:46px}
+ .summary .note{font-size:11px}
+}
+@media(max-width:480px){
+ .intro{padding:19px 17px;border-radius:18px}
+ .intro h1{font-size:26px;line-height:1.12}
+ .intro p{font-size:12px;line-height:1.5}
+ .formcard>h2{font-size:21px}
+ .formcard>.sub{font-size:13px;margin-bottom:16px}
+ .types{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+ .type{min-height:92px;padding:10px 8px;align-items:center;text-align:center;gap:7px;border-radius:14px}
+ .type b{font-size:11px;line-height:1.25}
+ .type small{font-size:10px}
+ .checks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .check{min-height:68px;padding:10px 9px;gap:7px;align-items:flex-start;font-size:12px}
+ .check input{width:17px;height:17px;flex:0 0 17px;margin-top:1px}
+ .check em{font-size:11px}
+ .summary .sumhead{padding:16px 17px}
+ .summary .price{font-size:34px}
+ .summary .sumbody{padding:13px 15px}
+ .summary .line{font-size:11px}
+ .summary .line.total{font-size:15px}
+ .summary .btn{font-size:13px}
+ .window-count{padding:12px}
+}
+
+
+
+/* KLININGKALK — redesigned calculator workspace */
+.intro{display:flex;align-items:center;justify-content:space-between;gap:28px;min-height:250px;padding:34px 42px;background:linear-gradient(112deg,#172e28 0%,#21483a 66%,#16765a 100%);border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 46px rgba(20,54,41,.16)}
+.intro-copy{position:relative;z-index:2;max-width:720px}.intro .eyebrow{display:flex;align-items:center;gap:9px;color:#a8e5c9;font-size:10px;letter-spacing:1.55px}.eyebrow-dot,.live-dot{width:7px;height:7px;border-radius:50%;background:#62d59d;box-shadow:0 0 0 4px rgba(98,213,157,.14)}
+.intro h1{max-width:650px;font-size:clamp(30px,4vw,43px);line-height:1.08;letter-spacing:-1.5px}.intro p{max-width:590px;font-size:15px}.intro-points{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;color:#e1eee7;font-size:12px;font-weight:650}.intro-points span{display:flex;align-items:center;gap:7px}.intro-points i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:rgba(127,224,174,.16);color:#9ce7be;font-style:normal}
+.intro-art{position:relative;flex:0 0 230px;height:180px;display:grid;place-items:center}.art-orbit{position:absolute;border:1px solid rgba(255,255,255,.16);border-radius:50%;transform:rotate(-25deg)}.orbit-one{width:210px;height:130px}.orbit-two{width:250px;height:160px;transform:rotate(28deg)}.art-card{position:relative;width:185px;padding:19px;border:1px solid rgba(255,255,255,.23);border-radius:18px;background:linear-gradient(145deg,rgba(255,255,255,.2),rgba(255,255,255,.08));box-shadow:0 15px 32px rgba(0,0,0,.15);backdrop-filter:blur(12px);transform:rotate(-5deg);color:white}.art-card-label{display:block;color:#b9e8d0;font-size:9px;letter-spacing:1.3px;font-weight:800}.art-card strong{display:block;margin:9px 0 13px;font-size:29px;letter-spacing:-1px}.art-card-line{display:block;width:100%;height:5px;border-radius:8px;background:rgba(255,255,255,.23);margin-top:7px}.art-card-line.short{width:62%}.art-card-check{position:absolute;right:-10px;top:-10px;display:grid;place-items:center;width:31px;height:31px;border:3px solid #21483a;border-radius:50%;background:#8ee0b4;color:#174332;font-weight:900}
+.calc-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:5px 0 17px}.calc-kicker{color:#16815f;font-size:10px;font-weight:850;letter-spacing:1.55px}.calc-heading h2{margin:4px 0 3px;font-size:27px;letter-spacing:-.8px}.calc-heading p{margin:0;color:var(--muted);font-size:13px}.calc-heading-badge{display:flex;align-items:center;gap:9px;padding:10px 13px;border:1px solid #dcebe2;border-radius:30px;background:#fff;color:#527066;font-size:11px;font-weight:750;white-space:nowrap}.calc-layout{grid-template-columns:minmax(0,1.35fr) minmax(310px,.65fr);gap:20px}.formcard{padding:26px}.formcard-head{display:flex;align-items:center;gap:13px;padding-bottom:19px;border-bottom:1px solid #edf2ee}.formcard-head h2{margin:0 0 3px}.formcard-head .sub{margin:0;font-size:12px}.formcard-icon{display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;border-radius:15px;background:#e8f5ef;color:#16815f;font-size:24px;font-weight:800}.calc-section{padding:22px 0}.step-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:15px}.step-number{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:11px;background:#eaf5ef;color:#147d5c;font-size:11px;font-weight:900;letter-spacing:.3px}.step-heading .section-title{margin:0;color:#213b31;font-size:15px}.step-heading p{margin:3px 0 0;color:#85938d;font-size:11px}.optional-tag{display:inline-block;margin-left:5px;padding:3px 7px;border-radius:20px;background:#f0f3f1;color:#778780;font-size:9px;font-weight:700;vertical-align:2px}.calc-section .types{gap:9px}.calc-section .type{min-height:68px;padding:13px;border-radius:14px}.calc-section .type b{font-size:12px}.calc-section .type small{font-size:11px}.calc-section .grid2{gap:13px}.calc-section .field input{background:#fbfdfc}.calc-section .checks{gap:9px}.calc-section .check{min-height:56px;padding:11px 12px;border-radius:13px}.calc-summary{position:sticky;top:95px;align-self:start;padding:0;overflow:hidden}.summary-topline{display:flex;align-items:center;gap:8px;padding:17px 20px 0;color:#7a8c84;font-size:9px;font-weight:850;letter-spacing:1.15px}.summary-icon{display:grid;place-items:center;width:26px;height:26px;border-radius:9px;background:#eaf5ef;color:#147d5c;font-size:15px}.summary-status{display:flex;align-items:center;gap:6px;margin-left:auto;padding:5px 8px;border-radius:20px;background:#eff8f2;color:#21805f;font-size:9px;letter-spacing:0}.summary-status i{width:5px;height:5px;border-radius:50%;background:#2bb879}.calc-summary .sumhead{margin:13px 17px 0;padding:20px 21px;border-radius:17px;background:linear-gradient(135deg,#203b31,#17654c)}.calc-summary .sumhead small{font-size:11px}.calc-summary .price{margin:5px 0;font-size:clamp(34px,4vw,43px);letter-spacing:-1.7px}.calc-summary .sumbody{padding:20px 22px 22px}.summary-details-title{margin:0 0 13px;color:#334d42;font-size:12px;font-weight:850}.calc-summary .line{padding:8px 0;margin:0;border-bottom:1px solid #eff3f0;font-size:12px}.calc-summary .line span{color:#778780}.calc-summary .line b{color:#263d33;font-weight:750}.calc-summary .line.total{margin-top:5px;padding:14px 0 5px;border:0;font-size:14px}.calc-summary .line.total b{color:#147d5c;font-size:18px}.summary-actions{display:grid;gap:8px;margin-top:17px}.summary-actions .btn{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;min-height:47px;font-size:12px}.summary-footnote{margin:14px 0 0;color:#8a9891;font-size:10px;line-height:1.55}.calc-summary #client-details:empty{display:none}
+@media(max-width:900px){.calc-layout{grid-template-columns:minmax(0,1fr) minmax(270px,.72fr)}.intro{padding:28px}.intro-art{flex-basis:190px}.calc-summary{top:12px}}
+@media(max-width:700px){.intro{min-height:0;padding:25px 22px;border-radius:21px}.intro-art{display:none}.intro h1{font-size:clamp(28px,7vw,36px)}.intro-points{gap:9px 14px;margin-top:16px}.calc-heading{align-items:flex-start;flex-direction:column;gap:10px}.calc-heading h2{font-size:24px}.calc-layout{display:flex;flex-direction:column;gap:12px}.formcard{order:1;width:100%;padding:20px}.calc-summary{position:static;order:2;width:100%}.calc-section{padding:18px 0}.calc-summary .sumhead{margin:10px 12px 0}.calc-summary .sumbody{padding:17px}.calc-heading-badge{font-size:10px}}
+@media(max-width:480px){.intro{padding:22px 18px}.intro .eyebrow{font-size:9px;letter-spacing:1px}.intro h1{font-size:29px;letter-spacing:-1px}.intro p{font-size:13px}.intro-points{font-size:10px}.formcard{padding:17px}.formcard-head{gap:10px}.formcard-icon{width:40px;height:40px;flex-basis:40px}.formcard-head h2{font-size:18px}.formcard-head .sub{font-size:11px}.calc-section .types{grid-template-columns:1fr}.calc-section .type{display:flex;align-items:center;justify-content:space-between;min-height:55px}.calc-section .type b,.calc-section .type small{font-size:12px}.calc-section .grid2{gap:10px}.calc-section .checks{grid-template-columns:1fr 1fr;gap:7px}.calc-section .check{min-height:64px;padding:9px;font-size:11px}.calc-section .check em{font-size:10px}.calc-summary .price{font-size:36px}}
+
+
+
+/* Shared page headers for the complete company workspace */
+.workspace-heading{display:flex;align-items:center;gap:15px;margin:6px 0 20px;padding:19px 22px;border:1px solid #e1ebe5;border-radius:19px;background:linear-gradient(110deg,#fff 0%,#f7fbf8 100%);box-shadow:0 7px 22px rgba(22,48,39,.035)}.workspace-heading-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:15px;background:#e8f5ef;color:#13795b;font-size:23px;font-weight:800}.workspace-kicker{margin-bottom:3px;color:#178260;font-size:9px;font-weight:900;letter-spacing:1.45px}.workspace-heading h2{margin:0;color:#1c342b;font-size:20px;letter-spacing:-.5px}.workspace-heading p{margin:4px 0 0;color:#7a8a83;font-size:12px;line-height:1.5}.page .card{min-width:0}.page .card h2{color:#1e382e}.page .card .sub{max-width:760px}.page .notice{border-radius:14px;box-shadow:0 5px 16px rgba(112,85,28,.04)}
+@media(max-width:600px){.workspace-heading{align-items:flex-start;margin:3px 0 14px;padding:15px;gap:11px}.workspace-heading-icon{width:41px;height:41px;flex-basis:41px;border-radius:13px;font-size:20px}.workspace-heading h2{font-size:18px}.workspace-heading p{font-size:11px}}
+
+
+/* Keyboard accessibility: keep a clear focus indicator across the workspace */
+:where(button,a,input,select,textarea,[tabindex]):focus-visible{
+ outline:3px solid rgba(19,121,91,.42);
+ outline-offset:3px;
+}
+.field input:focus-visible,.field select:focus-visible,.field textarea:focus-visible{
+ outline:3px solid rgba(19,121,91,.3);
+ outline-offset:1px;
+}
+
+/* KLININGKALK — unified responsive company workspace layouts */
+@media(min-width:1000px){
+ #cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{
+  display:grid;
+  grid-template-columns:repeat(12,minmax(0,1fr));
+  align-items:start;
+  gap:18px;
+ }
+ #cabinet>.workspace-heading,#customers>.workspace-heading,#orders>.workspace-heading,#finance>.workspace-heading,#history>.workspace-heading{
+  grid-column:1/-1;width:100%;margin:2px 0 0;
+ }
+ #cabinet>.notice{grid-column:1/-1;margin:0}
+ #cabinet>.card:nth-of-type(3){grid-column:span 5}
+ #cabinet>.card:nth-of-type(4){grid-column:span 7}
+ #cabinet>#teamCard{grid-column:1/-1}
+ #customers>.card:nth-of-type(2){grid-column:span 5}
+ #customers>.card:nth-of-type(3){grid-column:span 7}
+ #orders>.card:nth-of-type(2){grid-column:1/-1}
+ #orders>.card:nth-of-type(3){grid-column:span 6}
+ #orders>.card:nth-of-type(4){grid-column:span 6}
+ #finance>.card:nth-of-type(2){grid-column:1/-1}
+ #finance>.card:nth-of-type(3){grid-column:1/-1}
+ #finance>.card:nth-of-type(4),#finance>.card:nth-of-type(5),#finance>.card:nth-of-type(6){grid-column:span 4}
+ #history>.card:nth-of-type(2){grid-column:1/-1;max-width:100%}
+}
+#cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{gap:16px}
+#cabinet>.card,#customers>.card,#orders>.card,#finance>.card,#history>.card{
+ height:100%;min-width:0;display:flex;flex-direction:column;gap:3px;
+}
+#cabinet>.card h2,#customers>.card h2,#orders>.card h2,#finance>.card h2,#history>.card h2{
+ display:flex;align-items:center;gap:9px;margin-bottom:5px;
+}
+#cabinet>.card>.sub,#customers>.card>.sub,#orders>.card>.sub,#finance>.card>.sub,#history>.card>.sub{
+ margin-bottom:15px;
+}
+#customers #customerList,#orders #ordersList,#finance #paymentsList,#finance #employeeFinanceReport,#finance #orderFinanceReport,#history #historyList{
+ min-width:0;flex:1;
+}
+#orders #ordersCalendar{align-content:start}
+#orders .calendar-nav{padding:10px 0 13px;border-bottom:1px solid #edf2ee}
+#finance .grid2 .record{border-radius:16px;padding:17px}
+#finance .grid2 .record h2{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.7px}
+#finance .field{max-width:280px}
+#teamCard{min-width:0}
+#teamCard #teamRoster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:9px}
+#teamCard #teamRoster>.record{height:100%;align-content:start}
+#history #clearHistory{align-self:flex-start;margin-top:16px}
+@media(min-width:1000px) and (max-width:1200px){
+ #cabinet>.card:nth-of-type(4){grid-column:span 6}
+ #cabinet>.card:nth-of-type(3){grid-column:span 6}
+ #finance>.card:nth-of-type(4),#finance>.card:nth-of-type(5),#finance>.card:nth-of-type(6){grid-column:span 4}
+}
+@media(max-width:999px){
+ #cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{
+  display:flex;flex-direction:column;gap:12px;
+ }
+ #cabinet>.workspace-heading,#customers>.workspace-heading,#orders>.workspace-heading,#finance>.workspace-heading,#history>.workspace-heading{width:100%}
+ #cabinet>.card,#customers>.card,#orders>.card,#finance>.card,#history>.card{width:100%;height:auto}
+}
+@media(max-width:600px){
+ #cabinet.page.active,#customers.page.active,#orders.page.active,#finance.page.active,#history.page.active{gap:10px}
+ #customers>.card,#orders>.card,#finance>.card,#history>.card,#cabinet>.card{padding:17px}
+ #orders .calendar-nav{align-items:stretch}
+ #orders .calendar-nav>strong{order:-1;width:100%;text-align:center}
+ #orders .calendar-nav-actions{flex:1}
+ #orders .calendar-nav-actions .btn,#orders .calendar-nav>.btn{flex:1;min-width:0;padding:9px 8px;font-size:11px}
+ #finance .grid2{grid-template-columns:1fr}
+ #finance .field{max-width:none}
+ #finance .grid2 .record{min-height:80px}
+ #teamCard #teamRoster{grid-template-columns:1fr}
+}
+
+
+/* Refined interaction states for customer, order, finance and history records */
+#customers #customerList,#orders #ordersList,#finance .list,#history #historyList{
+ display:flex;flex-direction:column;gap:10px;
+}
+#customers .record,#orders .record,#finance .list .record,#history .record{
+ border-color:#e4ece7;border-radius:15px;background:linear-gradient(145deg,#fff,#fcfefd);
+ box-shadow:0 2px 8px rgba(24,55,43,.025);
+ transition:border-color .16s,box-shadow .16s,transform .16s;
+}
+#customers .record:hover,#orders .record:hover,#finance .list .record:hover,#history .record:hover{
+ border-color:#c8dfd2;box-shadow:0 7px 18px rgba(24,55,43,.055);transform:translateY(-1px);
+}
+#customers .record strong,#orders .record strong,#finance .list .record strong,#history .record strong{
+ color:#1b342a;line-height:1.4;
+}
+#customers .record small,#orders .record small,#finance .list .record small,#history .record small{
+ display:block;margin-top:4px;line-height:1.5;color:#70817a;
+}
+#customers .record button,#orders .record button,#finance .list .record button,#history .record button{
+ min-height:38px;padding:8px 12px;border:1px solid #dce9e1;border-radius:10px;
+ background:#f4faf6;color:#176b50;font-weight:750;transition:background .15s,border-color .15s;
+}
+#customers .record button:hover,#orders .record button:hover,#finance .list .record button:hover,#history .record button:hover{
+ background:#e9f5ee;border-color:#bdd9c8;
+}
+#customers .record button:focus-visible,#orders .record button:focus-visible,#finance .list .record button:focus-visible,#history .record button:focus-visible{
+ outline:3px solid rgba(19,121,91,.25);outline-offset:2px;
+}
+#ordersCalendar>div{
+ border-radius:15px!important;box-shadow:0 3px 12px rgba(24,55,43,.035);
+ background-image:linear-gradient(160deg,rgba(255,255,255,.8),rgba(245,250,247,.35));
+}
+#ordersCalendar>div>strong{font-size:13px;letter-spacing:-.01em;color:#28483b}
+#ordersCalendar>div>small{font-size:11px;line-height:1.4}
+#ordersCalendar>div>div{border-color:#e8efea!important}
+#ordersCalendar>div>div>strong{font-size:12px;line-height:1.4}
+#ordersCalendar>div>div>small{font-size:11px;color:#71827a}
+#ordersCalendar>div[style*="background:var(--soft)"]{
+ border-color:#9bcbb0!important;box-shadow:0 0 0 2px rgba(19,121,91,.08),0 5px 16px rgba(24,55,43,.05);
+}
+.empty{background:linear-gradient(145deg,#fbfdfb,#f7faf8);border-color:#d5e3da;line-height:1.6}
+#finance .grid2 .record{background:linear-gradient(145deg,#f9fcfa,#f0f7f3);border-color:#e0ebe4}
+#finance .grid2 .record small{font-weight:700;letter-spacing:.01em}
+@media(max-width:600px){
+ #customers .record,#orders .record,#finance .list .record,#history .record{padding:13px;gap:10px}
+ #customers .record button,#orders .record button,#finance .list .record button,#history .record button{min-height:40px}
+ #ordersCalendar>div{min-height:94px!important;padding:9px!important}
+}
+@media(prefers-reduced-motion:reduce){
+ #customers .record,#orders .record,#finance .list .record,#history .record,
+ #customers .record button,#orders .record button,#finance .list .record button,#history .record button{transition:none}
+}
+
+
+/* Inline customer editing — touch-friendly and keyboard accessible */
+#customers .customer-edit-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;width:100%}
+#customers .customer-edit-form label{display:flex;flex-direction:column;gap:6px;color:#52675e;font-size:12px;font-weight:750}
+#customers .customer-edit-form input{width:100%;min-width:0;min-height:43px;padding:10px 12px;border:1px solid #dce7e1;border-radius:10px;background:#fff;color:var(--ink);font:inherit}
+#customers .customer-edit-form input:focus-visible{outline:3px solid rgba(19,121,91,.2);outline-offset:1px;border-color:#16815f}
+#customers .customer-edit-status{grid-column:1/-1;margin:0;color:#a33;font-size:12px}
+#customers .customer-edit-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+#customers .customer-edit-actions button{min-height:40px;padding:8px 14px;border:1px solid #dce9e1;border-radius:10px;background:#f0f8f3;color:#176b50;font-weight:750}
+#customers .customer-edit-actions .customer-edit-cancel{background:#fff;color:#65756e}
+@media(max-width:600px){#customers .customer-edit-form{grid-template-columns:1fr}#customers .customer-edit-actions{display:grid;grid-template-columns:1fr 1fr}}
+
 </style>
 </head>
 <body>
 
 <header class="top">
 <div class="wrap nav">
+<button class="menu-toggle" id="menuToggle" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="mainNav">☰</button>
 <div class="brand"><div class="logo">К</div><span id="brandTitle">КлинингКальк</span></div>
-<nav class="tabs">
-<button class="tab active" data-page="calculator">Калькулятор</button>
-<button class="tab" data-page="cabinet">Мой кабинет</button>
-<button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
-<button class="tab" data-page="orders" id="ordersTab" style="display:none">Заказы</button>
-<button class="tab" data-page="finance" id="financeTab" style="display:none">Финансы</button>
-<button class="tab" data-page="history">История расчётов</button>
-<a class="tab" id="authLink" href="/auth.html?account=1">Вход / регистрация</a>
+<nav class="tabs" id="mainNav" aria-label="Основная навигация">
+<div class="drawer-head">
+<div class="drawer-brand"><span class="drawer-logo">К</span><strong>КлинингКальк</strong></div>
+<button class="menu-close" id="menuClose" type="button" aria-label="Закрыть меню">×</button>
+</div>
+<div class="menu-account" id="menuAccount" aria-live="polite">
+<strong id="menuAccountName">Гость</strong>
+<span id="menuAccountMeta">Войдите, чтобы открыть рабочее пространство</span>
+</div>
+<div class="drawer-caption">МЕНЮ</div>
+<button class="tab active" data-page="calculator"><span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/><line x1="8" y1="18" x2="8.01" y2="18"/><line x1="12" y1="18" x2="12.01" y2="18"/><line x1="16" y1="18" x2="16.01" y2="18"/></svg></span><span>Калькулятор</span></button>
+<button class="tab" data-page="cabinet"><span class="menu-icon" aria-hidden="true">♙</span><span>Мой кабинет</span></button>
+<button class="tab" data-page="customers" id="customersTab" style="display:none"><span class="menu-icon" aria-hidden="true">♧</span><span>Клиенты</span></button>
+<button class="tab" data-page="orders" id="ordersTab" style="display:none"><span class="menu-icon" aria-hidden="true">▤</span><span>Заказы</span></button>
+<button class="tab" data-page="finance" id="financeTab" style="display:none"><span class="menu-icon" aria-hidden="true">▣</span><span>Финансы</span></button>
+<button class="tab" data-page="history"><span class="menu-icon" aria-hidden="true">◴</span><span>История расчётов</span></button>
 <select id="companySelector" class="tab" style="display:none;max-width:210px" aria-label="Выбрать компанию"></select>
+<div class="drawer-bottom">
+<a class="tab" id="authLink" href="/auth.html?account=1"><span class="menu-icon" aria-hidden="true">↗</span><span>Вход / регистрация</span></a>
+<button class="tab drawer-logout" id="drawerLogout" type="button" style="display:none"><span class="menu-icon" aria-hidden="true">⇥</span><span>Выход из аккаунта</span></button>
+</div>
 </nav>
 </div>
+<button class="menu-backdrop" id="menuBackdrop" type="button" aria-label="Закрыть меню"></button>
 </header>
 
 <main class="wrap">
-<section class="intro">
-<div class="eyebrow">Инструмент для клининговых специалистов</div>
-<h1>Расчёты и предложения в одном месте</h1>
-<p>Настройте свои цены, подготовьте предложение и сохраните расчёт в истории.</p>
-</section>
+
 
 <section class="page active" id="calculator">
-<div class="layout">
+<section class="intro">
+<div class="intro-copy">
+<div class="eyebrow"><span class="eyebrow-dot"></span> РАБОЧЕЕ ПРОСТРАНСТВО КЛИНИНГОВОЙ КОМПАНИИ</div>
+<h1>Управляйте расчётами и заказами в одном месте</h1>
+<p>Рассчитайте стоимость уборки, подготовьте предложение клиенту и сохраните результат в рабочей системе.</p>
+<div class="intro-points"><span><i>✓</i> Быстрый расчёт</span><span><i>✓</i> Ваши тарифы</span><span><i>✓</i> История и заказы</span></div>
+</div>
+<div class="intro-art" aria-hidden="true"><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-card"><span class="art-card-label">СМЕТА ГОТОВА</span><strong>4 950 ₽</strong><span class="art-card-line"></span><span class="art-card-line short"></span><span class="art-card-check">✓</span></div></div>
+</section>
+<div class="calc-heading">
+<div>
+<div class="calc-kicker">КАЛЬКУЛЯТОР СТОИМОСТИ</div>
+<h2>Новая смета</h2>
+<p>Заполните параметры объекта — стоимость обновится автоматически.</p>
+</div>
+<div class="calc-heading-badge"><span class="live-dot"></span> Расчёт в реальном времени</div>
+</div>
 
+<div class="layout calc-layout">
 <section class="card formcard">
-<h2>Параметры заказа</h2>
-<p class="sub">Сумма пересчитывается автоматически по вашим тарифам.</p>
+<div class="formcard-head">
+<div class="formcard-icon" aria-hidden="true">⌘</div>
+<div><h2>Параметры уборки</h2><p class="sub">Все поля можно изменить перед сохранением предложения.</p></div>
+</div>
 
-<div class="section">
-<div class="section-title">1. Тип уборки</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">01</span><div><div class="section-title">Выберите тип уборки</div><p>Стоимость зависит от сложности работ.</p></div></div>
 <div class="types">
-<button class="type active" data-type="regular"><b>Поддерживающая</b><small id="rate-regular">90 ₽/м²</small></button>
-<button class="type" data-type="general"><b>Генеральная</b><small id="rate-general">160 ₽/м²</small></button>
-<button class="type" data-type="after"><b>После ремонта</b><small id="rate-after">220 ₽/м²</small></button>
+<button class="type active" data-type="regular" aria-pressed="true"><b>Поддерживающая</b><small id="rate-regular">90 ₽/м²</small></button>
+<button class="type" data-type="general" aria-pressed="false"><b>Генеральная</b><small id="rate-general">160 ₽/м²</small></button>
+<button class="type" data-type="after" aria-pressed="false"><b>После ремонта</b><small id="rate-after">220 ₽/м²</small></button>
 </div>
 </div>
 
-<div class="section">
-<div class="section-title">2. Площадь и объект</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">02</span><div><div class="section-title">Параметры объекта</div><p>Укажите площадь и количество помещений.</p></div></div>
 <div class="grid2">
 <div class="field"><label for="area">Площадь, м²</label><input id="area" type="number" min="10" max="2000" value="55"></div>
 <div class="field"><label for="rooms">Количество комнат</label><input id="rooms" type="number" min="0" max="30" value="2"></div>
@@ -134,8 +655,8 @@ main{padding:24px 0 50px}
 </div>
 </div>
 
-<div class="section">
-<div class="section-title">3. Дополнительные услуги</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">03</span><div><div class="section-title">Дополнительные услуги</div><p>Добавьте работы, которые нужны клиенту.</p></div></div>
 <div class="checks">
 <label class="check"><input type="checkbox" data-extra="windows" id="windowsCheck"><span>Мытьё окон<em id="extra-windows">350 ₽ за окно</em></span></label>
 <label class="check"><input type="checkbox" data-extra="fridge"><span>Мытьё холодильника<em id="extra-fridge">700 ₽</em></span></label>
@@ -144,17 +665,11 @@ main{padding:24px 0 50px}
 <label class="check"><input type="checkbox" data-extra="ironing"><span>Глажка белья<em id="extra-ironing">600 ₽</em></span></label>
 <label class="check"><input type="checkbox" data-extra="supplies"><span>Профессиональная химия<em id="extra-supplies">400 ₽</em></span></label>
 </div>
-
-<div class="window-count" id="windowsCountWrap">
-<div class="field">
-<label for="windowsCount">Количество окон</label>
-<input id="windowsCount" type="number" min="1" max="100" value="1">
-</div>
-</div>
+<div class="window-count" id="windowsCountWrap"><div class="field"><label for="windowsCount">Количество окон</label><input id="windowsCount" type="number" min="1" max="100" value="1"></div></div>
 </div>
 
-<div class="section">
-<div class="section-title">4. Данные клиента (необязательно)</div>
+<div class="section calc-section">
+<div class="step-heading"><span class="step-number">04</span><div><div class="section-title">Контакты клиента <span class="optional-tag">необязательно</span></div><p>Чтобы сохранить расчёт вместе с контактами.</p></div></div>
 <div class="grid2">
 <div class="field"><label for="client">Имя клиента</label><input id="client" maxlength="60" placeholder="Имя"></div>
 <div class="field"><label for="phone">Телефон / мессенджер</label><input id="phone" maxlength="40" placeholder="Контакт клиента"></div>
@@ -162,36 +677,36 @@ main{padding:24px 0 50px}
 </div>
 </section>
 
-<aside class="card summary">
+<aside class="card summary calc-summary">
+<div class="summary-topline"><span class="summary-icon" aria-hidden="true">₽</span><span>ПРЕДВАРИТЕЛЬНАЯ СМЕТА</span><span class="summary-status"><i></i> Онлайн</span></div>
 <div class="sumhead">
-<small>Предварительная стоимость</small>
+<small>Итоговая стоимость</small>
 <div class="price" id="price">4 950 ₽</div>
 <small id="companyLine">Ориентировочная цена</small>
 </div>
-
 <div class="sumbody">
-<div class="print-only">
-<h2>Коммерческое предложение на уборку</h2>
-<p id="print-company"></p>
-<p id="print-date"></p>
-</div>
+<div class="print-only"><h2>Коммерческое предложение на уборку</h2><p id="print-company"></p><p id="print-date"></p></div>
+<div class="summary-details-title">Состав расчёта</div>
 <div class="line"><span>Тип уборки</span><b id="s-type">Поддерживающая</b></div>
 <div class="line"><span>Площадь</span><b id="s-area">55 м²</b></div>
 <div class="line"><span>Базовая уборка</span><b id="s-base">4 950 ₽</b></div>
 <div class="line"><span>Дополнительные услуги</span><b id="s-extra">0 ₽</b></div>
 <div class="line"><span>Поправка на объект</span><b id="s-adjust">0 ₽</b></div>
-<div class="line total"><span>Итого</span><b id="s-total">4 950 ₽</b></div>
+<div class="line total"><span>Итого к оплате</span><b id="s-total">4 950 ₽</b></div>
 <div id="client-details" class="note"></div>
-<button class="btn no-print" id="save">Сохранить расчёт</button>
-<button class="btn secondary no-print" id="pdf">Скачать предложение в PDF</button>
+<div class="summary-actions">
+<button class="btn no-print" id="save"><span aria-hidden="true">✓</span> Сохранить расчёт</button>
+<button class="btn secondary no-print" id="pdf"><span aria-hidden="true">↓</span> Скачать предложение в PDF</button>
 <button class="btn ghost no-print" id="reset">Сбросить параметры</button>
-<p class="note">Предварительный расчёт. Фактическую стоимость исполнитель подтверждает после оценки объекта.</p>
+</div>
+<p class="summary-footnote">Предварительная стоимость. Окончательную цену исполнитель подтверждает после оценки объекта.</p>
 </div>
 </aside>
 </div>
 </section>
 
 <section class="page" id="cabinet">
+<div class="workspace-heading"><div class="workspace-heading-icon">⚙</div><div><div class="workspace-kicker">КОМПАНИЯ И КОМАНДА</div><h2>Настройки рабочего пространства</h2><p>Профиль компании, тарифы и управление сотрудниками в одном месте.</p></div></div>
 <div class="notice" id="storageNotice">Это локальная демонстрационная версия кабинета. Данные сохраняются только в этом браузере на этом устройстве. Для облачной работы войдите в аккаунт.</div>
 
 <div class="card">
@@ -250,6 +765,7 @@ main{padding:24px 0 50px}
 </section>
 
 <section class="page" id="customers">
+<div class="workspace-heading"><div class="workspace-heading-icon">♧</div><div><div class="workspace-kicker">КЛИЕНТСКАЯ БАЗА</div><h2>Ваши клиенты</h2><p>Храните контакты и быстро используйте их при создании расчётов и заказов.</p></div></div>
 <div class="card">
 <h2>Клиентская база</h2><p class="sub">Карточки клиентов вашей компании. Выберите клиента, чтобы подставить его данные в расчёт.</p>
 <div class="grid2">
@@ -262,7 +778,8 @@ main{padding:24px 0 50px}
 </section>
 
 <section class="page" id="orders">
-<div class="card">
+<div class="workspace-heading"><div class="workspace-heading-icon">▤</div><div><div class="workspace-kicker">ОПЕРАЦИОННАЯ РАБОТА</div><h2>Заказы и расписание</h2><p>Планируйте выезды, назначайте исполнителей и контролируйте выполнение.</p></div></div>
+<div class="card" id="orderCreateCard">
 <h2>Новый заказ</h2><p class="sub">Создайте заказ из выбранного клиента и текущего расчёта.</p>
 <div class="grid2">
 <div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения"></div>
@@ -285,6 +802,7 @@ main{padding:24px 0 50px}
 </section>
 
 <section class="page" id="finance">
+<div class="workspace-heading"><div class="workspace-heading-icon">₽</div><div><div class="workspace-kicker">ФИНАНСОВЫЙ КОНТРОЛЬ</div><h2>Сводка за месяц</h2><p>Отслеживайте поступления, задолженность и платежи по заказам.</p></div></div>
 <div class="card">
 <h2>Финансы компании</h2><p class="sub">Учёт поступивших оплат по заказам и контроль задолженности.</p>
 <div class="field" style="max-width:240px"><label for="financeMonth">Месяц отчёта</label><input id="financeMonth" type="month"></div>
@@ -310,6 +828,7 @@ main{padding:24px 0 50px}
 </section>
 
 <section class="page" id="history">
+<div class="workspace-heading"><div class="workspace-heading-icon">◷</div><div><div class="workspace-kicker">СОХРАНЁННЫЕ ДАННЫЕ</div><h2>Сохранённые сметы</h2><p>Все сохранённые сметы с данными клиентов и итоговыми суммами.</p></div></div>
 <div class="card">
 <h2>История расчётов</h2>
 <p class="sub" id="historyDescription">Сохранённые расчёты на этом устройстве.</p>
@@ -423,8 +942,12 @@ async function loadCloudHistory(){
  history=(data.calculations||[]).map(cloudRecord);
  renderHistory();
 }
+let customerSearchRequest=0;
 async function loadCloudCustomers(query=''){
+ const requestId=++customerSearchRequest;
  const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query));
+ // Search requests can finish out of order; only the newest query may update the list.
+ if(requestId!==customerSearchRequest)return;
  cloudCustomers=data.customers||[];renderCustomers();
 }
 function renderCustomers(){
@@ -436,10 +959,38 @@ function renderCustomers(){
   name.textContent=customer.name||'Без имени';meta.textContent=[customer.phone,customer.city,'Расчётов: '+(customer.calculationsCount||0)].filter(Boolean).join(' · ');details.append(name,meta);row.append(details);
   const actions=document.createElement('div');actions.style.display='flex';actions.style.gap='7px';actions.style.flexWrap='wrap';
   const use=document.createElement('button');use.type='button';use.textContent='В расчёт';use.addEventListener('click',()=>{selectedCustomerId=customer.id;$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';showPage('calculator');calc();toast('Клиент выбран для расчёта');});
-  const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';edit.addEventListener('click',async()=>{
-   const n=prompt('Имя клиента:',customer.name||'');if(n===null)return;const p=prompt('Телефон:',customer.phone||'');if(p===null)return;const city=prompt('Город:',customer.city||'');if(city===null)return;edit.disabled=true;
-   try{await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,name:n,phone:p,city})});await loadCloudCustomers($('customerSearch').value);toast('Карточка клиента обновлена');}
-   catch(error){toast('Не удалось обновить клиента: '+error.message);edit.disabled=false;}
+  const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';
+  edit.addEventListener('click',()=>{
+   row.innerHTML='';
+   const form=document.createElement('form');form.className='customer-edit-form';
+   const fields=[
+    {key:'name',label:'Имя клиента',value:customer.name||'',max:100,placeholder:'Имя или название'},
+    {key:'phone',label:'Телефон',value:customer.phone||'',max:40,placeholder:'+7 ...'},
+    {key:'city',label:'Город',value:customer.city||'',max:80,placeholder:'Город'}
+   ];
+   const inputs={};
+   fields.forEach(field=>{
+    const label=document.createElement('label');label.textContent=field.label;
+    const input=document.createElement('input');input.type='text';input.name=field.key;input.value=field.value;input.maxLength=field.max;input.placeholder=field.placeholder;input.autocomplete='off';
+    label.append(input);form.append(label);inputs[field.key]=input;
+   });
+   const status=document.createElement('p');status.className='customer-edit-status';status.setAttribute('aria-live','polite');
+   const controls=document.createElement('div');controls.className='customer-edit-actions';
+   const save=document.createElement('button');save.type='submit';save.textContent='Сохранить';
+   const cancel=document.createElement('button');cancel.type='button';cancel.className='customer-edit-cancel';cancel.textContent='Отмена';
+   cancel.addEventListener('click',renderCustomers);
+   controls.append(save,cancel);form.append(status,controls);
+   form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const profile={name:inputs.name.value.trim(),phone:inputs.phone.value.trim(),city:inputs.city.value.trim()};
+    if(!profile.name&&!profile.phone){status.textContent='Укажите имя или телефон клиента.';return;}
+    save.disabled=true;cancel.disabled=true;status.textContent='Сохраняем изменения...';
+    try{
+     await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,...profile})});
+     await loadCloudCustomers($('customerSearch').value);toast('Карточка клиента обновлена');
+    }catch(error){status.textContent='Не удалось сохранить: '+error.message;save.disabled=false;cancel.disabled=false;}
+   });
+   row.append(form);inputs.name.focus();
   });
   actions.append(use,edit);row.append(actions);box.append(row);
  });
@@ -453,24 +1004,31 @@ function cloudCalculationFingerprint(c){
  return JSON.stringify({companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||null,rates:settings.rates,prices:settings.extras});
 }
 async function saveCloudCalculation(c){
- const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
- // Capture the exact form state before awaiting the network; the user may edit the form meanwhile.
+ // Freeze all form values before the network request so later edits cannot mix two calculations.
  const fingerprint=cloudCalculationFingerprint(c);
- const data=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify({
+ const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
+ const payload={
   companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,
   windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||undefined
- })});
- savedCalculationId=data.calculation?.id||null;
+ };
+ const data=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify(payload)});
+ const calculationId=data.calculation?.id||null;
+ if(!calculationId)throw new Error('Сервер не вернул идентификатор расчёта');
+ savedCalculationId=calculationId;
  savedCalculationFingerprint=fingerprint;
- if(!savedCalculationId)throw new Error('Сервер не вернул идентификатор расчёта');
- return savedCalculationId;
+ return calculationId;
 }
+let executorLoadRequest=0;
 async function loadCloudExecutors(){
+ const requestId=++executorLoadRequest;
  if(!['owner','administrator','manager'].includes(currentRole)){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
+ if(requestId!==executorLoadRequest)return;
  cloudExecutors=data.executors||[];
 }
+let orderLoadRequest=0;
 async function loadCloudOrders(){
+ const requestId=++orderLoadRequest;
  if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
  const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+7);
  const base='/api/orders?companyId='+encodeURIComponent(currentCompanyId);
@@ -479,12 +1037,16 @@ async function loadCloudOrders(){
   apiRequest(base),
   apiRequest(base+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100')
  ]);
+ // Calendar navigation and background refreshes may overlap; ignore older results.
+ if(requestId!==orderLoadRequest)return;
  renderOrderCalendar(calendarData.orders||[]);
  renderOrders(listData.orders||[]);
 }
 let financeBalances=[];
+let financeLoadRequest=0;
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
 async function loadFinance(){
+ const requestId=++financeLoadRequest;
  // Clear the previous report before requesting a new month. If the network fails,
  // old figures must not remain visible under the newly selected month.
  financeBalances=[];
@@ -498,6 +1060,8 @@ async function loadFinance(){
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
  const data=await apiRequest('/api/payments'+query);
+ // Month changes and payment refreshes can overlap; only the newest report may render.
+ if(requestId!==financeLoadRequest)return;
  $('financeReceived').textContent=rub(data.summary?.receivedAmount||0);
  $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
  $('financeCounts').textContent='Платежей за месяц: '+(data.summary?.paymentCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
@@ -526,21 +1090,38 @@ function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(curr
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
  const storageKey=paymentIdempotencyStorageKey();
+ let paymentFingerprint=null,pendingPayments={};
  try{
   const amount=Number($('paymentAmount').value);
   const balance=financeBalances.find(item=>item.orderId===$('paymentOrder').value);
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  // Persist the retry key under the selected company, never in shared page state.
-  // This keeps an ambiguous write from leaking across company switches.
-  const idempotencyKey=localStorage.getItem(storageKey)||crypto.randomUUID();
-  localStorage.setItem(storageKey,idempotencyKey);
+  // Reuse a key only when the full payment intent is unchanged. This safely
+  // retries ambiguous writes without treating a later, identical payment as a replay.
+  const paymentFingerprint=JSON.stringify({
+   companyId:currentCompanyId,orderId:balance.orderId,amount,
+   paymentMethod:$('paymentMethod').value,note:$('paymentNote').value.trim()
+  });
+  try{
+   const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');
+   if(stored&&typeof stored==='object'&&!Array.isArray(stored)){
+    if(stored.keys&&typeof stored.keys==='object'&&!Array.isArray(stored.keys))pendingPayments={...stored.keys};
+    else if(typeof stored.fingerprint==='string'&&typeof stored.idempotencyKey==='string')pendingPayments[stored.fingerprint]=stored.idempotencyKey;
+    else pendingPayments={...stored};
+   }
+  }catch{pendingPayments={};}
+  const idempotencyKey=typeof pendingPayments[paymentFingerprint]==='string'
+   ?pendingPayments[paymentFingerprint]:crypto.randomUUID();
+  pendingPayments[paymentFingerprint]=idempotencyKey;
+  localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
   await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
    companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
    note:$('paymentNote').value.trim(),idempotencyKey
   })});
-  localStorage.removeItem(storageKey);
+  delete pendingPayments[paymentFingerprint];
+  if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
+  else localStorage.removeItem(storageKey);
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
   toast('Оплата зарегистрирована');
   try{await loadFinance();}
@@ -549,7 +1130,11 @@ async function recordPayment(){
   // A definite 4xx response means the API rejected the write, so a corrected
   // payment may use a fresh key. Keep the key for network/5xx failures because
   // the server may have committed the payment before the response was lost.
-  if(error?.status>=400&&error.status<500)localStorage.removeItem(storageKey);
+  if(error?.status>=400&&error.status<500&&paymentFingerprint){
+   delete pendingPayments[paymentFingerprint];
+   if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
+   else localStorage.removeItem(storageKey);
+  }
   $('paymentStatus').textContent='Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных: '+error.message;
  }
  finally{button.disabled=false;}
@@ -668,12 +1253,16 @@ async function createCloudOrder(){
  const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
   const current=calc();
-  const fingerprint=cloudCalculationFingerprint(current);
-  const calculationId=savedCalculationId&&savedCalculationFingerprint===fingerprint?savedCalculationId:await saveCloudCalculation(current);
-  const idempotencyKey=localStorage.getItem(keyStorage)||crypto.randomUUID();
-  localStorage.setItem(keyStorage,idempotencyKey);
+  const fingerprint=JSON.stringify({calculation:cloudCalculationFingerprint(current),customerId:selectedCustomerId||null,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value||''});
+  let pending=null;
+  try{pending=JSON.parse(localStorage.getItem(keyStorage)||'null');}catch{pending=null;}
+  if(!pending||pending.fingerprint!==fingerprint||typeof pending.idempotencyKey!=='string'||typeof pending.calculationId!=='string'){
+   const calculationId=savedCalculationId&&savedCalculationFingerprint===cloudCalculationFingerprint(current)?savedCalculationId:await saveCloudCalculation(current);
+   pending={fingerprint,calculationId,idempotencyKey:crypto.randomUUID()};
+   localStorage.setItem(keyStorage,JSON.stringify(pending));
+  }
   await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId,idempotencyKey,
+   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId:pending.calculationId,idempotencyKey:pending.idempotencyKey,
    address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
   })});
   localStorage.removeItem(keyStorage);
@@ -687,15 +1276,17 @@ async function createCloudOrder(){
  }
  finally{button.disabled=false;}
 }
-
 function roleLabel(role){
  return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
 }
+let teamLoadRequest=0;
 async function loadCloudTeam(){
+ const requestId=++teamLoadRequest;
  const box=$('teamRoster'); if(!box)return;
  box.innerHTML='<div class="empty">Загружаем сотрудников...</div>';
  try{
   const data=await apiRequest('/api/team/members?companyId='+encodeURIComponent(currentCompanyId));
+  if(requestId!==teamLoadRequest)return;
   box.innerHTML='';
   const heading=document.createElement('strong'); heading.textContent='Участники компании ('+(data.members||[]).length+')'; box.append(heading);
   (data.members||[]).forEach(member=>{
@@ -703,7 +1294,7 @@ async function loadCloudTeam(){
    const details=document.createElement('div'), name=document.createElement('strong'), meta=document.createElement('small');
    name.textContent=member.fullName||member.email; meta.textContent=member.email+' · '+roleLabel(member.role);
    details.append(name,meta); row.append(details);
-   const canManageMember=member.role!=='owner' && (currentRole==='owner' || ['manager','executor'].includes(member.role));
+   const canManageMember=member.role!=='owner' && ['owner','administrator'].includes(currentRole) && (currentRole==='owner' || ['manager','executor'].includes(member.role));
    if(canManageMember){
     const controls=document.createElement('div'); controls.style.display='flex'; controls.style.gap='7px'; controls.style.flexWrap='wrap';
     const select=document.createElement('select'); select.setAttribute('aria-label','Роль сотрудника');
@@ -736,7 +1327,7 @@ async function loadCloudTeam(){
    const details=document.createElement('div'),email=document.createElement('strong'),meta=document.createElement('small');
    email.textContent=invite.email;meta.textContent=roleLabel(invite.role)+' · приглашение отправлено';
    details.append(email,meta);row.append(details);
-   if(currentRole==='owner' || invite.role!=='administrator'){
+   if(currentRole==='owner' || (currentRole==='administrator' && invite.role!=='administrator')){
     const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Отменить приглашение';cancel.style.color='#a33';
     cancel.addEventListener('click',async()=>{
      if(!confirm('Отменить приглашение для '+invite.email+'?'))return;
@@ -748,7 +1339,7 @@ async function loadCloudTeam(){
    }
    box.append(row);
   });
- }catch(error){box.innerHTML='';const msg=document.createElement('div');msg.className='empty';msg.textContent='Не удалось загрузить список сотрудников: '+String(error.message||error);box.append(msg);}
+ }catch(error){if(requestId===teamLoadRequest){box.innerHTML='';const msg=document.createElement('div');msg.className='empty';msg.textContent='Не удалось загрузить список сотрудников: '+String(error.message||error);box.append(msg);}}
 }
 
 async function initializeCloudSession(){
@@ -758,7 +1349,12 @@ const data=await apiRequest('/api/auth/me');
 currentUser=data.user;
 cloudCompanies=data.companies||[];
 if(!cloudCompanies.length){
-$('authLink').textContent='Аккаунт: '+(currentUser?.fullName||currentUser?.email||'выполнен вход');
+const accountName=currentUser?.fullName||currentUser?.email||'Пользователь';
+$('authLink').textContent='Аккаунт: '+accountName;
+$('menuAccountName').textContent=accountName;
+$('menuAccountMeta').textContent=currentUser?.email||'Вход выполнен · нет активной компании';
+$('drawerLogout').style.display='flex';
+$('authLink').style.display='none';
 $('storageNotice').textContent='Вы вошли в аккаунт, но у него пока нет активной компании. Калькулятор сейчас работает локально; расчёты не сохраняются в общей базе.';
 return;
 }
@@ -768,7 +1364,13 @@ const requestedCompany=cloudCompanies.find(company=>company.companyId===requeste
 const initialCompany=requestedCompany||cloudCompanies[0];
 currentCompanyId=initialCompany.companyId;
 currentRole=initialCompany.role;
-$('authLink').textContent='Аккаунт: '+(currentUser.fullName||currentUser.email);
+const accountName=currentUser.fullName||currentUser.email||'Пользователь';
+$('authLink').textContent='Аккаунт: '+accountName;
+$('menuAccountName').textContent=accountName;
+const roleLabels={owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'};
+$('menuAccountMeta').textContent=(initialCompany.companyName||'Компания')+' · '+(roleLabels[currentRole]||'Участник');
+$('drawerLogout').style.display='flex';
+$('authLink').style.display='none';
 $('storageNotice').textContent='Облачный режим включён. Данные компании сохраняются в общей базе и доступны её сотрудникам.';
 $('historyDescription').textContent='Расчёты компании, сохранённые в облаке.';
 $('clearHistory').style.display='none';
@@ -845,6 +1447,7 @@ const canCalculate=['owner','administrator','manager'].includes(currentRole);
 const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
 if(calculatorTab)calculatorTab.style.display=currentRole==='executor'?'none':'';
 $('ordersTab').style.display=cloudMode?'':'none';
+$('orderCreateCard').style.display=canCalculate?'':'none';
 $('financeTab').style.display=cloudMode&&canCalculate?'':'none';
 if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator');
 $('customersTab').style.display=cloudMode&&canCalculate?'':'none';
@@ -1004,6 +1607,7 @@ type=r.type;
 
 document.querySelectorAll('.type').forEach(x=>{
 x.classList.toggle('active',x.dataset.type===type);
+x.setAttribute('aria-pressed',String(x.dataset.type===type));
 });
 
 document.querySelectorAll('[data-extra]').forEach(x=>{
@@ -1026,7 +1630,10 @@ document.querySelectorAll('.page').forEach(p=>{
 p.classList.toggle('active',p.id===name);
 });
 document.querySelectorAll('button.tab[data-page]').forEach(t=>{
-t.classList.toggle('active',t.dataset.page===name);
+const active=t.dataset.page===name;
+t.classList.toggle('active',active);
+if(active)t.setAttribute('aria-current','page');
+else t.removeAttribute('aria-current');
 });
 if(name==='history')renderHistory();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
@@ -1036,9 +1643,49 @@ if(name==='orders'&&selectedCustomerId){const customer=cloudCustomers.find(x=>x.
 window.scrollTo({top:0,behavior:'smooth'});
 }
 
-document.querySelectorAll('button.tab[data-page]').forEach(t=>{
-t.addEventListener('click',()=>showPage(t.dataset.page));
+const menuToggle=$('menuToggle'),mainNav=$('mainNav'),menuBackdrop=$('menuBackdrop'),workspaceMain=document.querySelector('main');
+function setMobileMenu(open){
+ if(!menuToggle||!mainNav||!menuBackdrop)return;
+ const isMobile=window.matchMedia('(max-width:800px)').matches;
+ const wasOpen=mainNav.classList.contains('open');
+ const visible=Boolean(open&&isMobile);
+ mainNav.classList.toggle('open',visible);
+ menuBackdrop.classList.toggle('open',visible);
+ document.body.classList.toggle('menu-open',visible);
+ if(workspaceMain)workspaceMain.inert=visible;
+ menuToggle.setAttribute('aria-expanded',String(visible));
+ menuToggle.setAttribute('aria-label',visible?'Закрыть меню':'Открыть меню');
+ if(visible&&!wasOpen)$('menuClose')?.focus();
+ else if(!visible&&wasOpen){
+  if(isMobile)menuToggle.focus();
+  else mainNav.querySelector('button.tab.active')?.focus();
+ }
+}
+menuToggle?.addEventListener('click',()=>setMobileMenu(!mainNav.classList.contains('open')));
+$('menuClose')?.addEventListener('click',()=>setMobileMenu(false));
+menuBackdrop?.addEventListener('click',()=>setMobileMenu(false));
+document.addEventListener('keydown',event=>{if(event.key==='Escape')setMobileMenu(false);});
+document.addEventListener('keydown',event=>{
+ if(event.key!=='Tab'||!mainNav?.classList.contains('open'))return;
+ const focusable=[...mainNav.querySelectorAll('a[href],button:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length);
+ if(!focusable.length)return;
+ const first=focusable[0],last=focusable[focusable.length-1];
+ if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+ else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
 });
+window.addEventListener('resize',()=>{if(!window.matchMedia('(max-width:800px)').matches)setMobileMenu(false);});
+document.querySelectorAll('button.tab[data-page]').forEach(t=>{
+ t.addEventListener('click',()=>{showPage(t.dataset.page);setMobileMenu(false);});
+});
+$('authLink')?.addEventListener('click',()=>setMobileMenu(false));
+$('drawerLogout')?.addEventListener('click',async()=>{
+ const button=$('drawerLogout');button.disabled=true;
+ try{
+  await apiRequest('/api/auth/logout',{method:'POST',body:JSON.stringify({})});
+  window.location.assign('/auth.html');
+ }catch(error){button.disabled=false;toast('Не удалось выйти из аккаунта. Попробуйте ещё раз.');}
+});
+$('companySelector')?.addEventListener('change',()=>setMobileMenu(false));
 
 document.querySelectorAll('.type').forEach(b=>{
 b.addEventListener('click',()=>{
@@ -1152,6 +1799,7 @@ x.checked=false;
 
 document.querySelectorAll('.type').forEach(x=>{
 x.classList.toggle('active',x.dataset.type==='regular');
+x.setAttribute('aria-pressed',String(x.dataset.type==='regular'));
 });
 
 syncWindowsField();

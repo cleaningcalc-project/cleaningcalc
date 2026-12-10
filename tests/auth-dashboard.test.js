@@ -28,6 +28,12 @@ test("successful login and email verification open the app after loading the acc
   assert.ok(authScript.includes('await api("/api/auth/verify", { token });\n    if (await loadAccount()) location.replace("/");'));
 });
 
+test("the promotional workspace hero appears only inside the calculator page", () => {
+  const calculatorStart = appHtml.indexOf('<section class="page active" id="calculator">');
+  const heroStart = appHtml.indexOf('<section class="intro">');
+  assert.ok(calculatorStart >= 0 && heroStart > calculatorStart);
+});
+
 test("calculator is the default application page and company settings remain available", () => {
   assert.ok(appHtml.includes('class="page active" id="calculator"'));
   assert.ok(appHtml.includes("requestedPage==='cabinet'"));
@@ -95,6 +101,16 @@ test("account dashboard escapes user and company-provided text before rendering 
   assert.ok(authScript.includes("encodeURIComponent(company.companyId)"));
 });
 
+
+test("customer search ignores stale responses that finish after a newer query", () => {
+  const start = appHtml.indexOf("let customerSearchRequest=0;");
+  const end = appHtml.indexOf("\nfunction renderCustomers()", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("const requestId=++customerSearchRequest;"));
+  assert.ok(loader.includes("if(requestId!==customerSearchRequest)return;"));
+  assert.ok(loader.indexOf("if(requestId!==customerSearchRequest)return;") < loader.indexOf("cloudCustomers=data.customers||[]"));
+});
 
 test("customer directory is role-gated and connected to the calculator and cloud API", () => {
   assert.ok(appHtml.includes('id="customersTab"'));
@@ -194,30 +210,225 @@ test("cloud company settings are committed to the UI only after the API save suc
 });
 
 
-test("payment retry keys are isolated by company and preserved after ambiguous failures", () => {
+test("payment retries preserve separate pending intents until each is confirmed", () => {
+  const start = appHtml.indexOf("async function recordPayment()");
+  const end = appHtml.indexOf("\nlet calendarWeekStart", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("pendingPayments[paymentFingerprint]=idempotencyKey"));
+  assert.ok(handler.includes("localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
+  assert.ok(handler.includes("delete pendingPayments[paymentFingerprint]"));
+  assert.ok(handler.includes("if(Object.keys(pendingPayments).length)"));
+  assert.ok(handler.includes("typeof pendingPayments[paymentFingerprint]==='string'"));
+});
+
+test("executor options ignore stale responses after a newer assignee refresh", () => {
+  const start = appHtml.indexOf("let executorLoadRequest=0;");
+  const end = appHtml.indexOf("\nlet orderLoadRequest=0;", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("const requestId=++executorLoadRequest;"));
+  assert.ok(loader.includes("if(requestId!==executorLoadRequest)return;"));
+  assert.ok(loader.indexOf("if(requestId!==executorLoadRequest)return;") < loader.indexOf("cloudExecutors=data.executors||[];"));
+});
+
+test("team roster ignores stale responses after a newer team refresh", () => {
+  const start = appHtml.indexOf("let teamLoadRequest=0;");
+  const end = appHtml.indexOf("\nasync function initializeCloudSession()", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("const requestId=++teamLoadRequest;"));
+  assert.ok(loader.includes("if(requestId!==teamLoadRequest)return;"));
+  assert.ok(loader.includes("if(requestId===teamLoadRequest){box.innerHTML=''"));
+  assert.ok(loader.indexOf("if(requestId!==teamLoadRequest)return;") < loader.indexOf("box.innerHTML=''"));
+});
+
+test("order list and calendar ignore stale responses from an earlier refresh", () => {
+  const start = appHtml.indexOf("let orderLoadRequest=0;");
+  const end = appHtml.indexOf("\nlet financeBalances=[];", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("const requestId=++orderLoadRequest;"));
+  assert.ok(loader.includes("if(requestId!==orderLoadRequest)return;"));
+  assert.ok(loader.indexOf("if(requestId!==orderLoadRequest)return;") < loader.indexOf("renderOrderCalendar(calendarData.orders||[])"));
+  assert.ok(loader.indexOf("if(requestId!==orderLoadRequest)return;") < loader.indexOf("renderOrders(listData.orders||[])"));
+});
+
+test("finance report ignores stale month responses that finish after a newer request", () => {
+  const start = appHtml.indexOf("let financeBalances=[];");
+  const end = appHtml.indexOf("\nfunction paymentIdempotencyStorageKey()", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("let financeLoadRequest=0;"));
+  assert.ok(loader.includes("const requestId=++financeLoadRequest;"));
+  assert.ok(loader.includes("if(requestId!==financeLoadRequest)return;"));
+  assert.ok(loader.indexOf("if(requestId!==financeLoadRequest)return;") < loader.indexOf("$('financeReceived').textContent=rub(data.summary"));
+});
+
+test("payment retry key is reused only for an identical payment intent", () => {
+  const start = appHtml.indexOf("async function recordPayment()");
+  const end = appHtml.indexOf("\nlet calendarWeekStart", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("const paymentFingerprint=JSON.stringify({"));
+  assert.ok(handler.includes("orderId:balance.orderId,amount"));
+  assert.ok(handler.includes("paymentMethod:$('paymentMethod').value"));
+  assert.ok(handler.includes("note:$('paymentNote').value.trim()"));
+  assert.ok(handler.includes("typeof pendingPayments[paymentFingerprint]==='string'"));
+  assert.ok(handler.includes("pendingPayments[paymentFingerprint]=idempotencyKey"));
+  assert.ok(handler.includes("localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
+});
+
+test("payment retries preserve other ambiguous intents and remove only the confirmed intent", () => {
   const start = appHtml.indexOf("async function recordPayment()");
   const end = appHtml.indexOf("\nlet calendarWeekStart", start);
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(handler.includes("const storageKey=paymentIdempotencyStorageKey();"));
-  assert.ok(handler.includes("localStorage.getItem(storageKey)||crypto.randomUUID()"));
-  assert.ok(handler.includes("localStorage.setItem(storageKey,idempotencyKey)"));
-  assert.ok(handler.includes("idempotencyKey"));
-  assert.ok(handler.includes("if(error?.status>=400&&error.status<500)localStorage.removeItem(storageKey)"));
+  assert.ok(handler.includes("pendingPayments={...stored.keys}"));
+  assert.ok(handler.includes("pendingPayments[stored.fingerprint]=stored.idempotencyKey"));
+  assert.ok(handler.includes("delete pendingPayments[paymentFingerprint]"));
+  assert.ok(handler.includes("if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
+  assert.ok(handler.includes("if(error?.status>=400&&error.status<500&&paymentFingerprint)"));
   assert.ok(handler.includes("Keep the key for network/5xx failures"));
   assert.ok(!appHtml.includes("let pendingPaymentIdempotencyKey=null"));
 });
 
 
-test("order creation reuses a stored idempotency key after an ambiguous response", () => {
+test("order creation reuses the saved calculation and idempotency key after an ambiguous response", () => {
   const start = appHtml.indexOf("async function createCloudOrder()");
   const end = appHtml.indexOf("\nfunction roleLabel", start);
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(handler.includes("ck_pending_order_"));
-  assert.ok(handler.includes("localStorage.getItem(keyStorage)||crypto.randomUUID()"));
-  assert.ok(handler.includes("localStorage.setItem(keyStorage,idempotencyKey)"));
-  assert.ok(handler.includes("idempotencyKey"));
+  assert.ok(handler.includes("JSON.parse(localStorage.getItem(keyStorage)||'null')"));
+  assert.ok(handler.includes("pending.fingerprint!==fingerprint"));
+  assert.ok(handler.includes("pending={fingerprint,calculationId,idempotencyKey:crypto.randomUUID()}"));
+  assert.ok(handler.includes("localStorage.setItem(keyStorage,JSON.stringify(pending))"));
+  assert.ok(handler.includes("calculationId:pending.calculationId"));
+  assert.ok(handler.includes("idempotencyKey:pending.idempotencyKey"));
   assert.ok(handler.includes("if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage)"));
+  assert.ok(handler.includes("localStorage.removeItem(keyStorage)"));
   assert.ok(handler.includes("Заказ создан. Не удалось обновить список:"));
+});
+
+test("finance and history cards use distinct headings beneath their page titles", () => {
+  const financeStart = appHtml.indexOf('<section class="page" id="finance">');
+  const historyStart = appHtml.indexOf('<section class="page" id="history">');
+  const financeEnd = appHtml.indexOf('</section>', financeStart);
+  const historyEnd = appHtml.indexOf('</section>', historyStart);
+  assert.ok(appHtml.slice(financeStart, financeEnd).includes('<h2>Сводка за месяц</h2>'));
+  assert.ok(appHtml.slice(historyStart, historyEnd).includes('<h2>Сохранённые сметы</h2>'));
+});
+
+test("workspace controls expose visible keyboard focus styling", () => {
+  assert.ok(appHtml.includes(":where(button,a,input,select,textarea,[tabindex]):focus-visible"));
+  assert.ok(appHtml.includes(".field input:focus-visible,.field select:focus-visible,.field textarea:focus-visible"));
+});
+
+test("active workspace navigation item exposes aria-current page state", () => {
+  assert.ok(appHtml.includes("if(active)t.setAttribute('aria-current','page')"));
+  assert.ok(appHtml.includes("else t.removeAttribute('aria-current')"));
+});
+
+test("mobile navigation moves keyboard focus into and back out of the drawer", () => {
+  assert.ok(appHtml.includes("if(visible&&!wasOpen)$('menuClose')?.focus()"));
+  assert.ok(appHtml.includes("if(isMobile)menuToggle.focus()"));
+  assert.ok(appHtml.includes("mainNav.querySelector('button.tab.active')?.focus()"));
+});
+
+test("open mobile navigation keeps Tab focus inside the drawer", () => {
+  assert.ok(appHtml.includes("event.key!=='Tab'||!mainNav?.classList.contains('open')"));
+  assert.ok(appHtml.includes("event.shiftKey&&document.activeElement===first"));
+  assert.ok(appHtml.includes("!event.shiftKey&&document.activeElement===last"));
+  assert.ok(appHtml.includes("event.preventDefault();last.focus()"));
+  assert.ok(appHtml.includes("event.preventDefault();first.focus()"));
+});
+
+test("mobile navigation makes background workspace inert while drawer is open", () => {
+  assert.ok(appHtml.includes("workspaceMain=document.querySelector('main')"));
+  assert.ok(appHtml.includes("if(workspaceMain)workspaceMain.inert=visible"));
+});
+
+test("cleaning type selector exposes its selected state accessibly", () => {
+  assert.ok(appHtml.includes('data-type="regular" aria-pressed="true"'));
+  assert.ok(appHtml.includes('data-type="general" aria-pressed="false"'));
+  assert.ok(appHtml.includes("x.setAttribute('aria-pressed',String(x.dataset.type===type))"));
+  assert.ok(appHtml.includes("x.setAttribute('aria-pressed',String(x.dataset.type==='regular'))"));
+});
+
+
+test("order retry fingerprint changes when the selected customer changes", () => {
+  const start = appHtml.indexOf("async function createCloudOrder()");
+  const end = appHtml.indexOf("\nfunction roleLabel", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("customerId:selectedCustomerId||null"));
+  assert.ok(handler.indexOf("customerId:selectedCustomerId||null") < handler.indexOf("let pending=null"));
+  assert.ok(handler.includes("pending.fingerprint!==fingerprint"));
+});
+
+test("sign-in and account dashboard share the polished responsive workspace design", () => {
+  const authCss = authHtml.slice(authHtml.indexOf("<style>"), authHtml.indexOf("</style>"));
+  assert.ok(authCss.includes("radial-gradient(ellipse at 12% 8%"));
+  assert.ok(authCss.includes(".card{padding:30px"));
+  assert.ok(authCss.includes("input:focus-visible"));
+  assert.ok(authCss.includes(".company-item:hover"));
+  assert.ok(authCss.includes("@media(max-width:520px)"));
+  assert.ok(authCss.includes("prefers-reduced-motion:reduce"));
+});
+
+test("company workspace sections use structured desktop grids and mobile stacking", () => {
+  const workspaceCss = appHtml.slice(appHtml.lastIndexOf("/* KLININGKALK — unified responsive company workspace layouts */"));
+  assert.ok(workspaceCss.includes("#customers.page.active"));
+  assert.ok(workspaceCss.includes("#orders>.card:nth-of-type(3){grid-column:span 6}"));
+  assert.ok(workspaceCss.includes("#finance>.card:nth-of-type(4),#finance>.card:nth-of-type(5),#finance>.card:nth-of-type(6){grid-column:span 4}"));
+  assert.ok(workspaceCss.includes("@media(max-width:999px)"));
+  assert.ok(workspaceCss.includes("flex-direction:column"));
+  assert.ok(workspaceCss.includes("@media(max-width:600px)"));
+});
+
+test("customer, order, finance and history records have consistent interactive card states", () => {
+  const interactionCss = appHtml.slice(appHtml.lastIndexOf("/* Refined interaction states for customer, order, finance and history records */"));
+  assert.ok(interactionCss.includes("#customers .record:hover"));
+  assert.ok(interactionCss.includes("#orders .record:hover"));
+  assert.ok(interactionCss.includes("#finance .list .record:hover"));
+  assert.ok(interactionCss.includes("#history .record:hover"));
+  assert.ok(interactionCss.includes("#ordersCalendar>div"));
+  assert.ok(interactionCss.includes("prefers-reduced-motion:reduce"));
+  assert.ok(interactionCss.includes("@media(max-width:600px)"));
+});
+
+test("customer editing uses an inline mobile-friendly form instead of browser prompts", () => {
+  const start = appHtml.indexOf("function renderCustomers()");
+  const end = appHtml.indexOf("const orderStatusLabels", start);
+  const renderer = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(renderer.includes("customer-edit-form"));
+  assert.ok(renderer.includes("customer-edit-actions"));
+  assert.ok(renderer.includes("await apiRequest('/api/customers',{method:'PUT'"));
+  assert.ok(renderer.includes("cancel.addEventListener('click',renderCustomers)"));
+  assert.ok(!renderer.includes("prompt("));
+  assert.ok(appHtml.includes("#customers .customer-edit-form{display:grid"));
+  assert.ok(appHtml.includes("@media(max-width:600px){#customers .customer-edit-form{grid-template-columns:1fr}"));
+});
+
+test("team management controls are shown only to roles authorized by the API", () => {
+  const start = appHtml.indexOf("async function loadCloudTeam()");
+  const end = appHtml.indexOf("async function initializeCloudSession()", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("['owner','administrator'].includes(currentRole)"));
+  assert.ok(loader.includes("currentRole==='owner' || (currentRole==='administrator' && invite.role!=='administrator')"));
+});
+
+test("order creation form is hidden from executors while their order workspace remains available", () => {
+  assert.ok(appHtml.includes('<div class="card" id="orderCreateCard">'));
+  const start = appHtml.indexOf("function applyRolePermissions()");
+  const end = appHtml.indexOf("\nfunction toast(", start);
+  const permissions = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(permissions.includes("$('orderCreateCard').style.display=canCalculate?'':'none'"));
+  assert.ok(permissions.includes("$('ordersTab').style.display=cloudMode?'':'none'"));
+  assert.ok(permissions.includes("const canCalculate=['owner','administrator','manager'].includes(currentRole)"));
 });
