@@ -114,6 +114,61 @@ body.menu-open{overflow:hidden}
 @media(max-width:480px){.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}#ordersList .record{align-items:stretch;gap:10px}#ordersList .record>div:first-child{min-width:0!important;flex:1 1 100%;overflow-wrap:anywhere}#ordersList .record>div:last-child{width:100%;display:flex;flex-direction:column;align-items:stretch}#ordersList .record button,#ordersList .record select,#ordersList .record input{width:100%;max-width:none!important;min-height:42px}}
 @media(max-width:480px){.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}#ordersList .record{align-items:stretch;gap:10px}#ordersList .record>div:first-child{min-width:0!important;flex:1 1 100%;overflow-wrap:anywhere}#ordersList .record>div:last-child{width:100%;display:flex;flex-direction:column;align-items:stretch}#ordersList .record button,#ordersList .record select,#ordersList .record input{width:100%;max-width:none!important;min-height:42px}}
 @media print{body{background:#fff}.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}.page{display:none!important}#calculator.page{display:block!important}.layout{display:block}.summary{box-shadow:none;border:0}.sumhead{background:#fff;color:var(--ink);border-bottom:2px solid var(--green)}.sumhead small{color:var(--muted)}.sumbody{padding:18px 0}.print-only{display:block}.card{box-shadow:none}}
+
+/* Unified visual system: graphite surfaces, clean cards and emerald accents */
+:root{--ink:#172b27;--muted:#687b75;--green:#13795b;--mint:#eaf6f0;--line:#e1eae5;--paper:#fff;--bg:#f4f7f5;--shadow:0 10px 28px rgba(24,55,43,.055)}
+body{letter-spacing:-.01em}
+.brand{letter-spacing:-.035em}
+.intro{margin:12px 0 24px}
+.intro .eyebrow{font-size:11px;letter-spacing:1.55px}
+.intro h1{letter-spacing:-.045em;font-weight:850}
+.card{border-radius:22px;border-color:#e2ebe6;box-shadow:0 8px 26px rgba(22,49,39,.045)}
+.card h2{font-size:21px;letter-spacing:-.025em;font-weight:850}
+.sub{line-height:1.55}
+.section{padding:19px 0}
+.section-title{font-size:15px;letter-spacing:-.01em}
+.field label{font-size:12px;line-height:1.45}
+.field input{min-height:48px;border-radius:13px;border-color:#dce7e1;padding:12px 14px;transition:border-color .15s,box-shadow .15s}
+.field input:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 3px rgba(19,121,91,.12)}
+.type{min-height:58px;border-radius:14px;padding:13px 12px;border-color:#e1eae5;transition:background .15s,border-color .15s,transform .15s}
+.type b{font-size:14px}
+.type small{font-size:12px;margin-top:3px}
+.type.active{border:1.5px solid var(--green);background:#eaf6f0;box-shadow:inset 0 0 0 1px rgba(19,121,91,.04)}
+.check{padding:9px 10px;border:1px solid #e6ede9;border-radius:12px;background:#fff;min-height:46px}
+.check:has(input:checked){border-color:#b7d9c9;background:#f0f8f4}
+.check input{width:17px;height:17px;flex:0 0 17px}
+.summary{border-radius:22px}
+.sumhead{padding:23px;background:#20332e}
+.sumhead small{font-size:12px}
+.price{font-size:clamp(34px,5vw,42px);letter-spacing:-.045em}
+.sumbody{padding:21px}
+.line{font-size:13px;align-items:flex-start}
+.line b{text-align:right}
+.line.total{font-size:16px;color:var(--ink)}
+.btn{min-height:48px;border-radius:13px;padding:13px 17px;transition:transform .12s,filter .12s}
+.btn:active,.type:active{transform:translateY(1px)}
+.btn.secondary{background:#eaf6f0;border-color:#d4e9de}
+.btn.ghost{border-color:#dce7e1}
+.record{border-radius:15px;border-color:#e3ebe6}
+.notice{border-radius:14px}
+.empty{border-radius:15px}
+@media(max-width:800px){
+main{padding-top:18px}
+.intro{margin:8px 0 18px}
+.intro h1{font-size:clamp(29px,8vw,36px);line-height:1.08}
+.layout{gap:12px}
+.card{margin-bottom:13px}
+.summary{order:2}
+.formcard{order:1}
+.sumhead{padding:19px 20px}
+.sumbody{padding:17px}
+}
+@media(max-width:480px){
+.section{padding:16px 0}
+.type{min-height:54px}
+.check{padding:10px}
+}
+
 </style>
 </head>
 <body>
