@@ -48,6 +48,67 @@ a{color:var(--green)}
 .account-company-actions a{font-size:13px;font-weight:750;text-decoration:none;padding:7px 10px;border-radius:8px;background:var(--mint)}
 @media(max-width:480px){.account-actions{grid-template-columns:1fr}.account-logout{grid-column:auto}}
 @media(max-width:480px){main{margin:20px auto}.card{padding:18px}}
+
+/* Unified KLININGKALK sign-in and account experience */
+body{
+ min-height:100vh;
+ background:
+  radial-gradient(ellipse at 12% 8%,rgba(195,232,211,.48),transparent 34%),
+  radial-gradient(ellipse at 92% 88%,rgba(209,231,221,.55),transparent 32%),
+  #f4f8f5;
+}
+main{width:min(100% - 32px,500px);margin:0 auto;padding:clamp(28px,7vh,72px) 0 36px}
+.brand{gap:12px;margin:0 0 22px;font-size:21px;letter-spacing:-.7px;color:#1b342a}
+.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#188563,#0e684d);box-shadow:0 7px 17px rgba(19,121,91,.2);font-size:20px}
+.card{padding:30px;border:1px solid rgba(218,231,223,.95);border-radius:24px;box-shadow:0 18px 48px rgba(25,57,43,.09)}
+h1{font-size:27px;line-height:1.15;letter-spacing:-.9px;font-weight:850}
+p{font-size:14px;line-height:1.6}
+.tabs{gap:5px;padding:5px;margin:20px 0 18px;border:1px solid #e3ece6;border-radius:14px;background:#f6faf7}
+.tabs button{min-height:43px;border:1px solid transparent;border-radius:10px;background:transparent;font-size:14px;transition:background .15s,border-color .15s,color .15s}
+.tabs button.active{background:#fff;border-color:#e0eae3;color:#147655;box-shadow:0 2px 7px rgba(22,57,41,.06)}
+form{gap:15px}
+label{gap:7px;color:#52675e;font-size:12px;font-weight:750}
+input{min-height:49px;padding:12px 14px;border:1px solid #dce7e0;border-radius:12px;background:#fbfdfb;transition:border-color .15s,box-shadow .15s,background .15s}
+input:hover{border-color:#b9d6c6;background:#fff}
+input:focus-visible{outline:0;border-color:#16815f;background:#fff;box-shadow:0 0 0 4px rgba(19,121,91,.12)}
+button.primary{min-height:49px;margin-top:3px;border-radius:12px;background:linear-gradient(135deg,#168461,#0e6f51);box-shadow:0 7px 16px rgba(19,121,91,.16);transition:transform .15s,box-shadow .15s,filter .15s}
+button.primary:hover{filter:brightness(1.04);box-shadow:0 9px 20px rgba(19,121,91,.2);transform:translateY(-1px)}
+button.primary:active{transform:translateY(0)}
+button:focus-visible,a:focus-visible{outline:3px solid rgba(19,121,91,.35);outline-offset:3px}
+#forgotPasswordButton{min-height:38px;border-radius:9px}
+#forgotPasswordButton:hover{text-decoration:underline}
+.message{margin-top:17px;border:1px solid #d6ebdf;border-radius:12px;line-height:1.55}
+.message.error{border-color:#f1d8d3}
+.small{margin-top:15px;line-height:1.55}
+.account-profile{gap:7px;padding:18px;border-radius:16px}
+.account-profile strong{font-size:19px;letter-spacing:-.35px}
+.account-companies{gap:11px;margin:20px 0}
+.company-item{gap:7px;padding:16px;border-color:#e2ebe5;border-radius:15px;background:#fcfefc;transition:border-color .15s,box-shadow .15s}
+.company-item:hover{border-color:#bfdccc;box-shadow:0 5px 16px rgba(25,57,43,.05)}
+.company-item>strong{font-size:15px;letter-spacing:-.2px}
+.company-role{font-size:12px}
+.account-company-actions{gap:7px}
+.account-company-actions a{padding:8px 11px;border:1px solid #e0eee5;border-radius:9px;background:#f0f8f3;font-size:12px;transition:background .15s,border-color .15s}
+.account-company-actions a:hover{background:#e5f3eb;border-color:#c8e3d3}
+.account-actions{gap:9px;margin-top:22px}
+.account-link,.account-logout{min-height:48px;border-radius:12px;font-size:13px}
+.account-link.primary-link{background:linear-gradient(135deg,#168461,#0e6f51);box-shadow:0 6px 15px rgba(19,121,91,.15)}
+.account-link.primary-link:hover{filter:brightness(1.04)}
+.account-logout{border-color:#f0d9d5;background:#fffafa}
+.account-note{line-height:1.6}
+@media(max-width:520px){
+ main{width:min(100% - 24px,500px);padding:24px 0 28px}
+ .brand{font-size:19px;margin-bottom:17px}
+ .logo{width:41px;height:41px}
+ .card{padding:21px 18px;border-radius:20px}
+ h1{font-size:24px}
+ .account-actions{grid-template-columns:1fr}
+ .account-logout{grid-column:auto}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
+}
+
 </style>
 </head>
 <body>
