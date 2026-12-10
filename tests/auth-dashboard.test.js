@@ -210,6 +210,18 @@ test("cloud company settings are committed to the UI only after the API save suc
 });
 
 
+test("payment retries preserve separate pending intents until each is confirmed", () => {
+  const start = appHtml.indexOf("async function recordPayment()");
+  const end = appHtml.indexOf("\nlet calendarWeekStart", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("pendingPayments[paymentFingerprint]=idempotencyKey"));
+  assert.ok(handler.includes("localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
+  assert.ok(handler.includes("delete pendingPayments[paymentFingerprint]"));
+  assert.ok(handler.includes("if(Object.keys(pendingPayments).length)"));
+  assert.ok(handler.includes("paymentFingerprint===paymentFingerprint")===false);
+});
+
 test("payment retry key is reused only for an identical payment intent", () => {
   const start = appHtml.indexOf("async function recordPayment()");
   const end = appHtml.indexOf("\nlet calendarWeekStart", start);
