@@ -387,3 +387,14 @@ test("company workspace sections use structured desktop grids and mobile stackin
   assert.ok(workspaceCss.includes("flex-direction:column"));
   assert.ok(workspaceCss.includes("@media(max-width:600px)"));
 });
+
+test("customer, order, finance and history records have consistent interactive card states", () => {
+  const interactionCss = appHtml.slice(appHtml.lastIndexOf("/* Refined interaction states for customer, order, finance and history records */"));
+  assert.ok(interactionCss.includes("#customers .record:hover"));
+  assert.ok(interactionCss.includes("#orders .record:hover"));
+  assert.ok(interactionCss.includes("#finance .list .record:hover"));
+  assert.ok(interactionCss.includes("#history .record:hover"));
+  assert.ok(interactionCss.includes("#ordersCalendar>div"));
+  assert.ok(interactionCss.includes("prefers-reduced-motion:reduce"));
+  assert.ok(interactionCss.includes("@media(max-width:600px)"));
+});
