@@ -169,6 +169,26 @@ main{padding-top:18px}
 .check{padding:10px}
 }
 
+
+/* Cabinet and company workspace polish */
+#cabinet>.card{padding:22px}
+#cabinet>.card h2{display:flex;align-items:center;gap:9px}
+#cabinet .section{padding:21px 0}
+#cabinet .section-title{font-size:14px;color:var(--ink);margin-bottom:13px}
+#cabinet .field input,#cabinet .field select{min-height:48px;border:1px solid #dce7e1;border-radius:13px;padding:12px 14px;background:#fff;color:var(--ink);width:100%;font:inherit}
+#cabinet .field input:focus,#cabinet .field select:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 3px rgba(19,121,91,.12)}
+#teamCard{border-color:#dce9e2}
+#teamCard .list{gap:9px}
+#teamCard .record{background:#fbfdfc;padding:14px}
+#teamCard .record button{min-height:38px;border-radius:10px;font-weight:700}
+#teamCard .empty{background:#fbfdfc}
+#teamCard select{min-height:44px;border:1px solid #dce7e1;border-radius:11px;padding:9px 11px;background:#fff;color:var(--ink);font:inherit}
+#cabinet .btn{max-width:100%}
+@media(max-width:480px){
+ #cabinet>.card{padding:17px}
+ #cabinet .section{padding:17px 0}
+ #teamCard .record{flex-wrap:wrap}
+}
 </style>
 </head>
 <body>
