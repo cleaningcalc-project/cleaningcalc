@@ -256,3 +256,11 @@ test("mobile navigation moves keyboard focus into and back out of the drawer", (
   assert.ok(appHtml.includes("if(isMobile)menuToggle.focus()"));
   assert.ok(appHtml.includes("mainNav.querySelector('button.tab.active')?.focus()"));
 });
+
+test("open mobile navigation keeps Tab focus inside the drawer", () => {
+  assert.ok(appHtml.includes("event.key!=='Tab'||!mainNav?.classList.contains('open')"));
+  assert.ok(appHtml.includes("event.shiftKey&&document.activeElement===first"));
+  assert.ok(appHtml.includes("!event.shiftKey&&document.activeElement===last"));
+  assert.ok(appHtml.includes("event.preventDefault();last.focus()"));
+  assert.ok(appHtml.includes("event.preventDefault();first.focus()"));
+});
