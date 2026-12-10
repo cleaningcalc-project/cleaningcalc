@@ -132,7 +132,9 @@ export async function onRequestPost({ request, env }) {
     client = customer.name || "";
     phone = customer.phone || "";
     city = customer.city || "";
-  } else if (client || phone || city) {
+  } else if (client || phone) {
+    // A city-only quote still keeps its immutable contact snapshot, but must not
+    // create an incomplete customer record that cannot be edited in the directory.
     customerId = crypto.randomUUID();
   }
 
