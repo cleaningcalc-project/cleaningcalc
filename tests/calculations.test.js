@@ -235,3 +235,21 @@ test("calculation history returns stored contact snapshots and marks legacy rows
   const body = await response.json();
   assert.deepEqual(body.calculations, calculations);
 });
+
+test("a city-only calculation keeps its snapshot without creating an incomplete customer record", async () => {
+  const db = makeDb();
+  const response = await createCalculation({
+    request: request(payload({ client: "", phone: "", city: "СПб", extras: { windows: false }, windowsCount: 0 })),
+    env: { DB: db },
+  });
+
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.calculation.customerId, null);
+  assert.equal(body.calculation.city, "СПб");
+  assert.equal(db.batches[0].length, 1, "city-only contact details must not insert a customer row");
+  const savedCalculation = db.batches[0][0];
+  assert.match(savedCalculation.sql, /INSERT INTO calculations/);
+  assert.equal(savedCalculation.values[3], null, "the calculation is not linked to an incomplete customer");
+  assert.deepEqual(savedCalculation.values.slice(14, 17), ["", "", "СПб"], "the contact snapshot is still preserved");
+});
