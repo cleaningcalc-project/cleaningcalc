@@ -1109,11 +1109,14 @@ async function createCloudOrder(){
 function roleLabel(role){
  return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
 }
+let teamLoadRequest=0;
 async function loadCloudTeam(){
+ const requestId=++teamLoadRequest;
  const box=$('teamRoster'); if(!box)return;
  box.innerHTML='<div class="empty">Загружаем сотрудников...</div>';
  try{
   const data=await apiRequest('/api/team/members?companyId='+encodeURIComponent(currentCompanyId));
+  if(requestId!==teamLoadRequest)return;
   box.innerHTML='';
   const heading=document.createElement('strong'); heading.textContent='Участники компании ('+(data.members||[]).length+')'; box.append(heading);
   (data.members||[]).forEach(member=>{
@@ -1166,7 +1169,7 @@ async function loadCloudTeam(){
    }
    box.append(row);
   });
- }catch(error){box.innerHTML='';const msg=document.createElement('div');msg.className='empty';msg.textContent='Не удалось загрузить список сотрудников: '+String(error.message||error);box.append(msg);}
+ }catch(error){if(requestId===teamLoadRequest){box.innerHTML='';const msg=document.createElement('div');msg.className='empty';msg.textContent='Не удалось загрузить список сотрудников: '+String(error.message||error);box.append(msg);}}
 }
 
 async function initializeCloudSession(){
