@@ -222,6 +222,17 @@ test("payment retries preserve separate pending intents until each is confirmed"
   assert.ok(handler.includes("typeof pendingPayments[paymentFingerprint]==='string'"));
 });
 
+test("team roster ignores stale responses after a newer team refresh", () => {
+  const start = appHtml.indexOf("let teamLoadRequest=0;");
+  const end = appHtml.indexOf("\nasync function initializeCloudSession()", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("const requestId=++teamLoadRequest;"));
+  assert.ok(loader.includes("if(requestId!==teamLoadRequest)return;"));
+  assert.ok(loader.includes("if(requestId===teamLoadRequest){box.innerHTML=''"));
+  assert.ok(loader.indexOf("if(requestId!==teamLoadRequest)return;") < loader.indexOf("box.innerHTML=''"));
+});
+
 test("order list and calendar ignore stale responses from an earlier refresh", () => {
   const start = appHtml.indexOf("let orderLoadRequest=0;");
   const end = appHtml.indexOf("\nlet financeBalances=[];", start);
