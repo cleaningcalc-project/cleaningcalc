@@ -276,3 +276,14 @@ test("cleaning type selector exposes its selected state accessibly", () => {
   assert.ok(appHtml.includes("x.setAttribute('aria-pressed',String(x.dataset.type===type))"));
   assert.ok(appHtml.includes("x.setAttribute('aria-pressed',String(x.dataset.type==='regular'))"));
 });
+
+
+test("order retry fingerprint changes when the selected customer changes", () => {
+  const start = appHtml.indexOf("async function createCloudOrder()");
+  const end = appHtml.indexOf("\\nfunction roleLabel", start);
+  const handler = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(handler.includes("customerId:selectedCustomerId||null"));
+  assert.ok(handler.indexOf("customerId:selectedCustomerId||null") < handler.indexOf("let pending=null"));
+  assert.ok(handler.includes("pending.fingerprint!==fingerprint"));
+});
