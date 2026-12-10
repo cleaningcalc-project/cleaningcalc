@@ -914,10 +914,17 @@ async function recordPayment(){
   if(!balance)throw new Error('Выберите заказ с остатком к оплате');
   if(!Number.isSafeInteger(amount)||amount<=0)throw new Error('Введите сумму целым числом больше нуля');
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
-  // Persist the retry key under the selected company, never in shared page state.
-  // This keeps an ambiguous write from leaking across company switches.
-  const idempotencyKey=localStorage.getItem(storageKey)||crypto.randomUUID();
-  localStorage.setItem(storageKey,idempotencyKey);
+  // Reuse a key only when the full payment intent is unchanged. This safely
+  // retries ambiguous writes without treating a later, identical payment as a replay.
+  const paymentFingerprint=JSON.stringify({
+   companyId:currentCompanyId,orderId:balance.orderId,amount,
+   paymentMethod:$('paymentMethod').value,note:$('paymentNote').value.trim()
+  });
+  let pendingPayment=null;
+  try{pendingPayment=JSON.parse(localStorage.getItem(storageKey)||'null');}catch{pendingPayment=null;}
+  const idempotencyKey=pendingPayment?.fingerprint===paymentFingerprint&&typeof pendingPayment.idempotencyKey==='string'
+   ?pendingPayment.idempotencyKey:crypto.randomUUID();
+  localStorage.setItem(storageKey,JSON.stringify({fingerprint:paymentFingerprint,idempotencyKey}));
   await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
    companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
    note:$('paymentNote').value.trim(),idempotencyKey
