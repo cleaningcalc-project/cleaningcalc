@@ -219,7 +219,7 @@ test("payment retries preserve separate pending intents until each is confirmed"
   assert.ok(handler.includes("localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
   assert.ok(handler.includes("delete pendingPayments[paymentFingerprint]"));
   assert.ok(handler.includes("if(Object.keys(pendingPayments).length)"));
-  assert.ok(handler.includes("paymentFingerprint===paymentFingerprint")===false);
+  assert.ok(handler.includes("typeof pendingPayments[paymentFingerprint]==='string'"));
 });
 
 test("payment retry key is reused only for an identical payment intent", () => {
