@@ -102,6 +102,16 @@ test("account dashboard escapes user and company-provided text before rendering 
 });
 
 
+test("customer search ignores stale responses that finish after a newer query", () => {
+  const start = appHtml.indexOf("let customerSearchRequest=0;");
+  const end = appHtml.indexOf("\nfunction renderCustomers()", start);
+  const loader = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(loader.includes("const requestId=++customerSearchRequest;"));
+  assert.ok(loader.includes("if(requestId!==customerSearchRequest)return;"));
+  assert.ok(loader.indexOf("if(requestId!==customerSearchRequest)return;") < loader.indexOf("cloudCustomers=data.customers||[]"));
+});
+
 test("customer directory is role-gated and connected to the calculator and cloud API", () => {
   assert.ok(appHtml.includes('id="customersTab"'));
   assert.ok(appHtml.includes('id="customers"'));
