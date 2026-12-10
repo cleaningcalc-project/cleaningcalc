@@ -1435,7 +1435,7 @@ if(name==='orders'&&selectedCustomerId){const customer=cloudCustomers.find(x=>x.
 window.scrollTo({top:0,behavior:'smooth'});
 }
 
-const menuToggle=$('menuToggle'),mainNav=$('mainNav'),menuBackdrop=$('menuBackdrop');
+const menuToggle=$('menuToggle'),mainNav=$('mainNav'),menuBackdrop=$('menuBackdrop'),workspaceMain=document.querySelector('main');
 function setMobileMenu(open){
  if(!menuToggle||!mainNav||!menuBackdrop)return;
  const isMobile=window.matchMedia('(max-width:800px)').matches;
@@ -1444,6 +1444,7 @@ function setMobileMenu(open){
  mainNav.classList.toggle('open',visible);
  menuBackdrop.classList.toggle('open',visible);
  document.body.classList.toggle('menu-open',visible);
+ if(workspaceMain)workspaceMain.inert=visible;
  menuToggle.setAttribute('aria-expanded',String(visible));
  menuToggle.setAttribute('aria-label',visible?'Закрыть меню':'Открыть меню');
  if(visible&&!wasOpen)$('menuClose')?.focus();
