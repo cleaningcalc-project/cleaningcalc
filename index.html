@@ -78,7 +78,7 @@ main{padding:24px 0 50px}
 .calendar-nav{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
 .calendar-nav .btn{width:auto;flex:0 1 auto;margin:0}
 .calendar-nav-actions{display:flex;gap:8px;flex-wrap:wrap}
-.menu-toggle,.menu-backdrop,.menu-close,.menu-account{display:none}
+.menu-toggle,.menu-backdrop,.menu-close,.menu-account,.drawer-head,.drawer-caption,.drawer-bottom{display:none}
 .menu-account strong,.menu-account span{display:block}
 .menu-account strong{font-size:17px;color:var(--ink)}
 .menu-account span{font-size:13px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
@@ -89,13 +89,25 @@ main{padding:24px 0 50px}
 .nav{align-items:center;flex-direction:row;padding:10px 0;min-height:62px}
 .menu-toggle{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:23px}
 .nav .brand{margin-right:auto}
-.tabs{display:none;position:fixed;z-index:21;inset:0 auto 0 0;width:min(84vw,340px);height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:#fff;box-shadow:12px 0 36px rgba(0,0,0,.16);padding:76px 16px 24px;flex-direction:column;align-items:stretch;gap:6px}
+.tabs{display:none;position:fixed;z-index:21;inset:0 auto 0 0;width:min(86vw,350px);height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:#222725;color:#f7faf8;box-shadow:12px 0 36px rgba(0,0,0,.28);padding:18px 16px 22px;flex-direction:column;align-items:stretch;gap:5px}
 .tabs.open{display:flex}
-.tabs .menu-account{display:block;padding:10px 14px 18px;margin:0 0 8px;border-bottom:1px solid var(--line)}
-.tabs .tab{display:block;width:100%;text-align:left;padding:14px 15px;border-radius:12px;white-space:normal}
-.tabs select.tab{max-width:none!important}
-.menu-close{display:flex;position:absolute;top:16px;right:16px;width:40px;height:40px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font-size:22px}
-.menu-backdrop{position:fixed;inset:0;z-index:20;background:rgba(15,30,25,.42);border:0;padding:0}
+.tabs .drawer-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 18px;margin-bottom:12px;border-bottom:1px solid rgba(255,255,255,.1)}
+.drawer-brand{display:flex;align-items:center;gap:11px;color:#fff;font-size:18px}
+.drawer-logo{display:flex;width:42px;height:42px;align-items:center;justify-content:center;border-radius:13px;background:#13795b;color:#fff;font-size:23px;font-weight:800}
+.tabs .menu-account{display:block;padding:4px 8px 17px;margin:0 0 9px;border-bottom:1px solid rgba(255,255,255,.1)}
+.tabs .menu-account strong{color:#fff;font-size:16px}
+.tabs .menu-account span{color:#b8c5bf;font-size:13px}
+.drawer-caption{display:block;color:#9eaaa4;font-size:11px;font-weight:800;letter-spacing:1.6px;padding:8px 12px 5px}
+.tabs .tab{display:flex;align-items:center;gap:13px;width:100%;min-height:54px;text-align:left;padding:12px 13px;border:0;border-radius:12px;background:transparent;color:#f7faf8;font-size:16px;font-weight:650;white-space:normal}
+.tabs .tab.active{background:#173c31;color:#c5f0df}
+.tabs .tab:active{background:#31423a}
+.menu-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;color:#14966f;font-size:24px;line-height:1}
+.tabs select.tab{max-width:none!important;background:#303a35;color:#fff;border:1px solid #53635b}
+.drawer-bottom{display:block;margin-top:auto;padding-top:16px;border-top:1px solid rgba(255,255,255,.12)}
+.tabs .drawer-logout{color:#f2f4f3}
+.tabs .drawer-logout .menu-icon{color:#b7c1bc}
+.menu-close{display:flex;width:40px;height:40px;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.18);border-radius:11px;background:#303a35;color:#fff;font-size:22px}
+.menu-backdrop{position:fixed;inset:0;z-index:20;background:rgba(15,30,25,.56);border:0;padding:0}
 .menu-backdrop.open{display:block}
 body.menu-open{overflow:hidden}
 }
@@ -111,19 +123,26 @@ body.menu-open{overflow:hidden}
 <button class="menu-toggle" id="menuToggle" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="mainNav">☰</button>
 <div class="brand"><div class="logo">К</div><span id="brandTitle">КлинингКальк</span></div>
 <nav class="tabs" id="mainNav" aria-label="Основная навигация">
+<div class="drawer-head">
+<div class="drawer-brand"><span class="drawer-logo">К</span><strong>КлинингКальк</strong></div>
 <button class="menu-close" id="menuClose" type="button" aria-label="Закрыть меню">×</button>
+</div>
 <div class="menu-account" id="menuAccount" aria-live="polite">
 <strong id="menuAccountName">Гость</strong>
 <span id="menuAccountMeta">Войдите, чтобы открыть рабочее пространство</span>
 </div>
-<button class="tab active" data-page="calculator">Калькулятор</button>
-<button class="tab" data-page="cabinet">Мой кабинет</button>
-<button class="tab" data-page="customers" id="customersTab" style="display:none">Клиенты</button>
-<button class="tab" data-page="orders" id="ordersTab" style="display:none">Заказы</button>
-<button class="tab" data-page="finance" id="financeTab" style="display:none">Финансы</button>
-<button class="tab" data-page="history">История расчётов</button>
-<a class="tab" id="authLink" href="/auth.html?account=1">Вход / регистрация</a>
+<div class="drawer-caption">МЕНЮ</div>
+<button class="tab active" data-page="calculator"><span class="menu-icon" aria-hidden="true">▦</span><span>Калькулятор</span></button>
+<button class="tab" data-page="cabinet"><span class="menu-icon" aria-hidden="true">♙</span><span>Мой кабинет</span></button>
+<button class="tab" data-page="customers" id="customersTab" style="display:none"><span class="menu-icon" aria-hidden="true">♧</span><span>Клиенты</span></button>
+<button class="tab" data-page="orders" id="ordersTab" style="display:none"><span class="menu-icon" aria-hidden="true">▤</span><span>Заказы</span></button>
+<button class="tab" data-page="finance" id="financeTab" style="display:none"><span class="menu-icon" aria-hidden="true">▣</span><span>Финансы</span></button>
+<button class="tab" data-page="history"><span class="menu-icon" aria-hidden="true">◴</span><span>История расчётов</span></button>
 <select id="companySelector" class="tab" style="display:none;max-width:210px" aria-label="Выбрать компанию"></select>
+<div class="drawer-bottom">
+<a class="tab" id="authLink" href="/auth.html?account=1"><span class="menu-icon" aria-hidden="true">↗</span><span>Вход / регистрация</span></a>
+<button class="tab drawer-logout" id="drawerLogout" type="button" style="display:none"><span class="menu-icon" aria-hidden="true">⇥</span><span>Выход из аккаунта</span></button>
+</div>
 </nav>
 </div>
 <button class="menu-backdrop" id="menuBackdrop" type="button" aria-label="Закрыть меню"></button>
@@ -795,6 +814,8 @@ const accountName=currentUser?.fullName||currentUser?.email||'Пользоват
 $('authLink').textContent='Аккаунт: '+accountName;
 $('menuAccountName').textContent=accountName;
 $('menuAccountMeta').textContent=currentUser?.email||'Вход выполнен · нет активной компании';
+$('drawerLogout').style.display='flex';
+$('authLink').style.display='none';
 $('storageNotice').textContent='Вы вошли в аккаунт, но у него пока нет активной компании. Калькулятор сейчас работает локально; расчёты не сохраняются в общей базе.';
 return;
 }
@@ -809,6 +830,8 @@ $('authLink').textContent='Аккаунт: '+accountName;
 $('menuAccountName').textContent=accountName;
 const roleLabels={owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'};
 $('menuAccountMeta').textContent=(initialCompany.companyName||'Компания')+' · '+(roleLabels[currentRole]||'Участник');
+$('drawerLogout').style.display='flex';
+$('authLink').style.display='none';
 $('storageNotice').textContent='Облачный режим включён. Данные компании сохраняются в общей базе и доступны её сотрудникам.';
 $('historyDescription').textContent='Расчёты компании, сохранённые в облаке.';
 $('clearHistory').style.display='none';
@@ -1095,6 +1118,13 @@ document.querySelectorAll('button.tab[data-page]').forEach(t=>{
  t.addEventListener('click',()=>{showPage(t.dataset.page);setMobileMenu(false);});
 });
 $('authLink')?.addEventListener('click',()=>setMobileMenu(false));
+$('drawerLogout')?.addEventListener('click',async()=>{
+ const button=$('drawerLogout');button.disabled=true;
+ try{
+  await apiRequest('/api/auth/logout',{method:'POST',body:JSON.stringify({})});
+  window.location.assign('/auth.html');
+ }catch(error){button.disabled=false;toast('Не удалось выйти из аккаунта. Попробуйте ещё раз.');}
+});
 $('companySelector')?.addEventListener('change',()=>setMobileMenu(false));
 
 document.querySelectorAll('.type').forEach(b=>{
