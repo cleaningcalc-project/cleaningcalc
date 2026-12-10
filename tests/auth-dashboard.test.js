@@ -367,3 +367,13 @@ test("order retry fingerprint changes when the selected customer changes", () =>
   assert.ok(handler.indexOf("customerId:selectedCustomerId||null") < handler.indexOf("let pending=null"));
   assert.ok(handler.includes("pending.fingerprint!==fingerprint"));
 });
+
+test("sign-in and account dashboard share the polished responsive workspace design", () => {
+  const authCss = authHtml.slice(authHtml.indexOf("<style>"), authHtml.indexOf("</style>"));
+  assert.ok(authCss.includes("radial-gradient(ellipse at 12% 8%"));
+  assert.ok(authCss.includes(".card{padding:30px"));
+  assert.ok(authCss.includes("input:focus-visible"));
+  assert.ok(authCss.includes(".company-item:hover"));
+  assert.ok(authCss.includes("@media(max-width:520px)"));
+  assert.ok(authCss.includes("prefers-reduced-motion:reduce"));
+});
