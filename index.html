@@ -1438,12 +1438,19 @@ window.scrollTo({top:0,behavior:'smooth'});
 const menuToggle=$('menuToggle'),mainNav=$('mainNav'),menuBackdrop=$('menuBackdrop');
 function setMobileMenu(open){
  if(!menuToggle||!mainNav||!menuBackdrop)return;
- const visible=Boolean(open&&window.matchMedia('(max-width:800px)').matches);
+ const isMobile=window.matchMedia('(max-width:800px)').matches;
+ const wasOpen=mainNav.classList.contains('open');
+ const visible=Boolean(open&&isMobile);
  mainNav.classList.toggle('open',visible);
  menuBackdrop.classList.toggle('open',visible);
  document.body.classList.toggle('menu-open',visible);
  menuToggle.setAttribute('aria-expanded',String(visible));
  menuToggle.setAttribute('aria-label',visible?'Закрыть меню':'Открыть меню');
+ if(visible&&!wasOpen)$('menuClose')?.focus();
+ else if(!visible&&wasOpen){
+  if(isMobile)menuToggle.focus();
+  else mainNav.querySelector('button.tab.active')?.focus();
+ }
 }
 menuToggle?.addEventListener('click',()=>setMobileMenu(!mainNav.classList.contains('open')));
 $('menuClose')?.addEventListener('click',()=>setMobileMenu(false));
