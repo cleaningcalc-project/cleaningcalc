@@ -419,6 +419,12 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 @media(max-width:700px){.intro{min-height:0;padding:25px 22px;border-radius:21px}.intro-art{display:none}.intro h1{font-size:clamp(28px,7vw,36px)}.intro-points{gap:9px 14px;margin-top:16px}.calc-heading{align-items:flex-start;flex-direction:column;gap:10px}.calc-heading h2{font-size:24px}.calc-layout{display:flex;flex-direction:column;gap:12px}.formcard{order:1;width:100%;padding:20px}.calc-summary{position:static;order:2;width:100%}.calc-section{padding:18px 0}.calc-summary .sumhead{margin:10px 12px 0}.calc-summary .sumbody{padding:17px}.calc-heading-badge{font-size:10px}}
 @media(max-width:480px){.intro{padding:22px 18px}.intro .eyebrow{font-size:9px;letter-spacing:1px}.intro h1{font-size:29px;letter-spacing:-1px}.intro p{font-size:13px}.intro-points{font-size:10px}.formcard{padding:17px}.formcard-head{gap:10px}.formcard-icon{width:40px;height:40px;flex-basis:40px}.formcard-head h2{font-size:18px}.formcard-head .sub{font-size:11px}.calc-section .types{grid-template-columns:1fr}.calc-section .type{display:flex;align-items:center;justify-content:space-between;min-height:55px}.calc-section .type b,.calc-section .type small{font-size:12px}.calc-section .grid2{gap:10px}.calc-section .checks{grid-template-columns:1fr 1fr;gap:7px}.calc-section .check{min-height:64px;padding:9px;font-size:11px}.calc-section .check em{font-size:10px}.calc-summary .price{font-size:36px}}
 
+
+
+/* Shared page headers for the complete company workspace */
+.workspace-heading{display:flex;align-items:center;gap:15px;margin:6px 0 20px;padding:19px 22px;border:1px solid #e1ebe5;border-radius:19px;background:linear-gradient(110deg,#fff 0%,#f7fbf8 100%);box-shadow:0 7px 22px rgba(22,48,39,.035)}.workspace-heading-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:15px;background:#e8f5ef;color:#13795b;font-size:23px;font-weight:800}.workspace-kicker{margin-bottom:3px;color:#178260;font-size:9px;font-weight:900;letter-spacing:1.45px}.workspace-heading h2{margin:0;color:#1c342b;font-size:20px;letter-spacing:-.5px}.workspace-heading p{margin:4px 0 0;color:#7a8a83;font-size:12px;line-height:1.5}.page .card{min-width:0}.page .card h2{color:#1e382e}.page .card .sub{max-width:760px}.page .notice{border-radius:14px;box-shadow:0 5px 16px rgba(112,85,28,.04)}
+@media(max-width:600px){.workspace-heading{align-items:flex-start;margin:3px 0 14px;padding:15px;gap:11px}.workspace-heading-icon{width:41px;height:41px;flex-basis:41px;border-radius:13px;font-size:20px}.workspace-heading h2{font-size:18px}.workspace-heading p{font-size:11px}}
+
 </style>
 </head>
 <body>
@@ -551,6 +557,7 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </section>
 
 <section class="page" id="cabinet">
+<div class="workspace-heading"><div class="workspace-heading-icon">⚙</div><div><div class="workspace-kicker">КОМПАНИЯ И КОМАНДА</div><h2>Настройки рабочего пространства</h2><p>Профиль компании, тарифы и управление сотрудниками в одном месте.</p></div></div>
 <div class="notice" id="storageNotice">Это локальная демонстрационная версия кабинета. Данные сохраняются только в этом браузере на этом устройстве. Для облачной работы войдите в аккаунт.</div>
 
 <div class="card">
@@ -609,6 +616,7 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </section>
 
 <section class="page" id="customers">
+<div class="workspace-heading"><div class="workspace-heading-icon">♧</div><div><div class="workspace-kicker">КЛИЕНТСКАЯ БАЗА</div><h2>Ваши клиенты</h2><p>Храните контакты и быстро используйте их при создании расчётов и заказов.</p></div></div>
 <div class="card">
 <h2>Клиентская база</h2><p class="sub">Карточки клиентов вашей компании. Выберите клиента, чтобы подставить его данные в расчёт.</p>
 <div class="grid2">
@@ -621,6 +629,7 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </section>
 
 <section class="page" id="orders">
+<div class="workspace-heading"><div class="workspace-heading-icon">▤</div><div><div class="workspace-kicker">ОПЕРАЦИОННАЯ РАБОТА</div><h2>Заказы и расписание</h2><p>Планируйте выезды, назначайте исполнителей и контролируйте выполнение.</p></div></div>
 <div class="card">
 <h2>Новый заказ</h2><p class="sub">Создайте заказ из выбранного клиента и текущего расчёта.</p>
 <div class="grid2">
@@ -644,6 +653,7 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </section>
 
 <section class="page" id="finance">
+<div class="workspace-heading"><div class="workspace-heading-icon">₽</div><div><div class="workspace-kicker">ФИНАНСОВЫЙ КОНТРОЛЬ</div><h2>Финансы компании</h2><p>Отслеживайте поступления, задолженность и платежи по заказам.</p></div></div>
 <div class="card">
 <h2>Финансы компании</h2><p class="sub">Учёт поступивших оплат по заказам и контроль задолженности.</p>
 <div class="field" style="max-width:240px"><label for="financeMonth">Месяц отчёта</label><input id="financeMonth" type="month"></div>
@@ -669,6 +679,7 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid rgba
 </section>
 
 <section class="page" id="history">
+<div class="workspace-heading"><div class="workspace-heading-icon">◷</div><div><div class="workspace-kicker">СОХРАНЁННЫЕ ДАННЫЕ</div><h2>История расчётов</h2><p>Все сохранённые сметы с данными клиентов и итоговыми суммами.</p></div></div>
 <div class="card">
 <h2>История расчётов</h2>
 <p class="sub" id="historyDescription">Сохранённые расчёты на этом устройстве.</p>
