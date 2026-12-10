@@ -869,8 +869,10 @@ async function loadCloudOrders(){
  renderOrders(listData.orders||[]);
 }
 let financeBalances=[];
+let financeLoadRequest=0;
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
 async function loadFinance(){
+ const requestId=++financeLoadRequest;
  // Clear the previous report before requesting a new month. If the network fails,
  // old figures must not remain visible under the newly selected month.
  financeBalances=[];
@@ -884,6 +886,8 @@ async function loadFinance(){
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
  const data=await apiRequest('/api/payments'+query);
+ // Month changes and payment refreshes can overlap; only the newest report may render.
+ if(requestId!==financeLoadRequest)return;
  $('financeReceived').textContent=rub(data.summary?.receivedAmount||0);
  $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
  $('financeCounts').textContent='Платежей за месяц: '+(data.summary?.paymentCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
