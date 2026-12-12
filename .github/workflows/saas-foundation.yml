@@ -1,0 +1,87 @@
+name: SaaS foundation checks
+on:
+  pull_request:
+  push:
+    branches:
+      - saas-schema-foundation
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          find functions -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: Check inline JavaScript in the website
+        run: |
+          node -e "const fs=require('fs'); const html=fs.readFileSync('index.html','utf8'); const scripts=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]; if(!scripts.length) throw new Error('No inline scripts found'); scripts.forEach((s,i)=>fs.writeFileSync('/tmp/cleaningcalc-inline-'+i+'.js',s[1]));"
+          for file in /tmp/cleaningcalc-inline-*.js; do node --check "$file"; done
+      - name: Bundle Cloudflare Pages Functions with Wrangler
+        run: npx --yes wrangler@4 pages functions build functions --outdir=/tmp/cleaningcalc-pages-functions --compatibility-date=2026-11-29
+      - name: Verify static Pages output files
+        run: |
+          test -f index.html
+          test -d functions
+      - name: Run Pages API integration tests against local D1
+        run: |
+          cat > wrangler.jsonc <<'EOF'
+          {
+            "name": "cleaningcalc-test",
+            "compatibility_date": "2026-11-29",
+            "pages_build_output_dir": ".",
+            "d1_databases": [{
+              "binding": "DB",
+              "database_name": "cleaningcalc-test-db",
+              "database_id": "00000000-0000-0000-0000-000000000000",
+              "migrations_dir": "migrations"
+            }]
+          }
+          EOF
+          state_dir=/tmp/cleaningcalc-wrangler-state
+          mkdir -p "$state_dir"
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0001_initial_saas_schema.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0002_auth_rate_limits.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0003_session_company_context.sql
+          npx --yes wrangler@4 d1 execute cleaningcalc-test-db --local --persist-to "$state_dir" --file migrations/0004_company_settings.sql
+          npx --yes wrangler@4 pages dev . --persist-to "$state_dir" --ip 127.0.0.1 --port 8788 > /tmp/cleaningcalc-pages-dev.log 2>&1 &
+          echo $! > /tmp/cleaningcalc-pages-dev.pid
+          trap 'kill "$(cat /tmp/cleaningcalc-pages-dev.pid)" 2>/dev/null || true; rm -f wrangler.jsonc' EXIT
+          ready=0
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8788/api/health > /tmp/cleaningcalc-health.json 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            cat /tmp/cleaningcalc-pages-dev.log
+            exit 1
+          fi
+          cat /tmp/cleaningcalc-health.json
+          node tests/api-integration.mjs
+      - name: Apply D1 migrations and smoke-test schema in SQLite
+        run: |
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0001_initial_saas_schema.sql
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0002_auth_rate_limits.sql
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0003_session_company_context.sql
+          sqlite3 /tmp/cleaningcalc-test.db < migrations/0004_company_settings.sql
+          table_count=$(sqlite3 /tmp/cleaningcalc-test.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
+          test "$table_count" = "11"
+          sqlite3 /tmp/cleaningcalc-test.db < tests/schema-smoke.sql
+          if sqlite3 /tmp/cleaningcalc-test.db "INSERT INTO company_members (id,company_id,user_id,role) VALUES ('bad-role','test-company-a','test-user-a','superuser');" 2>/dev/null; then
+            echo "Invalid membership role was accepted"
+            exit 1
+          fi
+          if sqlite3 /tmp/cleaningcalc-test.db "INSERT INTO users (id,email,password_hash,full_name) VALUES ('duplicate-user','A@EXAMPLE.TEST','test-hash','Duplicate');" 2>/dev/null; then
+            echo "Case-insensitive duplicate email was accepted"
+            exit 1
+          fi
+          sqlite3 /tmp/cleaningcalc-combined.db < docs/SQL_SETUP_ALL.sql
+          combined_count=$(sqlite3 /tmp/cleaningcalc-combined.db "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('companies','users','company_members','invitations','customers','quotes','orders','sessions','audit_logs','auth_rate_limits','company_settings');")
+          test "$combined_count" = "11"
+          active_company_column=$(sqlite3 /tmp/cleaningcalc-combined.db "PRAGMA table_info(sessions);" | cut -d'|' -f2 | grep -c '^active_company_id$')
+          test "$active_company_column" = "1"
