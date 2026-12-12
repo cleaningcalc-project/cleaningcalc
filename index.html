@@ -705,6 +705,49 @@ main.wrap{margin-left:276px;max-width:calc(1500px - 276px);width:auto;padding:31
  main.wrap{margin:0!important;padding:0!important;max-width:none!important}
 }
 
+
+/* FINAL RESPONSIVE + ACCESSIBILITY POLISH */
+:where(button,a,select,input,textarea,[tabindex]):focus-visible{
+ outline:3px solid #65adff!important;
+ outline-offset:3px!important;
+}
+button:disabled,.btn:disabled{
+ opacity:.58;
+ cursor:not-allowed;
+ filter:saturate(.65);
+}
+.top .wrap.nav{overflow-y:auto;overscroll-behavior:contain}
+.tabs{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(157,190,235,.35) transparent}
+.tabs::-webkit-scrollbar{width:5px}
+.tabs::-webkit-scrollbar-thumb{background:rgba(157,190,235,.35);border-radius:8px}
+.menu-icon svg{display:block;width:21px;height:21px}
+.tabs .tab{min-width:0}
+.tabs .tab>span:last-child{min-width:0;overflow-wrap:anywhere}
+.intro h1{max-width:760px;text-wrap:balance}
+.card,.intro,.record,.check,.type{min-width:0}
+@media(min-width:801px){
+ .top{height:100dvh}
+ .top .wrap.nav{height:100dvh}
+ .tabs{padding-bottom:8px}
+}
+@media(max-width:800px){
+ .top .wrap.nav{overflow:visible}
+ .tabs{height:100dvh;height:100dvh;max-height:100dvh}
+ .tabs .tab{min-height:48px}
+ .menu-toggle:focus-visible,.menu-close:focus-visible{outline-offset:4px!important}
+ .layout,.grid2,.checks,.types{min-width:0}
+}
+@media(max-width:600px){
+ .page .card{padding-left:16px;padding-right:16px}
+ .field input,.field select,.field textarea{font-size:16px}
+ .record{overflow-wrap:anywhere}
+ .record button,.record .btn{max-width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+ html{scroll-behavior:auto}
+ *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
 </style>
 </head>
 <body>
