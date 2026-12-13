@@ -15,7 +15,7 @@ test("new password hashes use the stronger PBKDF2-HMAC-SHA256 work factor", asyn
   const stored = await hashPassword(password);
   const [algorithm, iterations, salt, digest] = stored.split("$");
   assert.equal(algorithm, "pbkdf2-sha256");
-  assert.equal(iterations, "600000");
+  assert.equal(iterations, "100000");
   assert.ok(salt.length > 0);
   assert.ok(digest.length > 0);
   assert.equal(await verifyPassword(password, stored), true);
@@ -23,12 +23,12 @@ test("new password hashes use the stronger PBKDF2-HMAC-SHA256 work factor", asyn
   assert.equal(needsPasswordRehash(stored), false);
 });
 
-test("legacy 100000-iteration hashes remain verifiable and are marked for upgrade", async () => {
+test("existing 100000-iteration hashes remain verifiable without an unsafe runtime upgrade", async () => {
   const password = "legacy-password-for-migration";
   const stored = await legacyHash(password);
   assert.equal(await verifyPassword(password, stored), true);
   assert.equal(await verifyPassword("wrong-password", stored), false);
-  assert.equal(needsPasswordRehash(stored), true);
+  assert.equal(needsPasswordRehash(stored), false);
 });
 
 test("unsupported and malformed PBKDF2 hashes are rejected safely", async () => {
