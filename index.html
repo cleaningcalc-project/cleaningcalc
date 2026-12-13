@@ -736,6 +736,9 @@ function renderOrders(orders){
   const schedule=document.createElement('small');schedule.style.display='block';schedule.style.marginTop='4px';schedule.textContent=order.scheduledAt?'Запланировано: '+formatOrderDateTime(order.scheduledAt):'Дата выполнения не назначена';
   details.append(title,meta,paymentMeta,notes,schedule);card.append(details);
   const controls=document.createElement('div');controls.style.display='flex';controls.style.gap='7px';controls.style.flexWrap='wrap';
+  if(order.address){
+   const route=document.createElement('a');route.href='https://yandex.ru/maps/?text='+encodeURIComponent(order.address);route.target='_blank';route.rel='noopener noreferrer';route.textContent='Маршрут';route.className='btn ghost';route.style.cssText='padding:7px 10px;font-size:12px;text-decoration:none';route.setAttribute('aria-label','Построить маршрут до '+order.address);controls.append(route);
+  }
   const historyButton=document.createElement('button');historyButton.type='button';historyButton.textContent='История';
   historyButton.addEventListener('click',async()=>{
    let historyBox=card.querySelector('.order-events');
