@@ -621,11 +621,12 @@ async function createCloudOrder(){
  const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
   const current=calc();
-  const fingerprint=JSON.stringify({calculation:cloudCalculationFingerprint(current),address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value||''});
+  const calculationFingerprint=cloudCalculationFingerprint(current);
+  const fingerprint=JSON.stringify({calculation:calculationFingerprint,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value||''});
   let pending=null;
   try{pending=JSON.parse(localStorage.getItem(keyStorage)||'null');}catch{pending=null;}
   if(!pending||pending.fingerprint!==fingerprint||typeof pending.idempotencyKey!=='string'||typeof pending.calculationId!=='string'){
-   const calculationId=savedCalculationId&&savedCalculationFingerprint===fingerprint?savedCalculationId:await saveCloudCalculation(current);
+   const calculationId=savedCalculationId&&savedCalculationFingerprint===calculationFingerprint?savedCalculationId:await saveCloudCalculation(current);
    pending={fingerprint,calculationId,idempotencyKey:crypto.randomUUID()};
    localStorage.setItem(keyStorage,JSON.stringify(pending));
   }
