@@ -181,6 +181,8 @@ main{padding:24px 0 50px}
 <div id="client-details" class="note"></div>
 <button class="btn no-print" id="save">Сохранить расчёт</button>
 <button class="btn secondary no-print" id="pdf">Скачать предложение в PDF</button>
+<button class="btn no-print" id="shareQuote">Поделиться предложением</button>
+<button class="btn ghost no-print" id="whatsappQuote">Отправить в WhatsApp</button>
 <button class="btn ghost no-print" id="reset">Сбросить параметры</button>
 <p class="note">Предварительный расчёт. Фактическую стоимость исполнитель подтверждает после оценки объекта.</p>
 </div>
@@ -1029,6 +1031,54 @@ toast('Расчёт сохранён в истории');
 $('pdf').addEventListener('click',()=>{
 calc();
 window.print();
+});
+
+function buildQuoteMessage(){
+const value=calc();
+const company=settings.profile.company.trim()||'КлинингКальк';
+const validDays=Math.max(1,Math.min(90,Number(settings.profile.validDays)||7));
+const expires=new Date();expires.setDate(expires.getDate()+validDays);
+const extras=value.selected.length
+? value.selected.map(item=>'• '+item.label+': '+rub(item.amount)).join('\\n')
+: '• Дополнительные услуги не выбраны';
+const lines=[
+'КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ НА УБОРКУ',
+company,
+settings.profile.phone?'Телефон: '+settings.profile.phone:'',
+'',
+'Клиент: '+(value.client||'—'),
+'Объект: '+(value.city||'—'),
+'Тип уборки: '+labels[value.type],
+'Площадь: '+value.area+' м² · Комнат: '+value.rooms+' · Санузлов: '+value.baths,
+'',
+'Базовая уборка: '+rub(value.base),
+'Дополнительные услуги:',
+extras,
+'Поправка на объект: '+rub(value.adjust),
+'ИТОГО: '+rub(value.total),
+'',
+'Предложение действительно до '+expires.toLocaleDateString('ru-RU')+'.',
+'Стоимость предварительная и подтверждается после оценки объекта.'
+];
+return lines.filter((line,index)=>line!==''||lines[index-1]!=='').join('\\n');
+}
+
+$('shareQuote').addEventListener('click',async()=>{
+const message=buildQuoteMessage();
+try{
+if(navigator.share){await navigator.share({title:'Предложение на уборку',text:message});}
+else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(message);toast('Предложение скопировано. Отправьте его клиенту.');}
+else{window.prompt('Скопируйте предложение для клиента:',message);}
+}catch(error){if(error.name!=='AbortError')toast('Не удалось поделиться предложением');}
+});
+
+$('whatsappQuote').addEventListener('click',()=>{
+const message=buildQuoteMessage();
+const rawPhone=$('phone').value.trim();
+const digits=rawPhone.replace(/\\D/g,'');
+const normalized=digits.startsWith('8')&&digits.length===11?'7'+digits.slice(1):digits;
+const target=normalized.length>=10?'https://wa.me/'+normalized:'https://wa.me/';
+window.open(target+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
 });
 
 $('reset').addEventListener('click',()=>{
