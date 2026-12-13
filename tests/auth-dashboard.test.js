@@ -123,6 +123,9 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
   assert.ok(appHtml.includes('id="calendarToday"'));
   assert.ok(appHtml.includes("renderOrderCalendar(data.orders||[])"));
   assert.ok(appHtml.includes("Запланированные работы на неделю"));
+  assert.ok(appHtml.includes("open.textContent='К заказу'"));
+  assert.ok(appHtml.includes("node.dataset.orderId===o.id"));
+  assert.ok(appHtml.includes("card.dataset.orderId=order.id"));
 });
 
 
