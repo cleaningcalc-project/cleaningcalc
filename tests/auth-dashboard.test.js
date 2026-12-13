@@ -95,6 +95,12 @@ test("orders workspace is connected to the cloud dashboard and role-specific act
   assert.ok(appHtml.includes("ordersTab"));
 });
 
+test("order creation reuses a saved calculation only when its calculation fingerprint is unchanged", () => {
+  assert.ok(appHtml.includes("const calculationFingerprint=cloudCalculationFingerprint(current);"));
+  assert.ok(appHtml.includes("calculation:calculationFingerprint"));
+  assert.ok(appHtml.includes("savedCalculationFingerprint===calculationFingerprint"));
+});
+
 test("order history button shows loading and a visible result or error", () => {
   const start = appHtml.indexOf("historyButton.addEventListener('click'");
   const end = appHtml.indexOf("controls.append(historyButton)", start);
