@@ -1,0 +1,24 @@
+name: Argon2id preflight (isolated)
+
+on:
+  push:
+    branches:
+      - spike/argon2id-preview-benchmark
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned dependency
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Run Argon2id host-runtime preflight
+        run: npm run benchmark:kdf
