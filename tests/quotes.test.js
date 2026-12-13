@@ -17,7 +17,7 @@ const TOKEN_ROW = {
   expiresAt: Math.floor(Date.now() / 1000) + 86400,
 };
 
-function makeDb({ role = "owner", quote = TOKEN_ROW, links = [], validDays = 7, changes = 1 } = {}) {
+function makeDb({ role = "owner", quote = TOKEN_ROW, links = [], validDays = 7, changes = 1, calculationExists = true } = {}) {
   const writes = [];
   const db = {
     writes,
@@ -31,7 +31,7 @@ function makeDb({ role = "owner", quote = TOKEN_ROW, links = [], validDays = 7, 
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships")) return { role };
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
-          if (sql.includes("FROM calculations WHERE id = ?")) return { id: CALCULATION };
+          if (sql.includes("FROM calculations WHERE id = ?")) return calculationExists ? { id: CALCULATION } : null;
           if (sql.includes("FROM company_settings")) return { valid_days: validDays };
           if (sql.includes("FROM public_quote_links q")) return quote;
           return null;
@@ -81,6 +81,40 @@ test("sharing creates an unguessable customer URL and stores only its token hash
   assert.equal(insert.values[4], body.expiresAt);
 });
 
+test("only owner, administrator and manager roles can create public quote links", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await shareQuote({
+    request: postRequest("/api/quotes/share", { companyId: COMPANY, calculationId: CALCULATION }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.writes.some((item) => item.sql.includes("INSERT INTO public_quote_links")), false);
+});
+
+test("sharing rejects a calculation that does not belong to the requested company", async () => {
+  const db = makeDb({ calculationExists: false });
+  const response = await shareQuote({
+    request: postRequest("/api/quotes/share", { companyId: COMPANY, calculationId: CALCULATION }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 404);
+  assert.equal(db.writes.some((item) => item.sql.includes("INSERT INTO public_quote_links")), false);
+});
+
+test("quote link expiry is clamped to the supported 90-day maximum", async () => {
+  const before = Math.floor(Date.now() / 1000);
+  const db = makeDb({ validDays: 365 });
+  const response = await shareQuote({
+    request: postRequest("/api/quotes/share", { companyId: COMPANY, calculationId: CALCULATION }),
+    env: { DB: db },
+  });
+  const body = await response.json();
+  assert.equal(response.status, 201);
+  assert.equal(body.validDays, 90);
+  assert.ok(body.expiresAt >= before + 90 * 86400);
+  assert.ok(body.expiresAt <= Math.floor(Date.now() / 1000) + 90 * 86400);
+});
+
 test("public quote exposes the agreed amount and company contact but not the customer's phone", async () => {
   const db = makeDb();
   const response = await readPublicQuote({
@@ -126,6 +160,16 @@ test("quote link revocation is company-scoped and manager-only", async () => {
   assert.deepEqual(await response.json(), { ok: true, revoked: true });
   const update = db.writes.find((item) => item.sql.includes("UPDATE public_quote_links"));
   assert.deepEqual(update.values, ["link-1", COMPANY]);
+});
+
+test("revoking a link that is missing or belongs to another company is not reported as success", async () => {
+  const db = makeDb({ changes: 0 });
+  const response = await revokeQuote({
+    request: postRequest("/api/quotes/revoke", { companyId: COMPANY, linkId: "foreign-link" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: "quote_link_not_found" });
 });
 
 test("executor cannot revoke a customer quote link", async () => {
