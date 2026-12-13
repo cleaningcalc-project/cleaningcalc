@@ -139,6 +139,18 @@ test("a user cannot save a calculation for a different company", async () => {
   assert.equal(db.batches.length, 0, "cross-company data must not be written");
 });
 
+test("selected window washing rejects a zero window count", async () => {
+  const db = makeDb();
+  const response = await createCalculation({
+    request: request(payload({ windowsCount: 0, extras: { windows: true } })),
+    env: { DB: db },
+  });
+
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_calculation_parameters" });
+  assert.equal(db.batches.length, 0, "a selected window service must never be saved with zero quantity");
+});
+
 test("window count above the supported maximum is rejected", async () => {
   const db = makeDb();
   const response = await createCalculation({
