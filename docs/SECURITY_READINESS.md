@@ -177,3 +177,10 @@ This confirms the pinned dependency installs and its basic hash/verify path work
 ## Isolated workerd benchmark harness — 2026-12-13
 
 A non-production benchmark harness has been added on the dedicated spike branch. It uses a separate Wrangler configuration with no D1 bindings and a standalone Worker entrypoint. The CI job starts Wrangler's local workerd runtime and calls the benchmark route, which performs Argon2id hash and verify at 19 MiB, t=2, p=1, confirms the correct password and rejects an incorrect one. The route is not part of the application Pages Functions and is not deployed to the public application. Local workerd results are still not a hosted Workers CPU-limit/plan benchmark; a separate authenticated, short-lived deployment experiment would be needed to establish hosted behavior.
+
+
+## workerd compatibility finding — 2026-12-13
+
+The isolated Wrangler/workerd benchmark did not pass. The host Node.js preflight succeeds, but the Worker runtime rejects the library's dynamic WebAssembly compilation with `WebAssembly.compile(): Wasm code generation disallowed by embedder`; the benchmark endpoint returns HTTP 500. This is a genuine runtime compatibility blocker for the current `hash-wasm` integration pattern. Do not deploy this dependency into the authentication Worker and do not try to bypass the runtime's WebAssembly security restriction.
+
+The next investigation is to determine whether Cloudflare's supported static Wasm-module binding can load this library's binary without runtime compilation, or whether a maintained pure-JavaScript Argon2id implementation can run within the Worker CPU budget. Any option must pass test vectors and a local workerd benchmark before a separate hosted Preview experiment. No production authentication code has been changed.
