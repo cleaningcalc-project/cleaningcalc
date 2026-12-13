@@ -14,7 +14,7 @@ export async function onRequestGet({ request, env }) {
             c.extras_amount AS extrasAmount, c.adjustment_amount AS adjustmentAmount,
             c.total_amount AS totalAmount, c.details_json AS details,
             c.created_at AS createdAt, c.client_name_snapshot AS clientName,
-            c.client_phone_snapshot AS clientPhone, c.client_city_snapshot AS clientCity,
+            c.client_city_snapshot AS clientCity,
             co.name AS companyName, co.city AS companyCity, co.phone AS companyPhone,
             q.expires_at AS expiresAt
        FROM public_quote_links q
@@ -36,6 +36,6 @@ export async function onRequestGet({ request, env }) {
       createdAt: row.createdAt, expiresAt: row.expiresAt,
     },
     company: { name: row.companyName, city: row.companyCity, phone: row.companyPhone },
-    client: { name: row.clientName, phone: row.clientPhone, city: row.clientCity },
+    client: { name: row.clientName, city: row.clientCity },
   });
 }
