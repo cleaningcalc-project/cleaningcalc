@@ -77,6 +77,7 @@ main{padding:24px 0 50px}
 .print-only{display:none}
 @media(max-width:800px){.layout{grid-template-columns:1fr}.grid2{grid-template-columns:1fr 1fr}.nav{align-items:flex-start;flex-direction:column;padding:10px 0}.tabs{width:100%}}
 @media(max-width:480px){.wrap{padding:0 12px}.card{padding:16px}.grid2{gap:9px}.types{grid-template-columns:1fr}.type{display:flex;justify-content:space-between;align-items:center}.checks{grid-template-columns:1fr}.price{font-size:34px}}
+dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--line);border-radius:18px;padding:0;box-shadow:0 24px 80px #102b2040;color:var(--ink)}dialog.order-dialog::backdrop{background:#102b2070;backdrop-filter:blur(3px)}.dialog-head{padding:20px 22px 8px}.dialog-body{padding:12px 22px 22px}.dialog-body .field{margin:12px 0}.dialog-body textarea{width:100%;min-height:110px;resize:vertical;border:1px solid #dbe5df;border-radius:11px;padding:12px;font:inherit}.dialog-actions{display:flex;gap:10px;margin-top:18px}.dialog-actions .btn{margin:0}.dialog-actions .btn.ghost{color:var(--muted)}
 @media print{body{background:#fff}.top,.intro,.formcard,.tabs,.footer,.no-print{display:none!important}.page{display:none!important}#calculator.page{display:block!important}.layout{display:block}.summary{box-shadow:none;border:0}.sumhead{background:#fff;color:var(--ink);border-bottom:2px solid var(--green)}.sumhead small{color:var(--muted)}.sumbody{padding:18px 0}.print-only{display:block}.card{box-shadow:none}}
 </style>
 </head>
@@ -335,6 +336,7 @@ main{padding:24px 0 50px}
 <div class="wrap">© 2026 КлинингКальк · MVP кабинета.</div>
 </footer>
 <div class="toast" id="toast"></div>
+<dialog class="order-dialog" id="orderEditDialog" aria-labelledby="orderEditTitle"><div class="dialog-head"><h2 id="orderEditTitle">Детали заказа</h2><p class="sub">Изменения сохранятся в карточке заказа и журнале событий.</p></div><form class="dialog-body" id="orderEditForm"><div class="field"><label for="orderEditAddress">Адрес объекта</label><input id="orderEditAddress" name="address" maxlength="500" autocomplete="street-address" placeholder="Улица, дом, квартира"></div><div class="field"><label for="orderEditNotes">Комментарий</label><textarea id="orderEditNotes" name="notes" maxlength="2000" placeholder="Доступ на объект, пожелания клиента и другие детали"></textarea></div><p class="success" id="orderEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="orderEditCancel">Отмена</button><button class="btn" type="submit" id="orderEditSave">Сохранить изменения</button></div></form></dialog>
 
 <script>
 const defaults={
@@ -473,6 +475,29 @@ function renderCustomers(){
   });
   actions.append(detailsButton,use,edit);row.append(actions);box.append(row);
  });
+}
+function openOrderDetailsEditor(order){
+ const dialog=$('orderEditDialog'),form=$('orderEditForm'),save=$('orderEditSave'),status=$('orderEditStatus');
+ $('orderEditAddress').value=order.address||'';
+ $('orderEditNotes').value=order.notes||'';
+ status.textContent='';
+ dialog.showModal();
+ $('orderEditCancel').onclick=()=>dialog.close();
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const address=$('orderEditAddress').value.trim(),notes=$('orderEditNotes').value.trim();
+  save.disabled=true;status.textContent='Сохраняем изменения...';
+  try{
+   await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,address,notes})});
+   dialog.close();
+   await loadCloudOrders();
+   toast('Детали заказа обновлены');
+  }catch(error){
+   status.textContent='Не удалось сохранить: '+error.message;
+   save.disabled=false;
+  }
+ };
+ dialog.addEventListener('close',()=>{save.disabled=false;status.textContent='';},{once:true});
 }
 const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
 let cloudExecutors=[];
@@ -614,15 +639,7 @@ function renderOrders(orders){
   controls.append(historyButton);
   if(['owner','administrator','manager'].includes(currentRole)){
    const editDetails=document.createElement('button');editDetails.type='button';editDetails.textContent='Изменить детали';
-   editDetails.addEventListener('click',async()=>{
-    const address=prompt('Адрес объекта:',order.address||'');if(address===null)return;
-    const notes=prompt('Комментарий к заказу:',order.notes||'');if(notes===null)return;
-    editDetails.disabled=true;
-    try{
-     await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,address,notes})});
-     await loadCloudOrders();toast('Детали заказа обновлены');
-    }catch(error){toast('Не удалось обновить заказ: '+error.message);editDetails.disabled=false;}
-   });
+   editDetails.addEventListener('click',()=>openOrderDetailsEditor(order));
    controls.append(editDetails);
   }
   if(['owner','administrator','manager'].includes(currentRole)&&!['completed','cancelled'].includes(order.status)){
