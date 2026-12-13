@@ -37,9 +37,20 @@ export async function onRequestPost({ request, env }) {
   // prevents a concurrent password reset from being overwritten by this login.
   if (configuredPasswordIterations(env) > 100000 && user.password_hash.startsWith("pbkdf2-sha256$100000$")) {
     const upgradedHash = await hashPassword(password, configuredPasswordIterations(env));
-    await env.DB.prepare(
+    const upgrade = await env.DB.prepare(
       "UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ? AND password_hash = ?"
     ).bind(upgradedHash, user.id, user.password_hash).run();
+
+    // A concurrent password reset may win the compare-and-swap. Never create
+    // a session from the stale password check if the stored hash has changed.
+    if (Number(upgrade?.meta?.changes || 0) !== 1) {
+      const current = await env.DB.prepare(
+        "SELECT password_hash FROM users WHERE id = ? LIMIT 1"
+      ).bind(user.id).first();
+      if (!current || current.password_hash !== user.password_hash) {
+        return json({ error: "invalid_credentials" }, 401);
+      }
+    }
   }
   const token = await createSession(env.DB, user.id);
   return json(
