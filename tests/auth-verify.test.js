@@ -18,6 +18,7 @@ function makeDb({ invitationId = null, validToken = true, batchChanges = [1, 1, 
         sql,
         bind(...args) { values = args; return statement; },
         async first() {
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
           if (sql.includes("FROM email_verification_tokens")) {
             return validToken ? { user_id: USER_ID, invitation_id: invitationId } : null;
           }
