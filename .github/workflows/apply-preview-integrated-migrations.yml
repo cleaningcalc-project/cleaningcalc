@@ -89,7 +89,7 @@ jobs:
         run: |
           npm install --no-save --no-package-lock @playwright/test@1.65.2
           npx playwright install --with-deps chromium
-          npx playwright test tests/e2e/calculator.spec.js --reporter=line
+          npx playwright test tests/e2e/calculator.spec.js tests/e2e/quote.spec.js --reporter=line
 
       - name: Report missing Pages deployment permission
         if: github.ref == 'refs/heads/integration/saas-order-hardening-v2' && steps.deploy-preview.outcome == 'skipped'
