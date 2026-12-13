@@ -24,5 +24,7 @@ jobs:
         run: npm run check:js
       - name: Apply migrations and test tenant isolation
         run: npm run check:schema
+      - name: Verify Cloudflare Preview and Production D1 isolation
+        run: python scripts/check_cloudflare_config.py
       - name: Test API role authorization
         run: npm test
