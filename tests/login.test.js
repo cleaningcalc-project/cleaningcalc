@@ -4,6 +4,14 @@ import { test } from "node:test";
 import { onRequestPost as login } from "../functions/api/auth/login.js";
 import { hashPassword } from "../functions/api/_lib/auth.js";
 
+async function legacyHash(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 100000 }, key, 256);
+  const encode = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("=", "").replaceAll("+", "-").replaceAll("/", "_");
+  return `pbkdf2-sha256$100000${encode(salt)}${encode(new Uint8Array(bits))}`;
+}
+
 function makeDb({ user, attempts = 1 } = {}) {
   const writes = [];
   return {
@@ -129,4 +137,18 @@ test("login applies an account-scoped rate limit independent of the source IP", 
   const cleanupWrites = db.writes.filter((write) => write.sql.includes("DELETE FROM auth_rate_limits"));
   assert.equal(cleanupWrites.length, 1, "expired buckets are pruned once per request during the IP limit check");
   assert.ok(cleanupWrites.every((write) => Number.isInteger(write.values[0])));
+});
+
+test("successful login transparently upgrades a legacy password hash", async () => {
+  const password = "legacy-password-for-login-upgrade";
+  const oldHash = await legacyHash(password);
+  const db = makeDb({ user: { id: "user-legacy", password_hash: oldHash, email_verified_at: 1700000000 } });
+  const response = await login({ request: request({ password }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const upgrade = db.writes.find((write) => write.sql.includes("UPDATE users SET password_hash")) ;
+  assert.ok(upgrade, "legacy hash must be replaced after successful verification");
+  assert.equal(upgrade.values[1], "user-legacy");
+  assert.equal(upgrade.values[2], oldHash);
+  assert.match(upgrade.values[0], /^pbkdf2-sha256\$600000\$/);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 1);
 });
