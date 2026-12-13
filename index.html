@@ -258,6 +258,17 @@ main{padding:24px 0 50px}
 <div class="field"><label for="customerCity">Город</label><input id="customerCity" maxlength="80" placeholder="Город"></div></div>
 <button class="btn" id="createCustomer">Добавить клиента</button><p id="customerStatus" class="success" aria-live="polite"></p>
 </div><div class="card"><h2>Список клиентов</h2><div id="customerList" class="list"><div class="empty">Загрузка клиентской базы...</div></div></div>
+<div class="card" id="customerDetails" style="display:none" aria-live="polite">
+<h2 id="customerDetailsTitle">Карточка клиента</h2>
+<p class="sub" id="customerDetailsMeta"></p>
+<div class="grid2" style="margin-bottom:14px">
+<div><small class="muted">Всего расчётов</small><div id="customerCalculationCount"><b>0</b></div></div>
+<div><small class="muted">Последний расчёт</small><div id="customerLastCalculation">—</div></div>
+</div>
+<div class="section-title">История расчётов клиента</div>
+<div id="customerCalculationList" class="list"><div class="empty">Выберите клиента.</div></div>
+<button class="btn secondary" id="customerDetailsUse" type="button">Создать расчёт для клиента</button>
+</div>
 </section>
 
 <section class="page" id="orders">
@@ -417,6 +428,26 @@ async function loadCloudCustomers(query=''){
  const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query));
  cloudCustomers=data.customers||[];renderCustomers();
 }
+async function loadCustomerDetails(customer){
+ const panel=$('customerDetails');panel.style.display='block';
+ $('customerDetailsTitle').textContent=customer.name||'Карточка клиента';
+ $('customerDetailsMeta').textContent=[customer.phone,customer.city,'Добавлен '+new Date(Number(customer.createdAt)*1000).toLocaleDateString('ru-RU')].filter(Boolean).join(' · ');
+ $('customerCalculationCount').textContent=String(customer.calculationsCount||0);
+ $('customerLastCalculation').textContent=customer.lastCalculationAt?new Date(Number(customer.lastCalculationAt)*1000).toLocaleDateString('ru-RU'):'—';
+ const list=$('customerCalculationList');list.innerHTML='<div class="empty">Загружаем историю...</div>';
+ $('customerDetailsUse').onclick=()=>{selectedCustomerId=customer.id;$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';showPage('calculator');calc();toast('Клиент выбран для расчёта');};
+ try{
+  const data=await apiRequest('/api/calculations?companyId='+encodeURIComponent(currentCompanyId)+'&customerId='+encodeURIComponent(customer.id)+'&limit=50');
+  const rows=data.calculations||[];list.innerHTML='';
+  if(!rows.length){list.innerHTML='<div class="empty">У клиента пока нет сохранённых расчётов.</div>';return;}
+  rows.forEach(item=>{
+   const row=document.createElement('div');row.className='record';const info=document.createElement('div');const title=document.createElement('strong');
+   title.textContent=rub(item.totalAmount)+' · '+({regular:'Поддерживающая',general:'Генеральная',after:'После ремонта'}[item.cleaningType]||item.cleaningType);
+   const meta=document.createElement('small');meta.textContent=[new Date(Number(item.createdAt)*1000).toLocaleString('ru-RU'),item.area+' м²',item.rooms+' комн.',item.bathrooms+' сануз.'].join(' · ');
+   info.append(title,meta);row.append(info);list.append(row);
+  });
+ }catch(error){list.innerHTML='<div class="empty">Не удалось загрузить историю: '+String(error.message||error)+'</div>';}
+}
 function renderCustomers(){
  const box=$('customerList');if(!box)return;box.innerHTML='';
  if(!cloudCustomers.length){box.innerHTML='<div class="empty">Клиентов пока нет. Добавьте первую карточку выше.</div>';return;}
@@ -426,12 +457,13 @@ function renderCustomers(){
   name.textContent=customer.name||'Без имени';meta.textContent=[customer.phone,customer.city,'Расчётов: '+(customer.calculationsCount||0)].filter(Boolean).join(' · ');details.append(name,meta);row.append(details);
   const actions=document.createElement('div');actions.style.display='flex';actions.style.gap='7px';actions.style.flexWrap='wrap';
   const use=document.createElement('button');use.type='button';use.textContent='В расчёт';use.addEventListener('click',()=>{selectedCustomerId=customer.id;$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';showPage('calculator');calc();toast('Клиент выбран для расчёта');});
+  const detailsButton=document.createElement('button');detailsButton.type='button';detailsButton.textContent='Карточка';detailsButton.addEventListener('click',()=>loadCustomerDetails(customer));
   const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';edit.addEventListener('click',async()=>{
    const n=prompt('Имя клиента:',customer.name||'');if(n===null)return;const p=prompt('Телефон:',customer.phone||'');if(p===null)return;const city=prompt('Город:',customer.city||'');if(city===null)return;edit.disabled=true;
    try{await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,name:n,phone:p,city})});await loadCloudCustomers($('customerSearch').value);toast('Карточка клиента обновлена');}
    catch(error){toast('Не удалось обновить клиента: '+error.message);edit.disabled=false;}
   });
-  actions.append(use,edit);row.append(actions);box.append(row);
+  actions.append(detailsButton,use,edit);row.append(actions);box.append(row);
  });
 }
 const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
