@@ -22,7 +22,7 @@ test("public quote renders customer data as text and exposes only company contac
   });
 
   await page.goto(previewUrl + "/quote.html?t=" + "a".repeat(43), { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("10 550 ₽").or(page.getByText("10 550 ₽"))).toBeVisible();
+  await expect(page.locator(".total strong")).toHaveText(/10\\s?550 ₽/);
   await expect(page.getByText("<script>window.quoteXss=1</script>")).toBeVisible();
   await expect(page.locator("img[src=x]")).toHaveCount(0);
   await expect(page.locator("script")).toHaveCount(1);
