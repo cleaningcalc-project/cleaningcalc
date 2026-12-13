@@ -40,5 +40,5 @@ export async function onRequestPost({ request, env }) {
   ).bind(id, companyId, calculationId, tokenHash, expiresAt, user.id).run();
 
   const origin = new URL(request.url).origin;
-  return json({ ok: true, url: `${origin}/quote.html?t=${encodeURIComponent(token)}`, expiresAt, validDays }, 201);
+  return json({ ok: true, id, url: `${origin}/quote.html?t=${encodeURIComponent(token)}`, expiresAt, validDays }, 201);
 }
