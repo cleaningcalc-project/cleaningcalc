@@ -66,6 +66,18 @@ Do not merge PR #3 or change Production branch, bindings, secrets or D1 until:
 - Password hashing has been upgraded from the Preview compatibility workaround and reviewed.
 - A final review confirms that Production still points to the intended Production D1 and branch.
 
+## Operational blocker: Cloudflare Pages deployment credential
+
+The existing GitHub Actions secret `CLOUDFLARE_API_TOKEN` can verify and apply the isolated Preview D1 migrations, but the same token is not authorized to read/deploy the Cloudflare Pages project. Wrangler returned Cloudflare API authentication error 10000 for `/accounts/<account>/pages/projects/cleaningcalc`. No deployment was performed by that attempt.
+
+The integration pipeline now separates D1 and Pages credentials:
+- `CLOUDFLARE_API_TOKEN` remains the D1 migration token.
+- `CLOUDFLARE_PAGES_API_TOKEN` is the optional Pages deployment token. It must have Cloudflare Pages Edit permission for the account/project.
+- When the Pages token is absent, the workflow reports a warning and skips Preview deployment and browser E2E rather than repeatedly failing or implying that the site was updated.
+- When configured, Wrangler deploys only the explicit non-production branch `integration/saas-order-hardening-v2`; the Pages project production branch remains `main`. The Wrangler Pages configuration selects the Preview D1 binding for non-production branch deployments.
+
+To enable the automated Preview deployment, create a Cloudflare API token with the required Pages Edit permission and save it in GitHub repository Actions secrets as `CLOUDFLARE_PAGES_API_TOKEN`. Never paste the token into chat or commit it to the repository.
+
 ## Operational blocker: backup and restore evidence
 
 The repository does not currently define a scheduled D1 backup/export workflow, a retention policy, or an automated restore drill. This is a repository finding only; it does not prove that no backup or Time Travel configuration exists in the Cloudflare account.
