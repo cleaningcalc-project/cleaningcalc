@@ -523,6 +523,8 @@ function openCustomerEditor(customer){
    const updated={...customer,name:name||null,phone:phone||null,city:city||null};
    const index=cloudCustomers.findIndex(item=>item.id===customer.id);
    if(index>=0)cloudCustomers[index]={...cloudCustomers[index],...updated};
+   const optionIndex=orderCustomerOptions.findIndex(item=>item.id===customer.id);
+   if(optionIndex>=0)orderCustomerOptions[optionIndex]={...orderCustomerOptions[optionIndex],...updated};
    dialog.close();renderCustomers();renderOrderCustomerOptions();
    if($('customerDetails').style.display!=='none' && $('customerDetailsTitle').textContent===(customer.name||'Карточка клиента'))await loadCustomerDetails(updated);
    toast('Карточка клиента обновлена');
