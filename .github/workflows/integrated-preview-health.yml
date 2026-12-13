@@ -80,7 +80,7 @@ jobs:
           # content marker instead of treating an old HTTP 200 as a fresh deploy.
           quote_page_ready=false
           for attempt in $(seq 1 30); do
-            quote_page_code=$(curl --location --silent --show-error --max-time 15 \
+            quote_page_code=$(curl --location --silent --show-error --max-time 5 \
               --output /tmp/quote.html --write-out '%{http_code}' "$PREVIEW_URL/quote.html" || true)
             if [ "$quote_page_code" = "200" ] && grep -Fq '<title>Смета на уборку — КлинингКальк</title>' /tmp/quote.html; then
               quote_page_ready=true
