@@ -193,6 +193,7 @@ dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--li
 
 <section class="page" id="cabinet">
 <div class="notice" id="storageNotice">Это локальная демонстрационная версия кабинета. Данные сохраняются только в этом браузере на этом устройстве. Для облачной работы войдите в аккаунт.</div>
+<div class="card" id="onboardingCard" style="display:none"><h2>Запуск вашей компании</h2><p class="sub">Короткий план, чтобы начать работать в КлинингКальк.</p><div id="onboardingProgress" class="note" aria-live="polite"></div><div id="onboardingSteps" class="list"></div></div>
 
 <div class="card">
 <h2>Профиль компании</h2>
@@ -355,6 +356,8 @@ let currentUser=null;
 let currentCompanyId=null;
 let currentRole=null;
 let cloudCompanies=[];
+let cloudTeamMemberCount=0;
+let cloudPendingInviteCount=0;
 let cloudCustomers=[];
 let selectedCustomerId=null;
 
@@ -788,6 +791,9 @@ async function loadCloudTeam(){
  box.innerHTML='<div class="empty">Загружаем сотрудников...</div>';
  try{
   const data=await apiRequest('/api/team/members?companyId='+encodeURIComponent(currentCompanyId));
+  cloudTeamMemberCount=(data.members||[]).length;
+  cloudPendingInviteCount=(data.invitations||[]).length;
+  renderOnboardingChecklist();
   box.innerHTML='';
   const heading=document.createElement('strong'); heading.textContent='Участники компании ('+(data.members||[]).length+')'; box.append(heading);
   (data.members||[]).forEach(member=>{
@@ -843,6 +849,41 @@ async function loadCloudTeam(){
  }catch(error){box.innerHTML='';const msg=document.createElement('div');msg.className='empty';msg.textContent='Не удалось загрузить список сотрудников: '+String(error.message||error);box.append(msg);}
 }
 
+function renderOnboardingChecklist(){
+ const card=$('onboardingCard');if(!card||!cloudMode||!['owner','administrator'].includes(currentRole))return;
+ const profileReady=Boolean(settings.profile.company.trim()&&settings.profile.phone.trim()&&settings.profile.city.trim());
+ const steps=[
+  {done:profileReady,title:'Заполнить профиль компании',detail:'Название, телефон и город попадут в предложения клиентам.',page:'cabinet',action:'Настроить профиль'},
+  {done:history.length>0,title:'Сделать первый расчёт',detail:'Рассчитайте стоимость уборки и сохраните её в облачной истории.',page:'calculator',action:'Открыть калькулятор'},
+  {done:cloudCustomers.length>0,title:'Добавить первого клиента',detail:'Сохраняйте контакты и историю обращений в одной базе.',page:'customers',action:'Открыть клиентов'},
+  {done:cloudOrders.length>0,title:'Создать первый заказ',detail:'Назначьте дату, адрес и исполнителя для выполнения уборки.',page:'orders',action:'Открыть заказы'},
+  {done:cloudTeamMemberCount>1||cloudPendingInviteCount>0,title:'Пригласить сотрудника',detail:'Сотрудники получат собственные аккаунты с доступом по ролям.',page:'cabinet',action:'Пригласить сотрудника'}
+ ];
+ const completed=steps.filter(step=>step.done).length;
+ $('onboardingProgress').textContent='Выполнено '+completed+' из '+steps.length+' шагов';
+ const list=$('onboardingSteps');list.innerHTML='';
+ steps.forEach(step=>{
+  const row=document.createElement('div');row.className='record';row.style.alignItems='center';row.style.gap='12px';
+  const info=document.createElement('div');info.style.flex='1';
+  const title=document.createElement('strong');title.textContent=(step.done?'✓ ':'○ ')+step.title;
+  const detail=document.createElement('small');detail.textContent=step.detail;
+  info.append(title,detail);row.append(info);
+  if(!step.done){
+   const button=document.createElement('button');button.type='button';button.textContent=step.action;
+   button.addEventListener('click',()=>{
+    if(step.title==='Пригласить сотрудника'){
+     showPage('cabinet');$('inviteEmail')?.focus();$('inviteEmail')?.scrollIntoView({behavior:'smooth',block:'center'});
+    }else if(step.title==='Заполнить профиль компании'){
+     showPage('cabinet');$('company')?.focus();
+    }else showPage(step.page);
+   });
+   row.append(button);
+  }
+  list.append(row);
+ });
+ card.style.display=completed===steps.length?'none':'block';
+}
+
 async function initializeCloudSession(){
 try{
 const data=await apiRequest('/api/auth/me');
@@ -880,11 +921,13 @@ if(!selected||selected.companyId===currentCompanyId)return;
 window.location.assign('/?companyId='+encodeURIComponent(selected.companyId));
 });
 await loadCloudSettings();
+renderOnboardingChecklist();
 try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
 try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
 try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
 if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
+renderOnboardingChecklist();
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
@@ -1346,6 +1389,7 @@ store('ck_settings',nextSettings);
 }
 
 settings=nextSettings;
+renderOnboardingChecklist();
 $('settingsStatus').textContent=cloudMode
 ?'Настройки компании сохранены в облаке.'
 :'Настройки сохранены на этом устройстве.';
