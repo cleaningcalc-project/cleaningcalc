@@ -160,3 +160,17 @@ Migration design requirements before any rollout:
 6. Production rollout requires a backup/restore rehearsal, Preview end-to-end account lifecycle tests and a documented rollback path. Existing password hashes must remain verifiable throughout rollout.
 
 References reviewed: OWASP Password Storage Cheat Sheet; Cloudflare Workers WebAssembly and resource-limit documentation; `hash-wasm` upstream package documentation; `@noble/hashes` Argon2 documentation. These sources establish candidate capabilities and platform constraints, not that any candidate has been validated in this application.
+
+
+## Release candidate validation — 2026-12-14
+
+The unified release candidate is tracked in draft PR #17. Its current head is `6f72098768ca41135f4265c1ac4c1b14b7f0cdad`. The following GitHub Actions checks completed successfully on that head:
+
+- `Validate SaaS foundation`: JavaScript syntax, migrations/schema and tenant-isolation checks, Cloudflare Preview/Production D1 separation, and API role-authorization tests.
+- `Product checks`: JavaScript, HTML and database-schema checks.
+- `Preview D1 smoke test`: isolated Preview D1 health, authentication-page/API routing and calculator homepage checks.
+- `Release candidate browser tests`: 3 Playwright tests passed against the release-candidate Preview (guest calculator pricing/window quantity; public quote safe text rendering and company phone link; unavailable state for expired/revoked quote).
+
+Important test boundary: the public-quote browser tests stub the public quote API response. They validate browser rendering and client-side safety, but do not prove that a real stored quote token can be created, opened, expired or revoked against D1. The current browser suite also does not exercise a complete authenticated registration/email-verification/login/logout/reset/invitation lifecycle. Those remain explicit release gates.
+
+The release candidate remains a draft PR. No changes were made to `main`, Production Pages configuration, Production D1 or Production secrets by these checks. Do not treat green CI or Preview health as authorization to release.
