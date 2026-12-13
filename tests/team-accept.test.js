@@ -14,6 +14,7 @@ function makeDb({ validInvitation = true } = {}) {
         sql,
         bind(...args) { return statement; },
         async first() {
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM invitations")) {
             return validInvitation
@@ -22,6 +23,7 @@ function makeDb({ validInvitation = true } = {}) {
           }
           return null;
         },
+        async run() { return { success: true, meta: { changes: 1 } }; },
       };
       return statement;
     },
