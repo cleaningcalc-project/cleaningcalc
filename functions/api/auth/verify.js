@@ -1,8 +1,11 @@
-import { json, sameOrigin, readJson, sha256, createSession, sessionCookie } from "../_lib/auth.js";
+import { json, sameOrigin, readJson, sha256, createSession, sessionCookie, rateLimit } from "../_lib/auth.js";
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  if (!(await rateLimit(env.DB, request, "email-verification", 30, 900))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
 
   const body = await readJson(request);
   const token = typeof body?.token === "string" ? body.token.trim() : "";

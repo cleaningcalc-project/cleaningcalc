@@ -66,6 +66,18 @@ Do not merge PR #3 or change Production branch, bindings, secrets or D1 until:
 - Password hashing has been upgraded from the Preview compatibility workaround and reviewed.
 - A final review confirms that Production still points to the intended Production D1 and branch.
 
+## Operational blocker: Cloudflare Pages deployment credential
+
+The existing GitHub Actions secret `CLOUDFLARE_API_TOKEN` can verify and apply the isolated Preview D1 migrations, but the same token is not authorized to read/deploy the Cloudflare Pages project. Wrangler returned Cloudflare API authentication error 10000 for `/accounts/<account>/pages/projects/cleaningcalc`. No deployment was performed by that attempt.
+
+The integration pipeline now separates D1 and Pages credentials:
+- `CLOUDFLARE_API_TOKEN` remains the D1 migration token.
+- `CLOUDFLARE_PAGES_API_TOKEN` is the optional Pages deployment token. It must have Cloudflare Pages Edit permission for the account/project.
+- When the Pages token is absent, the workflow reports a warning and skips Preview deployment and browser E2E rather than repeatedly failing or implying that the site was updated.
+- When configured, Wrangler deploys only the explicit non-production branch `integration/saas-order-hardening-v2`; the Pages project production branch remains `main`. The Wrangler Pages configuration selects the Preview D1 binding for non-production branch deployments.
+
+To enable the automated Preview deployment, create a Cloudflare API token with the required Pages Edit permission and save it in GitHub repository Actions secrets as `CLOUDFLARE_PAGES_API_TOKEN`. Never paste the token into chat or commit it to the repository.
+
 ## Operational blocker: backup and restore evidence
 
 The repository does not currently define a scheduled D1 backup/export workflow, a retention policy, or an automated restore drill. This is a repository finding only; it does not prove that no backup or Time Travel configuration exists in the Cloudflare account.
@@ -82,7 +94,20 @@ A successful local SQLite migration test is not a backup, and a healthy /api/hea
 
 ## Migration rollout note
 
-The current working branch adds migrations 0008 and 0009. They are included in local SQLite CI checks, but this does not prove they have been applied to the remote Preview D1 database. Apply them only to the dedicated Preview database after confirming its identity, then test payment retry behavior there. Do not apply them to Production as part of this review.
+As of 2026-12-13, GitHub Actions run #100 successfully applied and verified migrations 0008–0013 against the dedicated Preview D1 database `cleaningcalc-v2-preview` (database ID `96778c5f-91bb-42ef-ba82-c03cb024cf5a`). The workflow is explicitly restricted to this Preview database and does not target Production. The successful migration job is not a substitute for application-level end-to-end testing of payments, quote creation, revocation and expiry. Production migrations remain unapplied.
+
+## Integration Preview deployment evidence
+
+As of 2026-12-13, commit `b5d5d29fc765135c519cfbc32f982d5518ad96f9` was deployed successfully to the non-production Pages branch alias:
+`https://integration-saas-order-harde-a23l.cleaningcalc.pages.dev`.
+
+The deployment workflow verified:
+- Preview D1 health returned HTTP 200 with `{"ok":true,"database":"connected"}`.
+- Authentication page, calculator route, unauthenticated session response and public quote route smoke checks passed.
+- Playwright browser checks passed: guest calculator pricing/window quantity, public quote safe text rendering/company phone link, and expired/revoked quote unavailable state (3 tests passed).
+- The earlier browser run exposed a phone-link sanitizer defect; `quote.html` was fixed and the subsequent deployment passed all three browser tests.
+
+This evidence applies only to the integration Preview. It is not a Production release, full account lifecycle test, multi-tenant live-account test, or security certification. Production branch and Production D1 were not changed by this deployment.
 
 ## Email sender evidence must be reconfirmed
 
@@ -99,3 +124,39 @@ A restrictive Content-Security-Policy has deliberately not been added yet: the c
 ## Authenticated write throttling
 
 Order creation/updates and payment creation/reversal now use the existing D1-backed rate-limit helper. Limits are scoped by company and authenticated user (not only by IP): up to 60 write requests per 15-minute window for each user in each company. Exceeding the limit returns HTTP 429 `too_many_requests`. This reduces accidental loops and abusive repeated writes while leaving ordinary read-only calendar/finance refreshes unaffected. It is an application-level control, not a substitute for edge-level DDoS protection; distributed abuse across many legitimate accounts and database contention still require monitoring.
+
+
+## Invitation acceptance abuse controls — 2026-12-13
+
+Commit `a7ed750f81fe1ca386c5425fc1954c9c1ee4c139` adds separate D1-backed request limits to team invitation acceptance: 30 requests per source IP and 15 requests per authenticated account per 15-minute window. The account bucket is independent of IP to reduce distributed guessing attempts. Automated API authorization tests cover both limits and the existing invitation acceptance/role-preservation behavior.
+
+GitHub Actions validation run `49144855692` completed successfully: JavaScript syntax, migration/tenant-isolation checks, Cloudflare D1 environment separation and API role authorization all passed. Preview workflow run `49144855687` also completed successfully, applying the Preview migrations, deploying the integration branch, verifying the Preview endpoint and passing browser E2E. These results apply to the isolated Preview environment only; Production was not changed.
+
+
+## Password hash parser hardening — 2026-12-13
+
+Commit `e2666b9129c4035430d2d86ef2c0ee6223b7cf5b` tightens parsing of the existing Preview PBKDF2 hash format: exact component count and algorithm/work-factor text, canonical base64url character and length checks, and decoded salt/digest length checks. Malformed or oversized stored values fail closed before any session is created. Commit `e027ef5d13b35daa711f98edc49cf16ed4bb3f67` adds malformed-format login tests.
+
+GitHub Actions validation run `49145519498` completed successfully, including all API role authorization tests. Preview workflow run `49145519495` completed successfully, including isolated Preview migrations, deployment, health verification and browser E2E. These runs validate the branch state through the password-hash parser changes; they do not upgrade the underlying PBKDF2 work factor or establish Production readiness.
+
+
+## Password KDF implementation assessment — 2026-12-13
+
+The existing production-path candidate remains PBKDF2-HMAC-SHA-256 at 100,000 iterations. This is below the OWASP PBKDF2 recommendation and is not considered a final password-storage configuration. No KDF dependency or authentication behavior was changed as part of this assessment.
+
+Candidate review:
+- `@noble/hashes` is an actively maintained, MIT-licensed cryptography library with an independent audit claim and Cloudflare Workers compatibility. Its Argon2 implementation is pure JavaScript; the project explicitly warns that JavaScript Argon2 is materially slower than native implementations due to 64-bit arithmetic limitations. It is not selected for production without a real Workers CPU benchmark at OWASP parameters.
+- `hash-wasm` provides Argon2id v1.3 in a small bundled WebAssembly module and publishes source/build information and algorithm tests. A Cloudflare-specific fork advertises very low timings only with deliberately weak Argon2 parameters (memory 16 KiB, 4 iterations in the example), which are not suitable password-storage settings and cannot be used as evidence for OWASP-strength parameters. The upstream package still requires a Preview runtime benchmark, pinned-version/source review and test-vector verification before adoption.
+- A separate Argon2 service Worker benchmark reports approximately 236 ms median for Argon2id at 64 MiB on Workers Paid. This is useful operational evidence, not an independent security audit or a benchmark of this application's code path.
+
+Decision: do not introduce a custom cryptographic implementation or weaken Argon2 parameters to fit an unmeasured CPU budget. The next implementation spike must pin an upstream `hash-wasm` release, verify its published source and license, run official Argon2id test vectors, and benchmark hash/verify in the actual isolated Preview Worker using at least the OWASP baseline (19 MiB, t=2, p=1). Record CPU time, wall time, memory behavior and error rates. If the Preview plan cannot safely sustain the target, evaluate a separately isolated password-hashing Worker/service binding or a plan change; do not silently downgrade parameters.
+
+Migration design requirements before any rollout:
+1. Keep verification support for existing canonical `pbkdf2-sha256$100000$...` hashes.
+2. New registrations and password resets use the selected modern KDF only after the Preview benchmark and test vectors pass.
+3. On successful login with a legacy PBKDF2 hash, rehash the password and atomically update the stored hash; session creation must happen only after the rehash succeeds or a clearly documented safe fallback is implemented.
+4. The parser must strictly allowlist algorithms, versions, parameter bounds, salt length and digest length. Parameters read from the database must never trigger unbounded memory or CPU work.
+5. Cover registration, login, reset, invitation registration, legacy migration, malformed encodings, concurrent login upgrades and session revocation with tests.
+6. Production rollout requires a backup/restore rehearsal, Preview end-to-end account lifecycle tests and a documented rollback path. Existing password hashes must remain verifiable throughout rollout.
+
+References reviewed: OWASP Password Storage Cheat Sheet; Cloudflare Workers WebAssembly and resource-limit documentation; `hash-wasm` upstream package documentation; `@noble/hashes` Argon2 documentation. These sources establish candidate capabilities and platform constraints, not that any candidate has been validated in this application.

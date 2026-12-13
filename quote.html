@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Смета на уборку от клининговой компании">
+<meta name="robots" content="noindex,nofollow">
+<title>Смета на уборку — КлинингКальк</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172b27;background:#f3f7f5;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;padding:32px 16px}.wrap{max-width:680px;margin:auto}.brand{font-size:13px;font-weight:800;letter-spacing:.12em;color:#16805f;margin:8px 0 18px}.card{background:#fff;border:1px solid #e3ebe7;border-radius:22px;padding:clamp(22px,5vw,38px);box-shadow:0 16px 48px #17382b0c}.eyebrow{font-size:11px;font-weight:800;letter-spacing:.12em;color:#72827b}.title{font-size:clamp(27px,6vw,36px);letter-spacing:-.04em;margin:10px 0 6px}.muted{color:#718078;font-size:14px;line-height:1.55}.total{margin:25px 0;padding:22px;border-radius:16px;background:#edf7f1}.total span{display:block;color:#567268;font-size:12px;font-weight:700;letter-spacing:.08em}.total strong{display:block;font-size:clamp(34px,8vw,46px);letter-spacing:-.04em;margin-top:5px}.row{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid #edf1ef;font-size:14px}.row span:first-child{color:#687970}.row strong{text-align:right}.section{font-size:15px;margin:26px 0 4px}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}.btn{border:0;border-radius:12px;padding:13px 18px;font-weight:700;font-size:14px;cursor:pointer;background:#147957;color:white}.btn.secondary{background:#edf3ef;color:#24463a}.footer{font-size:12px;color:#829088;margin:18px 4px;line-height:1.6}.error{padding:24px;border-radius:14px;background:#fff2ef;color:#9c3d2c}.hidden{display:none}@media print{body{padding:0;background:#fff}.card{box-shadow:none;border:0}.actions,.footer{display:none}}
+</style>
+</head>
+<body><main class="wrap"><div class="brand">КЛИНИНГКАЛЬК</div><section class="card" id="content"><div class="eyebrow">ПЕРСОНАЛЬНОЕ ПРЕДЛОЖЕНИЕ</div><h1 class="title">Загружаем смету…</h1><p class="muted">Пожалуйста, подождите.</p></section><p class="footer">Смета сформирована в сервисе КлинингКальк. Итоговая стоимость может уточняться после согласования объёма и условий работ.</p></main>
+<script>
+const root=document.getElementById("content");
+const money=value=>new Intl.NumberFormat("ru-RU").format(Number(value)||0)+" ₽";
+const labels={regular:"Поддерживающая уборка",general:"Генеральная уборка",after:"Уборка после ремонта"};
+const extras={windows:"Мытьё окон",fridge:"Мытьё холодильника",oven:"Мытьё духовки",balcony:"Уборка балкона",ironing:"Глажка",supplies:"Расходные материалы"};
+function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node}
+function row(parent,label,value){const r=el("div","row");r.append(el("span","",label),el("strong","",value));parent.append(r)}
+async function load(){
+ const token=new URLSearchParams(location.search).get("t")||"";
+ if(!token){root.replaceChildren(el("div","error","Ссылка на смету недействительна или неполная."));return}
+ try{
+  const response=await fetch("/api/quotes/public?t="+encodeURIComponent(token),{headers:{Accept:"application/json"}});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error==="quote_not_found"?"Смета не найдена, срок действия ссылки истёк или ссылка была отозвана.":"Не удалось загрузить смету.");
+  const q=data.quote,c=data.company,client=data.client;
+  root.replaceChildren();
+  root.append(el("div","eyebrow","ПЕРСОНАЛЬНОЕ ПРЕДЛОЖЕНИЕ"));
+  root.append(el("h1","title","Смета на уборку"));
+  root.append(el("p","muted",[c.name,c.city].filter(Boolean).join(" · ")||"Клининговая компания"));
+  const total=el("div","total");total.append(el("span","","ИТОГОВАЯ СТОИМОСТЬ"),el("strong","",money(q.totalAmount)));root.append(total);
+  root.append(el("h2","section","Параметры уборки"));
+  row(root,"Тип уборки",labels[q.type]||"Уборка");
+  row(root,"Площадь",q.area+" м²");row(root,"Комнаты",String(q.rooms));row(root,"Санузлы",String(q.bathrooms));
+  if(q.windowsCount)row(root,"Окна",String(q.windowsCount));
+  root.append(el("h2","section","Расчёт стоимости"));
+  row(root,"Основная уборка",money(q.baseAmount));
+  for(const item of q.extras||[])row(root,(extras[item.key]||item.key)+" × "+item.quantity,money(item.amount));
+  if(q.adjustmentAmount)row(root,"Дополнительные работы",money(q.adjustmentAmount));
+  if(client.name||client.city){root.append(el("h2","section","Данные клиента"));if(client.name)row(root,"Клиент",client.name);if(client.city)row(root,"Город",client.city)}
+  if(c.phone||c.city){root.append(el("h2","section","Контакты компании"));if(c.phone)row(root,"Телефон",c.phone);if(c.city)row(root,"Город",c.city)}
+  const actions=el("div","actions");const print=el("button","btn","Сохранить / распечатать");print.type="button";print.addEventListener("click",()=>window.print());actions.append(print);
+  if(c.phone){const call=el("a","btn secondary","Связаться");call.href="tel:"+c.phone.replace(/[^+\d]/g,"");actions.append(call)}
+  root.append(actions);
+  const date=new Date(q.expiresAt*1000).toLocaleDateString("ru-RU");root.append(el("p","muted","Предложение действительно до "+date+"."));
+ }catch(error){root.replaceChildren(el("div","error",error.message||"Не удалось загрузить смету."))}
+}
+load();
+</script></body></html>

@@ -1,5 +1,5 @@
 import {
-  json, sameOrigin, readJson, verifyPassword, createSession, sessionCookie, rateLimit
+  json, sameOrigin, readJson, verifyPassword, hashPassword, configuredPasswordIterations, createSession, sessionCookie, rateLimit
 } from "../_lib/auth.js";
 
 export async function onRequestPost({ request, env }) {
@@ -33,6 +33,14 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "email_not_verified" }, 403);
   }
 
+  // Upgrade legacy hashes only after a successful password check. Compare-and-swap
+  // prevents a concurrent password reset from being overwritten by this login.
+  if (configuredPasswordIterations(env) > 100000 && user.password_hash.startsWith("pbkdf2-sha256$100000$")) {
+    const upgradedHash = await hashPassword(password, configuredPasswordIterations(env));
+    await env.DB.prepare(
+      "UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ? AND password_hash = ?"
+    ).bind(upgradedHash, user.id, user.password_hash).run();
+  }
   const token = await createSession(env.DB, user.id);
   return json(
     { ok: true, message: "Вход выполнен." },

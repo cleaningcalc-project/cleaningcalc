@@ -1,0 +1,104 @@
+name: Apply calculation snapshot migration to Preview D1
+
+on:
+  push:
+    branches:
+      - fix/calculation-contact-snapshots
+      - integration/saas-order-hardening-v2
+      - feature/public-quote-links
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+      CLOUDFLARE_D1_DATABASE_ID: "96778c5f-91bb-42ef-ba82-c03cb024cf5a"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply Preview ledger, idempotency and public quote-link migrations 0008–0013 to the verified Preview database only
+        run: node scripts/apply_preview_integrated_migrations.mjs
+
+      - name: Deploy the integration branch to the isolated Cloudflare Pages Preview
+        id: deploy-preview
+        if: github.ref == 'refs/heads/integration/saas-order-hardening-v2' && env.CLOUDFLARE_PAGES_API_TOKEN != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+        run: |
+          npx --yes wrangler@4.173.1 pages deploy . \
+            --project-name=cleaningcalc \
+            --branch=integration/saas-order-hardening-v2 \
+            --commit-hash="$GITHUB_SHA" \
+            --commit-message="Integration Preview $GITHUB_SHA" | tee /tmp/pages-deploy.log
+
+          preview_url=$(sed -n 's/^✨ Deployment alias URL: //p' /tmp/pages-deploy.log | tail -n 1)
+          if [ -z "$preview_url" ]; then
+            echo "Wrangler did not return a deployment alias URL."
+            exit 1
+          fi
+          echo "preview_url=$preview_url" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the deployed integration Preview
+        if: github.ref == 'refs/heads/integration/saas-order-hardening-v2' && steps.deploy-preview.outcome == 'success'
+        env:
+          PREVIEW_URL: ${{ steps.deploy-preview.outputs.preview_url }}
+        run: |
+          for attempt in $(seq 1 12); do
+            health_code=$(curl --silent --show-error --max-time 5 --output /tmp/health.json --write-out '%{http_code}' "$PREVIEW_URL/api/health" || true)
+            health_body=$(cat /tmp/health.json 2>/dev/null || true)
+            if [ "$health_code" = "200" ] && printf '%s' "$health_body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' && printf '%s' "$health_body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
+              echo "Preview D1 health passed: $health_body"
+              break
+            fi
+            if [ "$attempt" = "12" ]; then echo "Preview health failed: HTTP $health_code; $health_body"; exit 1; fi
+            sleep 2
+          done
+
+          page_code=$(curl --location --silent --show-error --max-time 10 --output /tmp/auth.html --write-out '%{http_code}' "$PREVIEW_URL/auth.html")
+          if [ "$page_code" != "200" ]; then echo "Auth page failed: HTTP $page_code"; exit 1; fi
+          for expected in 'Личный кабинет' 'id="authControls"' 'id="account"' 'function renderAccount(data)' 'Выйти из аккаунта'; do
+            if ! grep -Fq "$expected" /tmp/auth.html; then echo "Auth page missing: $expected"; exit 1; fi
+          done
+
+          root_code=$(curl --location --silent --show-error --max-time 10 --output /tmp/home.html --write-out '%{http_code}' "$PREVIEW_URL/")
+          if [ "$root_code" != "200" ] || ! grep -Fq 'id="calculator"' /tmp/home.html; then echo "Calculator page failed: HTTP $root_code"; exit 1; fi
+
+          api_code=$(curl --silent --show-error --max-time 10 --output /tmp/auth-me.json --write-out '%{http_code}' "$PREVIEW_URL/api/auth/me")
+          api_body=$(cat /tmp/auth-me.json 2>/dev/null || true)
+          if [ "$api_code" != "401" ] || ! printf '%s' "$api_body" | grep -Eq '"authenticated"[[:space:]]*:[[:space:]]*false'; then echo "Unauthenticated session check failed: HTTP $api_code; $api_body"; exit 1; fi
+
+          quote_ready=false
+          for attempt in $(seq 1 12); do
+            quote_code=$(curl --location --silent --show-error --max-time 5 --output /tmp/quote.html --write-out '%{http_code}' "$PREVIEW_URL/quote.html" || true)
+            if [ "$quote_code" = "200" ] && grep -Fq '<title>Смета на уборку — КлинингКальк</title>' /tmp/quote.html; then quote_ready=true; break; fi
+            if [ "$attempt" != "12" ]; then sleep 2; fi
+          done
+          if [ "$quote_ready" != "true" ]; then echo "Quote page asset is missing or stale:"; head -c 1000 /tmp/quote.html || true; exit 1; fi
+
+          public_code=$(curl --silent --show-error --max-time 10 --output /tmp/public-quote.json --write-out '%{http_code}' "$PREVIEW_URL/api/quotes/public?t=invalid-preview-smoke-token-000000000000000000000000000000000000000000")
+          public_body=$(cat /tmp/public-quote.json 2>/dev/null || true)
+          if [ "$public_code" != "404" ] || ! printf '%s' "$public_body" | grep -Fq '"quote_not_found"'; then echo "Public quote API failed: HTTP $public_code; $public_body"; exit 1; fi
+          echo "Deployed integration Preview health, calculator, auth dashboard and public quote routing passed."
+
+      - name: Run real browser calculator E2E
+        if: github.ref == 'refs/heads/integration/saas-order-hardening-v2' && steps.deploy-preview.outcome == 'success'
+        env:
+          PREVIEW_URL: ${{ steps.deploy-preview.outputs.preview_url }}
+        run: |
+          npm install --no-save --no-package-lock @playwright/test@1.65.2
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/calculator.spec.js tests/e2e/quote.spec.js --reporter=line
+
+      - name: Report missing Pages deployment permission
+        if: github.ref == 'refs/heads/integration/saas-order-hardening-v2' && steps.deploy-preview.outcome == 'skipped'
+        run: |
+          echo "::warning::Preview deployment and browser E2E were skipped. Add a GitHub Actions secret CLOUDFLARE_PAGES_API_TOKEN with Cloudflare Pages Edit permission to enable them."

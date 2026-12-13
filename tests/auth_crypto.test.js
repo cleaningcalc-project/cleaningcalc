@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { hashPassword, verifyPassword } from "../functions/api/_lib/auth.js";
+import { hashPassword, verifyPassword, configuredPasswordIterations } from "../functions/api/_lib/auth.js";
 
 test("password hashes use the Cloudflare Workers-supported PBKDF2 iteration count", async () => {
   const password = "a-secure-test-password-2026";
@@ -19,4 +19,23 @@ test("password hashes use the Cloudflare Workers-supported PBKDF2 iteration coun
 test("password verification rejects hashes above the Workers PBKDF2 limit safely", async () => {
   const legacyUnsupported = "pbkdf2-sha256$310000$c2FsdA$ZGlnaWVzdA";
   assert.equal(await verifyPassword("any-password", legacyUnsupported), false);
+});
+
+
+test("600,000-iteration hashes verify while legacy 100,000-iteration hashes remain supported", async () => {
+  const password = "another-secure-test-password-2026";
+  const legacy = await hashPassword(password, 100000);
+  const strong = await hashPassword(password, 600000);
+  assert.equal(legacy.split("$")[1], "100000");
+  assert.equal(strong.split("$")[1], "600000");
+  assert.equal(await verifyPassword(password, legacy), true);
+  assert.equal(await verifyPassword(password, strong), true);
+  assert.equal(await verifyPassword("wrong-password", strong), false);
+});
+
+test("strong work factor is opt-in and accepts only the approved value", () => {
+  assert.equal(configuredPasswordIterations({}), 100000);
+  assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "100000" }), 100000);
+  assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "600000" }), 600000);
+  assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "999999" }), 100000);
 });
