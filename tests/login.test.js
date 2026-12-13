@@ -130,3 +130,25 @@ test("login applies an account-scoped rate limit independent of the source IP", 
   assert.equal(cleanupWrites.length, 1, "expired buckets are pruned once per request during the IP limit check");
   assert.ok(cleanupWrites.every((write) => Number.isInteger(write.values[0])));
 });
+
+
+test("malformed password hash encodings are rejected safely", async () => {
+  const malformed = [
+    null,
+    "pbkdf2-sha256$100000$short$short",
+    "pbkdf2-sha256$100000$c2FsdA$" + "A".repeat(43),
+    "pbkdf2-sha256$100000$" + "A".repeat(22) + "$" + "A".repeat(43) + "$extra",
+    "pbkdf2-sha256$0100000$" + "A".repeat(22) + "$" + "A".repeat(43),
+    "pbkdf2-sha256$100000$" + "A".repeat(21) + "$" + "A".repeat(43),
+    "pbkdf2-sha256$100000$" + "A".repeat(22) + "$" + "A".repeat(42) + "!",
+  ];
+  for (const passwordHash of malformed) {
+    const db = makeDb({
+      user: { id: "user-1", password_hash: passwordHash, email_verified_at: 1700000000 },
+    });
+    const response = await login({ request: request(), env: { DB: db } });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "invalid_credentials" });
+    assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
+  }
+});
