@@ -25,7 +25,7 @@ jobs:
         env:
           PREVIEW_URL: https://integration-saas-order-harde.cleaningcalc.pages.dev
         run: |
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 30); do
             http_code=$(curl --silent --show-error --max-time 10 \
               --output /tmp/health.json --write-out '%{http_code}' \
               "$PREVIEW_URL/api/health" || true)
@@ -36,12 +36,12 @@ jobs:
               echo "Integrated Preview D1 health passed: $body"
               break
             fi
-            if [ "$attempt" = "60" ]; then
-              echo "Integrated Preview did not become healthy within 10 minutes."
+            if [ "$attempt" = "30" ]; then
+              echo "Integrated Preview did not become healthy within 2.5 minutes."
               exit 1
             fi
-            echo "Attempt $attempt/60: HTTP $http_code; response: $body"
-            sleep 10
+            echo "Attempt $attempt/30: HTTP $http_code; response: $body"
+            sleep 5
           done
 
       - name: Verify calculator, account dashboard and unauthenticated session behavior
@@ -79,7 +79,7 @@ jobs:
           # health endpoint is already reachable. Wait for the quote page's actual
           # content marker instead of treating an old HTTP 200 as a fresh deploy.
           quote_page_ready=false
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 30); do
             quote_page_code=$(curl --location --silent --show-error --max-time 15 \
               --output /tmp/quote.html --write-out '%{http_code}' "$PREVIEW_URL/quote.html" || true)
             if [ "$quote_page_code" = "200" ] && grep -Fq '<title>Смета на уборку — КлинингКальк</title>' /tmp/quote.html; then
@@ -87,11 +87,11 @@ jobs:
               echo "Public quote page content is current (attempt $attempt/60)."
               break
             fi
-            echo "Attempt $attempt/60: quote page not updated yet (HTTP $quote_page_code)."
+            echo "Attempt $attempt/30: quote page not updated yet (HTTP $quote_page_code)."
             if [ "$attempt" != "60" ]; then sleep 10; fi
           done
           if [ "$quote_page_ready" != "true" ]; then
-            echo "Public quote page did not reach the expected deployment content."
+            echo "Public quote page did not reach the expected deployment content within 2.5 minutes."
             echo "Received page preview:"
             head -c 1000 /tmp/quote.html || true
             exit 1
