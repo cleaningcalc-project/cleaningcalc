@@ -121,7 +121,8 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
   assert.ok(appHtml.includes('id="calendarPrev"'));
   assert.ok(appHtml.includes('id="calendarNext"'));
   assert.ok(appHtml.includes('id="calendarToday"'));
-  assert.ok(appHtml.includes("renderOrderCalendar(data.orders||[])"));
+  assert.ok(appHtml.includes("renderOrderCalendar(calendarData.orders||[])"));
+  assert.ok(appHtml.includes("scheduledFrom="+from+"&scheduledTo="+to));
   assert.ok(appHtml.includes("Запланированные работы на неделю"));
 });
 
