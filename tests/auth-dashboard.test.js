@@ -100,6 +100,18 @@ test("orders workspace is connected to the cloud dashboard and role-specific act
   assert.ok(appHtml.includes("cancelled:['new']"));
 });
 
+test("order cards provide a safe map route link when an address is available", () => {
+  const start = appHtml.indexOf("function renderOrders(orders)");
+  const end = appHtml.indexOf("async function createCloudOrder()", start);
+  const renderer = appHtml.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(renderer.includes("https://yandex.ru/maps/?text='+encodeURIComponent(order.address)"));
+  assert.ok(renderer.includes("route.target='_blank'"));
+  assert.ok(renderer.includes("route.rel='noopener noreferrer'"));
+  assert.ok(renderer.includes("if(order.address)"));
+  assert.ok(renderer.includes("route.textContent='Маршрут'"));
+});
+
 test("order history button shows loading and a visible result or error", () => {
   const start = appHtml.indexOf("historyButton.addEventListener('click'");
   const end = appHtml.indexOf("controls.append(historyButton)", start);
