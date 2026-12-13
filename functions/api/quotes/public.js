@@ -3,7 +3,8 @@ import { json, rateLimit, sha256 } from "../_lib/auth.js";
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   const token = new URL(request.url).searchParams.get("t") || "";
-  if (token.length < 40 || token.length > 100) return json({ error: "quote_not_found" }, 404);
+  // randomToken(32) emits exactly 43 base64url characters; reject malformed tokens before hashing or querying D1.
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return json({ error: "quote_not_found" }, 404);
   if (!(await rateLimit(env.DB, request, "public-quote-read", 60, 900))) {
     return json({ error: "too_many_requests" }, 429);
   }
