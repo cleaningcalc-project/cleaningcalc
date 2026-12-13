@@ -1,5 +1,5 @@
 import {
-  json, sameOrigin, readJson, hashPassword, randomToken, sha256, rateLimit
+  json, sameOrigin, readJson, hashPassword, configuredPasswordIterations, randomToken, sha256, rateLimit
 } from "../_lib/auth.js";
 
 function validEmail(value) {
@@ -122,7 +122,7 @@ async function registerRequest({ request, env }) {
   const companyId = crypto.randomUUID();
   const rawToken = randomToken();
   const tokenHash = await sha256(rawToken);
-  const passwordHash = await hashPassword(password);
+  const passwordHash = await hashPassword(password, configuredPasswordIterations(env));
   const expiresAt = Math.floor(Date.now() / 1000) + 1800;
 
   try {
