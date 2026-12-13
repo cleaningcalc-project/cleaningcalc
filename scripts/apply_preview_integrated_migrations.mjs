@@ -69,6 +69,7 @@ const requiredTables = [
   "order_payments",
   "order_payment_reversals",
   "auth_rate_limits",
+  "public_quote_links",
 ];
 const existingTables = new Set(
   (await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name),
@@ -106,6 +107,24 @@ await query(
 await query(
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_order_payments_company_idempotency ON order_payments(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL",
 );
+
+// Migration 0013: expiring, revocable public quote links. Tokens are stored only as SHA-256 hashes.
+await query(`CREATE TABLE IF NOT EXISTS public_quote_links (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL,
+  calculation_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+  FOREIGN KEY (calculation_id) REFERENCES calculations(id) ON DELETE CASCADE,
+  FOREIGN KEY (company_id, created_by)
+    REFERENCES company_memberships(company_id, user_id) ON DELETE RESTRICT
+)`);
+await query("CREATE INDEX IF NOT EXISTS idx_public_quote_links_company ON public_quote_links(company_id, calculation_id, created_at DESC)");
+await query("CREATE INDEX IF NOT EXISTS idx_public_quote_links_expiry ON public_quote_links(expires_at)");
 
 // Migration 0008: append-only payment and reversal ledger.
 const ledgerTriggers = [
@@ -203,4 +222,4 @@ if (
   );
 }
 
-console.log("Preview D1 migrations 0008, 0009, 0010, 0011 and 0012 applied and verified.");
+console.log("Preview D1 migrations 0008, 0009, 0010, 0011, 0012 and 0013 applied and verified.");
