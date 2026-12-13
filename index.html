@@ -338,7 +338,7 @@ dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--li
 <div class="wrap">© 2026 КлинингКальк · MVP кабинета.</div>
 </footer>
 <div class="toast" id="toast"></div>
-<dialog class="order-dialog" id="orderEditDialog" aria-labelledby="orderEditTitle"><div class="dialog-head"><h2 id="orderEditTitle">Детали заказа</h2><p class="sub">Изменения сохранятся в карточке заказа и журнале событий.</p></div><form class="dialog-body" id="orderEditForm"><div class="field"><label for="orderEditAddress">Адрес объекта</label><input id="orderEditAddress" name="address" maxlength="500" autocomplete="street-address" placeholder="Улица, дом, квартира"></div><div class="field"><label for="orderEditNotes">Комментарий</label><textarea id="orderEditNotes" name="notes" maxlength="2000" placeholder="Доступ на объект, пожелания клиента и другие детали"></textarea></div><p class="success" id="orderEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="orderEditCancel">Отмена</button><button class="btn" type="submit" id="orderEditSave">Сохранить изменения</button></div></form></dialog><dialog class="order-dialog" id="customerEditDialog" aria-labelledby="customerEditTitle"><div class="dialog-head"><h2 id="customerEditTitle">Карточка клиента</h2><p class="sub">Обновите контактные данные клиента.</p></div><form class="dialog-body" id="customerEditForm"><div class="field"><label for="customerEditName">Имя клиента</label><input id="customerEditName" maxlength="100" autocomplete="name"></div><div class="field"><label for="customerEditPhone">Телефон</label><input id="customerEditPhone" maxlength="40" type="tel" autocomplete="tel"></div><div class="field"><label for="customerEditCity">Город</label><input id="customerEditCity" maxlength="80" autocomplete="address-level2"></div><p class="success" id="customerEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="customerEditCancel">Отмена</button><button class="btn" type="submit" id="customerEditSave">Сохранить</button></div></form></dialog>
+<dialog class="order-dialog" id="orderEditDialog" aria-labelledby="orderEditTitle"><div class="dialog-head"><h2 id="orderEditTitle">Детали заказа</h2><p class="sub">Изменения сохранятся в карточке заказа и журнале событий.</p></div><form class="dialog-body" id="orderEditForm"><div class="field"><label for="orderEditAddress">Адрес объекта</label><input id="orderEditAddress" name="address" maxlength="500" autocomplete="street-address" placeholder="Улица, дом, квартира"></div><div class="field"><label for="orderEditNotes">Комментарий</label><textarea id="orderEditNotes" name="notes" maxlength="2000" placeholder="Доступ на объект, пожелания клиента и другие детали"></textarea></div><p class="success" id="orderEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="orderEditCancel">Отмена</button><button class="btn" type="submit" id="orderEditSave">Сохранить изменения</button></div></form></dialog><dialog class="order-dialog" id="customerEditDialog" aria-labelledby="customerEditTitle"><div class="dialog-head"><h2 id="customerEditTitle">Карточка клиента</h2><p class="sub">Обновите контактные данные клиента.</p></div><form class="dialog-body" id="customerEditForm"><div class="field"><label for="customerEditName">Имя клиента</label><input id="customerEditName" maxlength="100" autocomplete="name"></div><div class="field"><label for="customerEditPhone">Телефон</label><input id="customerEditPhone" maxlength="40" type="tel" autocomplete="tel"></div><div class="field"><label for="customerEditCity">Город</label><input id="customerEditCity" maxlength="80" autocomplete="address-level2"></div><p class="success" id="customerEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="customerEditCancel">Отмена</button><button class="btn" type="submit" id="customerEditSave">Сохранить</button></div></form></dialog><dialog class="order-dialog" id="historyOrderDialog" aria-labelledby="historyOrderTitle"><div class="dialog-head"><h2 id="historyOrderTitle">Новый заказ по расчёту</h2><p class="sub" id="historyOrderSummary"></p></div><form class="dialog-body" id="historyOrderForm"><div class="field"><label for="historyOrderAddress">Адрес объекта</label><input id="historyOrderAddress" maxlength="240" autocomplete="street-address" placeholder="Улица, дом, квартира"></div><div class="field"><label for="historyOrderSchedule">Дата и время выполнения</label><input id="historyOrderSchedule" type="datetime-local"></div><div class="field"><label for="historyOrderNotes">Комментарий для исполнителя</label><textarea id="historyOrderNotes" maxlength="2000" placeholder="Доступ на объект, пожелания клиента"></textarea></div><p class="success" id="historyOrderStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="historyOrderCancel">Отмена</button><button class="btn" type="submit" id="historyOrderSave">Создать заказ</button></div></form></dialog>
 
 <script>
 const defaults={
@@ -458,6 +458,28 @@ async function loadCloudCustomers(query=''){
  const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query));
  cloudCustomers=data.customers||[];renderCustomers();renderOrderCustomerOptions();
 }
+function openHistoryOrderDialog(calculation,customer){
+ const dialog=$('historyOrderDialog'),form=$('historyOrderForm'),save=$('historyOrderSave'),status=$('historyOrderStatus');
+ $('historyOrderSummary').textContent=[customer.name||'Клиент без имени',rub(calculation.totalAmount),calculation.area+' м²',({regular:'Поддерживающая',general:'Генеральная',after:'После ремонта'}[calculation.cleaningType]||calculation.cleaningType)].filter(Boolean).join(' · ');
+ $('historyOrderAddress').value='';$('historyOrderSchedule').value='';$('historyOrderNotes').value='';status.textContent='';
+ dialog.showModal();$('historyOrderCancel').onclick=()=>dialog.close();
+ form.onsubmit=async event=>{
+  event.preventDefault();save.disabled=true;status.textContent='Создаём заказ...';
+  try{
+   const scheduledValue=$('historyOrderSchedule').value;
+   const scheduledAt=scheduledValue?Math.floor(new Date(scheduledValue).getTime()/1000):null;
+   if(scheduledValue&&!Number.isSafeInteger(scheduledAt))throw new Error('Проверьте дату и время');
+   await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
+    companyId:currentCompanyId,customerId:calculation.customerId||customer.id||undefined,
+    calculationId:calculation.id,address:$('historyOrderAddress').value.trim(),
+    notes:$('historyOrderNotes').value.trim(),scheduledAt
+   })});
+   dialog.close();toast('Заказ создан на основе сохранённого расчёта');
+   if(typeof loadCloudOrders==='function')loadCloudOrders().catch(error=>toast('Заказ создан, но список не обновился: '+error.message));
+  }catch(error){status.textContent='Не удалось создать заказ: '+error.message;save.disabled=false;}
+ };
+ dialog.addEventListener('close',()=>{save.disabled=false;status.textContent='';},{once:true});
+}
 async function loadCustomerDetails(customer){
  const panel=$('customerDetails');panel.style.display='block';
  $('customerDetailsTitle').textContent=customer.name||'Карточка клиента';
@@ -474,7 +496,13 @@ async function loadCustomerDetails(customer){
    const row=document.createElement('div');row.className='record';const info=document.createElement('div');const title=document.createElement('strong');
    title.textContent=rub(item.totalAmount)+' · '+({regular:'Поддерживающая',general:'Генеральная',after:'После ремонта'}[item.cleaningType]||item.cleaningType);
    const meta=document.createElement('small');meta.textContent=[new Date(Number(item.createdAt)*1000).toLocaleString('ru-RU'),item.area+' м²',item.rooms+' комн.',item.bathrooms+' сануз.'].join(' · ');
-   info.append(title,meta);row.append(info);list.append(row);
+   info.append(title,meta);row.append(info);
+   if(['owner','administrator','manager'].includes(currentRole)){
+    const createOrder=document.createElement('button');createOrder.type='button';createOrder.textContent='Создать заказ';
+    createOrder.addEventListener('click',()=>openHistoryOrderDialog({...item,customerId:item.customerId||customer.id},customer));
+    row.append(createOrder);
+   }
+   list.append(row);
   });
  }catch(error){list.innerHTML='<div class="empty">Не удалось загрузить историю: '+String(error.message||error)+'</div>';}
 }
