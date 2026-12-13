@@ -1844,7 +1844,26 @@ calc();
 toast('Расчёт восстановлен');
 });
 
-el.append(left,btn);
+const actions=document.createElement('div');
+actions.style.display='flex';actions.style.gap='7px';actions.style.flexWrap='wrap';
+actions.append(btn);
+if(cloudMode&&currentCompanyId&&['owner','administrator','manager'].includes(currentRole)&&r.id){
+ const share=document.createElement('button');
+ share.type='button';share.className='btn secondary';share.textContent='Ссылка клиенту';
+ share.addEventListener('click',async()=>{
+  share.disabled=true;
+  try{
+   const result=await apiRequest('/api/quotes/share',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,calculationId:r.id})});
+   if(!result.url)throw new Error('Сервер не вернул ссылку');
+   try{await navigator.clipboard.writeText(result.url);toast('Новая ссылка на смету скопирована');}
+   catch{window.prompt('Скопируйте ссылку и отправьте клиенту:',result.url);}
+   await loadCloudQuoteLinks();
+  }catch(error){toast('Не удалось создать ссылку: '+error.message);}
+  finally{share.disabled=false;}
+ });
+ actions.append(share);
+}
+el.append(left,actions);
 box.append(el);
 });
 }
@@ -1859,7 +1878,7 @@ t.classList.toggle('active',active);
 if(active)t.setAttribute('aria-current','page');
 else t.removeAttribute('aria-current');
 });
-if(name==='history')renderHistory();
+if(name==='history'){$('quoteLinksCard').hidden=!cloudMode;renderHistory();}
 if(name==='history')loadCloudQuoteLinks().catch(error=>toast('Ошибка загрузки ссылок: '+error.message));
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
 if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
