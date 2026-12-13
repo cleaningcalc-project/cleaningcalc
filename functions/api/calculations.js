@@ -23,6 +23,8 @@ export async function onRequestGet({ request, env }) {
     return json({ error: "forbidden" }, 403);
   }
 
+  const customerId = String(url.searchParams.get("customerId") || "");
+  if (customerId.length > 64) return json({ error: "invalid_customer_id" }, 400);
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
   const rows = await env.DB.prepare(
     `SELECT x.id, x.customer_id AS customerId, x.cleaning_type AS cleaningType, x.area, x.rooms, x.bathrooms,
@@ -32,10 +34,10 @@ export async function onRequestGet({ request, env }) {
             x.created_at AS createdAt, c.name AS client, c.phone, c.city
        FROM calculations x
        LEFT JOIN customers c ON c.company_id = x.company_id AND c.id = x.customer_id
-      WHERE x.company_id = ?
+      WHERE x.company_id = ? AND (? = '' OR x.customer_id = ?)
       ORDER BY x.created_at DESC
       LIMIT ?`
-  ).bind(companyId, limit).all();
+  ).bind(companyId, customerId, customerId, limit).all();
 
   return json({ calculations: rows.results || [] });
 }
