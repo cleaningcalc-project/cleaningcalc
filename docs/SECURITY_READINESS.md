@@ -82,7 +82,7 @@ A successful local SQLite migration test is not a backup, and a healthy /api/hea
 
 ## Migration rollout note
 
-The current working branch adds migrations 0008 and 0009. They are included in local SQLite CI checks, but this does not prove they have been applied to the remote Preview D1 database. Apply them only to the dedicated Preview database after confirming its identity, then test payment retry behavior there. Do not apply them to Production as part of this review.
+As of 2026-12-13, GitHub Actions run #100 successfully applied and verified migrations 0008–0013 against the dedicated Preview D1 database `cleaningcalc-v2-preview` (database ID `96778c5f-91bb-42ef-ba82-c03cb024cf5a`). The workflow is explicitly restricted to this Preview database and does not target Production. The successful migration job is not a substitute for application-level end-to-end testing of payments, quote creation, revocation and expiry. Production migrations remain unapplied.
 
 ## Email sender evidence must be reconfirmed
 
