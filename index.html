@@ -280,7 +280,8 @@ dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--li
 <div class="field"><label for="orderNotes">Комментарий для исполнителя</label><input id="orderNotes" maxlength="2000" placeholder="Детали и пожелания"></div>
 <div class="field"><label for="orderScheduledAt">Дата и время выполнения</label><input id="orderScheduledAt" type="datetime-local"></div>
 </div>
-<p id="orderCustomerLabel" class="note">Клиент не выбран. Можно создать заказ без карточки клиента.</p>
+<div class="field"><label for="orderCustomerSelect">Клиент</label><select id="orderCustomerSelect"><option value="">Без карточки клиента</option></select></div>
+<p id="orderCustomerLabel" class="note">Выберите клиента или создайте заказ без карточки клиента.</p>
 <button class="btn" id="createOrder">Создать заказ из текущего расчёта</button>
 <p id="orderCreateStatus" class="success" aria-live="polite"></p>
 </div>
@@ -426,9 +427,26 @@ async function loadCloudHistory(){
  history=(data.calculations||[]).map(cloudRecord);
  renderHistory();
 }
+function renderOrderCustomerOptions(){
+ const select=$('orderCustomerSelect');if(!select)return;
+ const current=selectedCustomerId||'';
+ select.innerHTML='';
+ const blank=document.createElement('option');blank.value='';blank.textContent='Без карточки клиента';select.append(blank);
+ cloudCustomers.forEach(customer=>{
+  const option=document.createElement('option');option.value=customer.id;
+  option.textContent=[customer.name||'Без имени',customer.phone].filter(Boolean).join(' · ');
+  select.append(option);
+ });
+ select.value=cloudCustomers.some(customer=>customer.id===current)?current:'';
+ if(current&&!select.value)selectedCustomerId=null;
+ const chosen=cloudCustomers.find(customer=>customer.id===selectedCustomerId);
+ $('orderCustomerLabel').textContent=chosen
+  ?'Выбран клиент: '+(chosen.name||chosen.phone||'Без имени')+(chosen.phone?' · '+chosen.phone:'')
+  :'Заказ будет создан без привязки к карточке клиента.';
+}
 async function loadCloudCustomers(query=''){
  const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query));
- cloudCustomers=data.customers||[];renderCustomers();
+ cloudCustomers=data.customers||[];renderCustomers();renderOrderCustomerOptions();
 }
 async function loadCustomerDetails(customer){
  const panel=$('customerDetails');panel.style.display='block';
@@ -1007,9 +1025,9 @@ t.classList.toggle('active',t.dataset.page===name);
 });
 if(name==='history')renderHistory();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
-if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
+if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders(),loadCloudCustomers('')]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
  if(name==='finance'&&cloudMode)loadFinance().catch(error=>toast('Ошибка финансового отчёта: '+error.message));
-if(name==='orders'&&selectedCustomerId){const customer=cloudCustomers.find(x=>x.id===selectedCustomerId);$('orderCustomerLabel').textContent=customer?'Клиент: '+(customer.name||customer.phone||'Без имени'):'Выбранная карточка клиента';}
+if(name==='orders'&&cloudMode)renderOrderCustomerOptions();
 window.scrollTo({top:0,behavior:'smooth'});
 }
 
@@ -1049,6 +1067,14 @@ $('createCustomer').addEventListener('click',async()=>{
  catch(error){$('customerStatus').textContent='Не удалось добавить клиента: '+error.message;}finally{$('createCustomer').disabled=false;}
 });
 
+$('orderCustomerSelect').addEventListener('change',()=>{
+ selectedCustomerId=$('orderCustomerSelect').value||null;
+ const customer=cloudCustomers.find(item=>item.id===selectedCustomerId);
+ if(customer){$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';calc();}
+ $('orderCustomerLabel').textContent=customer
+  ?'Выбран клиент: '+(customer.name||customer.phone||'Без имени')+(customer.phone?' · '+customer.phone:'')
+  :'Заказ будет создан без привязки к карточке клиента.';
+});
 $('createOrder').addEventListener('click',createCloudOrder);
 $('recordPayment').addEventListener('click',recordPayment);
 $('financeMonth').value=localMonthKey(new Date());
