@@ -1,0 +1,46 @@
+name: Release candidate browser tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PREVIEW_URL: https://integration-saas-release-can.cleaningcalc.pages.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser test runner
+        run: npm install --no-save @playwright/test
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Wait for this release candidate Preview
+        run: |
+          for attempt in $(seq 1 60); do
+            code=$(curl --silent --show-error --max-time 10 --output /tmp/health.json --write-out '%{http_code}' "$PREVIEW_URL/api/health" || true)
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' && printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
+              echo "Release candidate Preview is healthy: $body"
+              exit 0
+            fi
+            echo "Waiting for release candidate Preview ($attempt/60): HTTP $code"
+            sleep 10
+          done
+          echo "Release candidate Preview did not become healthy."
+          exit 1
+      - name: Run calculator and public quote browser tests
+        run: npx playwright test tests/e2e
