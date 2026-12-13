@@ -75,4 +75,19 @@ jobs:
             echo "Unauthenticated session check failed: HTTP $api_code; $api_body"
             exit 1
           fi
-          echo "Integrated Preview calculator, account UI and auth routing passed."
+          quote_page_code=$(curl --location --silent --show-error --max-time 15 \
+            --output /tmp/quote.html --write-out '%{http_code}' "$PREVIEW_URL/quote.html")
+          if [ "$quote_page_code" != "200" ] || ! grep -Fq 'Смета на уборку' /tmp/quote.html; then
+            echo "Public quote page failed: HTTP $quote_page_code"
+            exit 1
+          fi
+
+          public_api_code=$(curl --silent --show-error --max-time 15 \
+            --output /tmp/public-quote.json --write-out '%{http_code}' \
+            "$PREVIEW_URL/api/quotes/public?t=invalid-preview-smoke-token-000000000000000000000000000000000000000000")
+          public_api_body=$(cat /tmp/public-quote.json 2>/dev/null || true)
+          if [ "$public_api_code" != "404" ] || ! printf '%s' "$public_api_body" | grep -Fq '"quote_not_found"'; then
+            echo "Public quote API invalid-token behavior failed: HTTP $public_api_code; $public_api_body"
+            exit 1
+          fi
+          echo "Integrated Preview calculator, account UI, auth and public quote routing passed."
