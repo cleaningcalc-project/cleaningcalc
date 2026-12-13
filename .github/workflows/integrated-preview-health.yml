@@ -84,11 +84,11 @@ jobs:
               --output /tmp/quote.html --write-out '%{http_code}' "$PREVIEW_URL/quote.html" || true)
             if [ "$quote_page_code" = "200" ] && grep -Fq '<title>Смета на уборку — КлинингКальк</title>' /tmp/quote.html; then
               quote_page_ready=true
-              echo "Public quote page content is current (attempt $attempt/60)."
+              echo "Public quote page content is current (attempt $attempt/30)."
               break
             fi
             echo "Attempt $attempt/30: quote page not updated yet (HTTP $quote_page_code)."
-            if [ "$attempt" != "60" ]; then sleep 10; fi
+            if [ "$attempt" != "30" ]; then sleep 5; fi
           done
           if [ "$quote_page_ready" != "true" ]; then
             echo "Public quote page did not reach the expected deployment content within 2.5 minutes."
