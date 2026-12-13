@@ -158,6 +158,18 @@ test("finance tab is exposed to authorized cloud roles and hidden from executors
 });
 
 
+test("finance workspace exports a complete spreadsheet-friendly CSV report safely", () => {
+  assert.ok(appHtml.includes('id="exportFinanceCsv"'));
+  assert.ok(appHtml.includes("function exportFinanceCsv()"));
+  assert.ok(appHtml.includes("function csvCell(value)"));
+  assert.ok(appHtml.includes("text.replace(/\\"/g,'\\"\\"')"));
+  assert.ok(appHtml.includes("const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\\r\\n')"));
+  assert.ok(appHtml.includes("financeReportData.employeeReport"));
+  assert.ok(appHtml.includes("financeReportData.orderReport"));
+  assert.ok(appHtml.includes("financeReportData.payments"));
+  assert.ok(appHtml.includes("exportFinanceCsv').addEventListener('click',exportFinanceCsv)"));
+});
+
 test("finance workspace exposes audited reversals and employee/order reports", () => {
   assert.ok(appHtml.includes('id="employeeFinanceReport"'));
   assert.ok(appHtml.includes('id="orderFinanceReport"'));
