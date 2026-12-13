@@ -13,7 +13,7 @@ permissions:
 jobs:
   migrate-preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     env:
       CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
       CLOUDFLARE_D1_DATABASE_ID: "96778c5f-91bb-42ef-ba82-c03cb024cf5a"
@@ -86,5 +86,6 @@ jobs:
         env:
           PREVIEW_URL: https://integration-saas-order-harde.cleaningcalc.pages.dev
         run: |
-          npx --yes --package=@playwright/test@1.58.2 playwright install --with-deps chromium
-          npx --yes --package=@playwright/test@1.58.2 playwright test tests/e2e/calculator.spec.js --reporter=line
+          npm install --no-save --no-package-lock @playwright/test@1.65.2
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/calculator.spec.js --reporter=line
