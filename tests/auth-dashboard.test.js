@@ -156,6 +156,15 @@ test("finance workspace exposes audited reversals and employee/order reports", (
 });
 
 
+test("payment reversal uses an accessible dialog instead of a browser prompt", () => {
+  assert.ok(appHtml.includes('id="paymentReverseDialog"'));
+  assert.ok(appHtml.includes('id="paymentReverseReason" maxlength="500" minlength="3" required'));
+  assert.ok(appHtml.includes('id="paymentReverseStatus" aria-live="polite"'));
+  assert.ok(appHtml.includes("openPaymentReverseDialog(payment,reverse)"));
+  assert.ok(appHtml.includes("await apiRequest('/api/payments/reverse'"));
+  assert.ok(!appHtml.includes("prompt('Причина аннулирования платежа"));
+});
+
 test("an unauthenticated session is treated as signed out, not as a cloud connection failure", () => {
   assert.ok(appHtml.includes("error.status=response.status"));
   assert.ok(appHtml.includes("if(error?.status===401||error?.message==='unauthorized')return;"));
