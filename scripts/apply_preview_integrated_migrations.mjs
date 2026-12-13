@@ -69,12 +69,12 @@ const requiredTables = [
   "order_payments",
   "order_payment_reversals",
   "auth_rate_limits",
-  "public_quote_links",
 ];
 const existingTables = new Set(
   (await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name),
 );
 const missingTables = requiredTables.filter((name) => !existingTables.has(name));
+// public_quote_links is created by migration 0013 below; it must not be a precondition.
 if (missingTables.length) {
   throw new Error(`Safety stop: required Preview tables are missing: ${missingTables.join(", ")}`);
 }
@@ -177,6 +177,9 @@ const indexNames = new Set([
   ...(await query("PRAGMA index_list(order_payments)")).map((row) => row.name),
   ...(await query("PRAGMA index_list(orders)")).map((row) => row.name),
 ]);
+const finalTables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name));
+const requiredFinalTables = [...requiredTables, "public_quote_links"];
+const missingFinalTables = requiredFinalTables.filter((name) => !finalTables.has(name));
 const requiredCalculationColumns = [
   "client_name_snapshot",
   "client_phone_snapshot",
@@ -205,6 +208,7 @@ const missingTriggers = requiredTriggers.filter((name) => !triggerNames.has(name
 const missingIndexes = requiredIndexes.filter((name) => !indexNames.has(name));
 
 if (
+  missingFinalTables.length ||
   missingCalculationColumns.length ||
   missingPaymentColumns.length ||
   missingOrderColumns.length ||
@@ -213,6 +217,7 @@ if (
 ) {
   throw new Error(
     `Preview migration verification failed: ${JSON.stringify({
+      missingFinalTables,
       missingCalculationColumns,
       missingPaymentColumns,
       missingOrderColumns,
