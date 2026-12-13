@@ -1,5 +1,5 @@
 import {
-  json, sameOrigin, readJson, verifyPassword, needsPasswordRehash, hashPassword, createSession, sessionCookie, rateLimit
+  json, sameOrigin, readJson, verifyPassword, createSession, sessionCookie, rateLimit
 } from "../_lib/auth.js";
 
 export async function onRequestPost({ request, env }) {
@@ -31,14 +31,6 @@ export async function onRequestPost({ request, env }) {
   }
   if (!user.email_verified_at) {
     return json({ error: "email_not_verified" }, 403);
-  }
-
-  // Upgrade legacy hashes after successful authentication without interrupting the user's login.
-  if (needsPasswordRehash(user.password_hash)) {
-    const upgradedHash = await hashPassword(password);
-    await env.DB.prepare(
-      "UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ? AND password_hash = ?"
-    ).bind(upgradedHash, user.id, user.password_hash).run();
   }
 
   const token = await createSession(env.DB, user.id);
