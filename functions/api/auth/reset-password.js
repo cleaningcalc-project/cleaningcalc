@@ -1,5 +1,5 @@
 import {
-  json, sameOrigin, readJson, sha256, hashPassword, rateLimit
+  json, sameOrigin, readJson, sha256, hashPassword, configuredPasswordIterations, rateLimit
 } from "../_lib/auth.js";
 
 export async function onRequestPost({ request, env }) {
@@ -20,7 +20,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const tokenHash = await sha256(token);
-  const passwordHash = await hashPassword(password);
+  const passwordHash = await hashPassword(password, configuredPasswordIterations(env));
   const result = await env.DB.batch([
     env.DB.prepare(
       `UPDATE users SET password_hash = ?, updated_at = unixepoch()
