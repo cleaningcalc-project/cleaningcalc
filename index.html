@@ -635,6 +635,7 @@ function renderOrders(orders){
 }
 async function createCloudOrder(){
  const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Создаём заказ...';
+ let calculationSaved=false;
  try{
   const current=calc();
   const extras={};document.querySelectorAll('[data-extra]').forEach(input=>{extras[input.dataset.extra]=input.checked;});
@@ -643,6 +644,7 @@ async function createCloudOrder(){
    companyId:currentCompanyId,customerId:selectedCustomerId||undefined,type,area:current.area,rooms:current.rooms,bathrooms:current.baths,
    windowsCount:current.windowsCount,extras,client:current.client,phone:current.phone,city:current.city
   })});
+  calculationSaved=true;
   const result=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
    companyId:currentCompanyId,customerId:saved.calculation.customerId||selectedCustomerId||undefined,
    calculationId:saved.calculation.id,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
@@ -650,7 +652,7 @@ async function createCloudOrder(){
   $('orderCreateStatus').textContent='Заказ создан, расчёт привязан к заказу.';
   $('orderAddress').value='';$('orderNotes').value='';$('orderScheduledAt').value='';
   await Promise.all([loadCloudOrders(),loadCloudHistory(),loadCloudCustomers($('customerSearch').value)]);toast('Заказ создан');
- }catch(error){$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;}
+ }catch(error){$('orderCreateStatus').textContent=(calculationSaved?'Расчёт сохранён в истории, но заказ не создан. ':'Не удалось сохранить расчёт и создать заказ: ')+error.message;}
  finally{button.disabled=false;}
 }
 
