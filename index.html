@@ -602,7 +602,7 @@ function renderOrderListView(){
 async function loadCloudOrders(){
  const data=await apiRequest('/api/orders?companyId='+encodeURIComponent(currentCompanyId));
  cloudOrders=data.orders||[];
- renderOrderCalendar(cloudOrders);
+ renderOrderCalendar(data.orders||[]);
  renderOrderListView();
 }
 let financeBalances=[];
