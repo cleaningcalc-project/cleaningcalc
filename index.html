@@ -438,7 +438,6 @@ function renderOrderCustomerOptions(){
   select.append(option);
  });
  select.value=cloudCustomers.some(customer=>customer.id===current)?current:'';
- if(current&&!select.value)selectedCustomerId=null;
  const chosen=cloudCustomers.find(customer=>customer.id===selectedCustomerId);
  $('orderCustomerLabel').textContent=chosen
   ?'Выбран клиент: '+(chosen.name||chosen.phone||'Без имени')+(chosen.phone?' · '+chosen.phone:'')
