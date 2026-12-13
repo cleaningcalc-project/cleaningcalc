@@ -156,6 +156,16 @@ test("finance workspace exposes audited reversals and employee/order reports", (
 });
 
 
+test("finance payment form previews the selected balance and can fill the full remainder", () => {
+  assert.ok(appHtml.includes('id="paymentBalanceTitle"'));
+  assert.ok(appHtml.includes('id="paymentBalanceMeta" aria-live="polite"'));
+  assert.ok(appHtml.includes('id="fillPaymentBalance" disabled'));
+  assert.ok(appHtml.includes("function updatePaymentBalancePreview()"));
+  assert.ok(appHtml.includes("$('paymentAmount').value=String(balance.balanceAmount)"));
+  assert.ok(appHtml.includes("$('paymentOrder').addEventListener('change',updatePaymentBalancePreview)"));
+  assert.ok(appHtml.includes("'Уже получено: '+rub(balance.paidAmount||0)+' · Остаток: '+rub(balance.balanceAmount||0)"));
+});
+
 test("payment reversal uses an accessible dialog instead of a browser prompt", () => {
   assert.ok(appHtml.includes('id="paymentReverseDialog"'));
   assert.ok(appHtml.includes('id="paymentReverseReason" maxlength="500" minlength="3" required'));
