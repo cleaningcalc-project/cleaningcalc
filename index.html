@@ -337,7 +337,7 @@ dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--li
 <div class="wrap">© 2026 КлинингКальк · MVP кабинета.</div>
 </footer>
 <div class="toast" id="toast"></div>
-<dialog class="order-dialog" id="orderEditDialog" aria-labelledby="orderEditTitle"><div class="dialog-head"><h2 id="orderEditTitle">Детали заказа</h2><p class="sub">Изменения сохранятся в карточке заказа и журнале событий.</p></div><form class="dialog-body" id="orderEditForm"><div class="field"><label for="orderEditAddress">Адрес объекта</label><input id="orderEditAddress" name="address" maxlength="500" autocomplete="street-address" placeholder="Улица, дом, квартира"></div><div class="field"><label for="orderEditNotes">Комментарий</label><textarea id="orderEditNotes" name="notes" maxlength="2000" placeholder="Доступ на объект, пожелания клиента и другие детали"></textarea></div><p class="success" id="orderEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="orderEditCancel">Отмена</button><button class="btn" type="submit" id="orderEditSave">Сохранить изменения</button></div></form></dialog>
+<dialog class="order-dialog" id="orderEditDialog" aria-labelledby="orderEditTitle"><div class="dialog-head"><h2 id="orderEditTitle">Детали заказа</h2><p class="sub">Изменения сохранятся в карточке заказа и журнале событий.</p></div><form class="dialog-body" id="orderEditForm"><div class="field"><label for="orderEditAddress">Адрес объекта</label><input id="orderEditAddress" name="address" maxlength="500" autocomplete="street-address" placeholder="Улица, дом, квартира"></div><div class="field"><label for="orderEditNotes">Комментарий</label><textarea id="orderEditNotes" name="notes" maxlength="2000" placeholder="Доступ на объект, пожелания клиента и другие детали"></textarea></div><p class="success" id="orderEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="orderEditCancel">Отмена</button><button class="btn" type="submit" id="orderEditSave">Сохранить изменения</button></div></form></dialog><dialog class="order-dialog" id="customerEditDialog" aria-labelledby="customerEditTitle"><div class="dialog-head"><h2 id="customerEditTitle">Карточка клиента</h2><p class="sub">Обновите контактные данные клиента.</p></div><form class="dialog-body" id="customerEditForm"><div class="field"><label for="customerEditName">Имя клиента</label><input id="customerEditName" maxlength="100" autocomplete="name"></div><div class="field"><label for="customerEditPhone">Телефон</label><input id="customerEditPhone" maxlength="40" type="tel" autocomplete="tel"></div><div class="field"><label for="customerEditCity">Город</label><input id="customerEditCity" maxlength="80" autocomplete="address-level2"></div><p class="success" id="customerEditStatus" aria-live="polite"></p><div class="dialog-actions"><button class="btn ghost" type="button" id="customerEditCancel">Отмена</button><button class="btn" type="submit" id="customerEditSave">Сохранить</button></div></form></dialog>
 
 <script>
 const defaults={
@@ -467,6 +467,30 @@ async function loadCustomerDetails(customer){
   });
  }catch(error){list.innerHTML='<div class="empty">Не удалось загрузить историю: '+String(error.message||error)+'</div>';}
 }
+function openCustomerEditor(customer){
+ const dialog=$('customerEditDialog'),form=$('customerEditForm'),save=$('customerEditSave'),status=$('customerEditStatus');
+ $('customerEditName').value=customer.name||'';
+ $('customerEditPhone').value=customer.phone||'';
+ $('customerEditCity').value=customer.city||'';
+ status.textContent='';dialog.showModal();
+ $('customerEditCancel').onclick=()=>dialog.close();
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const name=$('customerEditName').value.trim(),phone=$('customerEditPhone').value.trim(),city=$('customerEditCity').value.trim();
+  if(!name&&!phone){status.textContent='Укажите имя или телефон клиента.';return;}
+  save.disabled=true;status.textContent='Сохраняем карточку...';
+  try{
+   await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,name,phone,city})});
+   const updated={...customer,name:name||null,phone:phone||null,city:city||null};
+   const index=cloudCustomers.findIndex(item=>item.id===customer.id);
+   if(index>=0)cloudCustomers[index]={...cloudCustomers[index],...updated};
+   dialog.close();renderCustomers();renderOrderCustomerOptions();
+   if($('customerDetails').style.display!=='none' && $('customerDetailsTitle').textContent===(customer.name||'Карточка клиента'))await loadCustomerDetails(updated);
+   toast('Карточка клиента обновлена');
+  }catch(error){status.textContent='Не удалось сохранить: '+error.message;save.disabled=false;}
+ };
+ dialog.addEventListener('close',()=>{save.disabled=false;status.textContent='';},{once:true});
+}
 function renderCustomers(){
  const box=$('customerList');if(!box)return;box.innerHTML='';
  if(!cloudCustomers.length){box.innerHTML='<div class="empty">Клиентов пока нет. Добавьте первую карточку выше.</div>';return;}
@@ -485,11 +509,7 @@ function renderCustomers(){
   const actions=document.createElement('div');actions.style.display='flex';actions.style.gap='7px';actions.style.flexWrap='wrap';
   const use=document.createElement('button');use.type='button';use.textContent='В расчёт';use.addEventListener('click',()=>{selectedCustomerId=customer.id;$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';showPage('calculator');calc();toast('Клиент выбран для расчёта');});
   const detailsButton=document.createElement('button');detailsButton.type='button';detailsButton.textContent='Карточка';detailsButton.addEventListener('click',()=>loadCustomerDetails(customer));
-  const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';edit.addEventListener('click',async()=>{
-   const n=prompt('Имя клиента:',customer.name||'');if(n===null)return;const p=prompt('Телефон:',customer.phone||'');if(p===null)return;const city=prompt('Город:',customer.city||'');if(city===null)return;edit.disabled=true;
-   try{await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,name:n,phone:p,city})});await loadCloudCustomers($('customerSearch').value);toast('Карточка клиента обновлена');}
-   catch(error){toast('Не удалось обновить клиента: '+error.message);edit.disabled=false;}
-  });
+  const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';edit.addEventListener('click',()=>openCustomerEditor(customer));
   actions.append(detailsButton,use,edit);row.append(actions);box.append(row);
  });
 }
