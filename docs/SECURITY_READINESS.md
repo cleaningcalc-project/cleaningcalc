@@ -96,6 +96,19 @@ A successful local SQLite migration test is not a backup, and a healthy /api/hea
 
 As of 2026-12-13, GitHub Actions run #100 successfully applied and verified migrations 0008–0013 against the dedicated Preview D1 database `cleaningcalc-v2-preview` (database ID `96778c5f-91bb-42ef-ba82-c03cb024cf5a`). The workflow is explicitly restricted to this Preview database and does not target Production. The successful migration job is not a substitute for application-level end-to-end testing of payments, quote creation, revocation and expiry. Production migrations remain unapplied.
 
+## Integration Preview deployment evidence
+
+As of 2026-12-13, commit `b5d5d29fc765135c519cfbc32f982d5518ad96f9` was deployed successfully to the non-production Pages branch alias:
+`https://integration-saas-order-harde-a23l.cleaningcalc.pages.dev`.
+
+The deployment workflow verified:
+- Preview D1 health returned HTTP 200 with `{"ok":true,"database":"connected"}`.
+- Authentication page, calculator route, unauthenticated session response and public quote route smoke checks passed.
+- Playwright browser checks passed: guest calculator pricing/window quantity, public quote safe text rendering/company phone link, and expired/revoked quote unavailable state (3 tests passed).
+- The earlier browser run exposed a phone-link sanitizer defect; `quote.html` was fixed and the subsequent deployment passed all three browser tests.
+
+This evidence applies only to the integration Preview. It is not a Production release, full account lifecycle test, multi-tenant live-account test, or security certification. Production branch and Production D1 were not changed by this deployment.
+
 ## Email sender evidence must be reconfirmed
 
 The repository contains different historical statements about Resend: the Cloudflare setup guide records a verified sender domain on 2026-12-05, while earlier readiness notes describe a testing-mode restriction. Neither document alone proves current end-to-end delivery. Before release, send a fresh verification message to a controlled test mailbox and confirm receipt, link validity and the resulting account/session flow.
