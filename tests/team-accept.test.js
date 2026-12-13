@@ -64,8 +64,8 @@ test("accepting a pending invitation never overwrites an already-active member r
   });
 
   const membershipSql = db.batched[0].sql;
-  assert.match(membershipSql, /ON CONFLICT\\(company_id, user_id\\) DO UPDATE SET/);
-  assert.match(membershipSql, /WHERE company_memberships\\.is_active = 0/);
+  assert.match(membershipSql, /ON CONFLICT\(company_id, user_id\) DO UPDATE SET/);
+  assert.match(membershipSql, /WHERE company_memberships\.is_active = 0/);
   assert.equal(db.rateLimitBuckets.length, 2, "both IP and account limits are recorded");
   assert.notEqual(db.rateLimitBuckets[0], db.rateLimitBuckets[1]);
 });
