@@ -138,3 +138,25 @@ GitHub Actions validation run `49144855692` completed successfully: JavaScript s
 Commit `e2666b9129c4035430d2d86ef2c0ee6223b7cf5b` tightens parsing of the existing Preview PBKDF2 hash format: exact component count and algorithm/work-factor text, canonical base64url character and length checks, and decoded salt/digest length checks. Malformed or oversized stored values fail closed before any session is created. Commit `e027ef5d13b35daa711f98edc49cf16ed4bb3f67` adds malformed-format login tests.
 
 GitHub Actions validation run `49145519498` completed successfully, including all API role authorization tests. Preview workflow run `49145519495` completed successfully, including isolated Preview migrations, deployment, health verification and browser E2E. These runs validate the branch state through the password-hash parser changes; they do not upgrade the underlying PBKDF2 work factor or establish Production readiness.
+
+
+## Password KDF implementation assessment — 2026-12-13
+
+The existing production-path candidate remains PBKDF2-HMAC-SHA-256 at 100,000 iterations. This is below the OWASP PBKDF2 recommendation and is not considered a final password-storage configuration. No KDF dependency or authentication behavior was changed as part of this assessment.
+
+Candidate review:
+- `@noble/hashes` is an actively maintained, MIT-licensed cryptography library with an independent audit claim and Cloudflare Workers compatibility. Its Argon2 implementation is pure JavaScript; the project explicitly warns that JavaScript Argon2 is materially slower than native implementations due to 64-bit arithmetic limitations. It is not selected for production without a real Workers CPU benchmark at OWASP parameters.
+- `hash-wasm` provides Argon2id v1.3 in a small bundled WebAssembly module and publishes source/build information and algorithm tests. A Cloudflare-specific fork advertises very low timings only with deliberately weak Argon2 parameters (memory 16 KiB, 4 iterations in the example), which are not suitable password-storage settings and cannot be used as evidence for OWASP-strength parameters. The upstream package still requires a Preview runtime benchmark, pinned-version/source review and test-vector verification before adoption.
+- A separate Argon2 service Worker benchmark reports approximately 236 ms median for Argon2id at 64 MiB on Workers Paid. This is useful operational evidence, not an independent security audit or a benchmark of this application's code path.
+
+Decision: do not introduce a custom cryptographic implementation or weaken Argon2 parameters to fit an unmeasured CPU budget. The next implementation spike must pin an upstream `hash-wasm` release, verify its published source and license, run official Argon2id test vectors, and benchmark hash/verify in the actual isolated Preview Worker using at least the OWASP baseline (19 MiB, t=2, p=1). Record CPU time, wall time, memory behavior and error rates. If the Preview plan cannot safely sustain the target, evaluate a separately isolated password-hashing Worker/service binding or a plan change; do not silently downgrade parameters.
+
+Migration design requirements before any rollout:
+1. Keep verification support for existing canonical `pbkdf2-sha256$100000$...` hashes.
+2. New registrations and password resets use the selected modern KDF only after the Preview benchmark and test vectors pass.
+3. On successful login with a legacy PBKDF2 hash, rehash the password and atomically update the stored hash; session creation must happen only after the rehash succeeds or a clearly documented safe fallback is implemented.
+4. The parser must strictly allowlist algorithms, versions, parameter bounds, salt length and digest length. Parameters read from the database must never trigger unbounded memory or CPU work.
+5. Cover registration, login, reset, invitation registration, legacy migration, malformed encodings, concurrent login upgrades and session revocation with tests.
+6. Production rollout requires a backup/restore rehearsal, Preview end-to-end account lifecycle tests and a documented rollback path. Existing password hashes must remain verifiable throughout rollout.
+
+References reviewed: OWASP Password Storage Cheat Sheet; Cloudflare Workers WebAssembly and resource-limit documentation; `hash-wasm` upstream package documentation; `@noble/hashes` Argon2 documentation. These sources establish candidate capabilities and platform constraints, not that any candidate has been validated in this application.
