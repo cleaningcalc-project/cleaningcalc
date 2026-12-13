@@ -38,12 +38,19 @@ jobs:
             --project-name=cleaningcalc \
             --branch=integration/saas-order-hardening-v2 \
             --commit-hash="$GITHUB_SHA" \
-            --commit-message="Integration Preview $GITHUB_SHA"
+            --commit-message="Integration Preview $GITHUB_SHA" | tee /tmp/pages-deploy.log
+
+          preview_url=$(sed -n 's/^✨ Deployment alias URL: //p' /tmp/pages-deploy.log | tail -n 1)
+          if [ -z "$preview_url" ]; then
+            echo "Wrangler did not return a deployment alias URL."
+            exit 1
+          fi
+          echo "preview_url=$preview_url" >> "$GITHUB_OUTPUT"
 
       - name: Verify the deployed integration Preview
         if: github.ref == 'refs/heads/integration/saas-order-hardening-v2' && steps.deploy-preview.outcome == 'success'
         env:
-          PREVIEW_URL: https://integration-saas-order-harde.cleaningcalc.pages.dev
+          PREVIEW_URL: ${{ steps.deploy-preview.outputs.preview_url }}
         run: |
           for attempt in $(seq 1 12); do
             health_code=$(curl --silent --show-error --max-time 5 --output /tmp/health.json --write-out '%{http_code}' "$PREVIEW_URL/api/health" || true)
@@ -85,7 +92,7 @@ jobs:
       - name: Run real browser calculator E2E
         if: github.ref == 'refs/heads/integration/saas-order-hardening-v2' && steps.deploy-preview.outcome == 'success'
         env:
-          PREVIEW_URL: https://integration-saas-order-harde.cleaningcalc.pages.dev
+          PREVIEW_URL: ${{ steps.deploy-preview.outputs.preview_url }}
         run: |
           npm install --no-save --no-package-lock @playwright/test@1.65.2
           npx playwright install --with-deps chromium
