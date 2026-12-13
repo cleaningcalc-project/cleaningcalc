@@ -124,3 +124,10 @@ A restrictive Content-Security-Policy has deliberately not been added yet: the c
 ## Authenticated write throttling
 
 Order creation/updates and payment creation/reversal now use the existing D1-backed rate-limit helper. Limits are scoped by company and authenticated user (not only by IP): up to 60 write requests per 15-minute window for each user in each company. Exceeding the limit returns HTTP 429 `too_many_requests`. This reduces accidental loops and abusive repeated writes while leaving ordinary read-only calendar/finance refreshes unaffected. It is an application-level control, not a substitute for edge-level DDoS protection; distributed abuse across many legitimate accounts and database contention still require monitoring.
+
+
+## Invitation acceptance abuse controls — 2026-12-13
+
+Commit `a7ed750f81fe1ca386c5425fc1954c9c1ee4c139` adds separate D1-backed request limits to team invitation acceptance: 30 requests per source IP and 15 requests per authenticated account per 15-minute window. The account bucket is independent of IP to reduce distributed guessing attempts. Automated API authorization tests cover both limits and the existing invitation acceptance/role-preservation behavior.
+
+GitHub Actions validation run `49144855692` completed successfully: JavaScript syntax, migration/tenant-isolation checks, Cloudflare D1 environment separation and API role authorization all passed. Preview workflow run `49144855687` also completed successfully, applying the Preview migrations, deploying the integration branch, verifying the Preview endpoint and passing browser E2E. These results apply to the isolated Preview environment only; Production was not changed.
