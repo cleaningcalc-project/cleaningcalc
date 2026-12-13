@@ -174,3 +174,12 @@ The unified release candidate is tracked in draft PR #17. Its current head is `6
 Important test boundary: the public-quote browser tests stub the public quote API response. They validate browser rendering and client-side safety, but do not prove that a real stored quote token can be created, opened, expired or revoked against D1. The current browser suite also does not exercise a complete authenticated registration/email-verification/login/logout/reset/invitation lifecycle. Those remain explicit release gates.
 
 The release candidate remains a draft PR. No changes were made to `main`, Production Pages configuration, Production D1 or Production secrets by these checks. Do not treat green CI or Preview health as authorization to release.
+
+
+## Atomic login session creation — 2026-12-14
+
+The release-candidate login path now creates a session with a conditional SQL INSERT ... SELECT that requires the user's stored password hash to still equal the exact hash verified during authentication and requires the email to remain verified. This closes the race where a password reset could complete after password verification but before session insertion. When the legacy hash upgrade compare-and-swap loses to a concurrent reset, login also fails closed rather than creating a session from stale credentials.
+
+Regression coverage was added for both race windows: reset winning during legacy-hash upgrade and reset winning immediately before conditional session insertion. The latest candidate commit is 357e40127aeb51e16dd320b16d9811926328c173. GitHub Actions checks on this exact head completed successfully: JavaScript/HTML/schema checks, tenant-isolation and API-role validation, Preview D1 health, Cloudflare Pages deployment, and browser E2E (3 Playwright tests passed). The Preview and Production D1 isolation check passed; Production was not changed.
+
+These checks are automated branch/Preview evidence, not a substitute for live mail delivery, authenticated end-to-end account lifecycle testing, production-grade password KDF selection, or backup/restore rehearsal. PR #17 remains draft and must not be merged until all release gates are closed.
