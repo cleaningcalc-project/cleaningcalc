@@ -302,6 +302,7 @@ dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--li
 <div class="card">
 <h2>Финансы компании</h2><p class="sub">Учёт поступивших оплат по заказам и контроль задолженности.</p>
 <div class="field" style="max-width:240px"><label for="financeMonth">Месяц отчёта</label><input id="financeMonth" type="month"></div>
+<button class="btn ghost" type="button" id="exportFinanceCsv">Скачать отчёт CSV</button>
 <div class="grid2" style="margin-top:14px">
  <div class="record"><div><small>Получено за месяц</small><h2 id="financeReceived">—</h2></div></div>
  <div class="record"><div><small>Остаток к получению по заказам</small><h2 id="financeOutstanding">—</h2></div></div>
@@ -610,6 +611,7 @@ async function loadCloudOrders(){
  renderOnboardingChecklist();
 }
 let financeBalances=[];
+let financeReportData=null;
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
 function openPaymentReverseDialog(payment,triggerButton){
  const dialog=$('paymentReverseDialog'),form=$('paymentReverseForm'),save=$('paymentReverseSave'),status=$('paymentReverseStatus');
@@ -632,6 +634,7 @@ async function loadFinance(){
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
  const data=await apiRequest('/api/payments'+query);
+ financeReportData=data;
  $('financeReceived').textContent=rub(data.summary?.receivedAmount||0);
  $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
  $('financeCounts').textContent='Платежей за месяц: '+(data.summary?.paymentCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
@@ -656,6 +659,26 @@ async function loadFinance(){
  const orderBox=$('orderFinanceReport');orderBox.innerHTML='';
  if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
  (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
+}
+function csvCell(value){
+ let text=String(value??'');
+ if(/^[\\s]*[=+@\\-]/.test(text))text="'"+text;
+ return '"'+text.replace(/"/g,'""')+'"';
+}
+function exportFinanceCsv(){
+ if(!financeReportData){toast('Сначала загрузите финансовый отчёт');return;}
+ const rows=[['КлинингКальк — финансовый отчёт', $('financeMonth').value||financeReportData.month||''],
+  [],['Поступления','Дата','Клиент','Сумма, ₽','Способ оплаты','Сотрудник','Комментарий','Статус']];
+ (financeReportData.payments||[]).forEach(p=>rows.push(['Платёж',new Date(Number(p.paidAt)*1000).toLocaleString('ru-RU'),p.customerName||'Без клиента',p.amount,paymentMethodLabel(p.paymentMethod),p.receivedBy||'',p.note||'',p.reversalReason?'Аннулирован':'Активен']));
+ rows.push([],['Поступления по сотрудникам','Сотрудник','Сумма, ₽','Количество платежей']);
+ (financeReportData.employeeReport||[]).forEach(p=>rows.push(['Сотрудник',p.employeeName||p.employeeEmail||'Сотрудник',p.receivedAmount,p.paymentCount]));
+ rows.push([],['Сводка по заказам','Клиент','Стоимость, ₽','Получено, ₽','Остаток, ₽','Исполнитель','Статус']);
+ (financeReportData.orderReport||[]).forEach(o=>rows.push(['Заказ',o.customerName||'Без клиента',o.orderAmount,o.paidAmount,o.balanceAmount,o.executorName||'Не назначен',o.status]));
+ const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\\r\\n');
+ const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+ const url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download='kliningkalk-finance-'+(financeReportData.month||'report')+'.csv';
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function updatePaymentBalancePreview(){
  const balance=financeBalances.find(item=>item.orderId===$('paymentOrder').value);
@@ -1239,6 +1262,7 @@ $('paymentOrder').addEventListener('change',updatePaymentBalancePreview);
 $('fillPaymentBalance').addEventListener('click',()=>{const balance=financeBalances.find(item=>item.orderId===$('paymentOrder').value);if(!balance)return;$('paymentAmount').value=String(balance.balanceAmount);$('paymentAmount').focus();});
 $('financeMonth').value=localMonthKey(new Date());
 $('financeMonth').addEventListener('change',()=>loadFinance().catch(error=>toast('Ошибка отчёта: '+error.message)));
+$('exportFinanceCsv').addEventListener('click',exportFinanceCsv);
 $('calendarPrev')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()-7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
 $('calendarNext')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()+7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
 $('calendarToday')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(new Date());loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
