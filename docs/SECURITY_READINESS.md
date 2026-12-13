@@ -160,3 +160,15 @@ Migration design requirements before any rollout:
 6. Production rollout requires a backup/restore rehearsal, Preview end-to-end account lifecycle tests and a documented rollback path. Existing password hashes must remain verifiable throughout rollout.
 
 References reviewed: OWASP Password Storage Cheat Sheet; Cloudflare Workers WebAssembly and resource-limit documentation; `hash-wasm` upstream package documentation; `@noble/hashes` Argon2 documentation. These sources establish candidate capabilities and platform constraints, not that any candidate has been validated in this application.
+
+
+## Argon2id host preflight result — 2026-12-13
+
+The isolated spike PR #16 pins `hash-wasm` 4.13.0 and adds a host-runtime-only preflight. GitHub Actions run #49147872124 completed successfully on Node.js 22:
+- Argon2id v1.3, m=19456 KiB, t=2, p=1, 32-byte output.
+- Hash operation: 276.10 ms on the GitHub-hosted runner.
+- Verification operation: 52.98 ms on the GitHub-hosted runner.
+- Correct password accepted; incorrect password rejected.
+- Encoded output reports `$argon2id$v=19$m=19456,t=2,p=1`.
+
+This confirms the pinned dependency installs and its basic hash/verify path works in Node.js. These timings are not Cloudflare Workers CPU measurements, do not prove compatibility with the deployed Pages runtime, and do not establish that the current Cloudflare plan can sustain the OWASP baseline. No authentication code or Production resource was changed. PR #16 remains a draft pending a Workers-runtime benchmark and independent test-vector review.
