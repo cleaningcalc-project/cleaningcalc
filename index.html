@@ -430,6 +430,7 @@ async function loadCloudHistory(){
  const data=await apiRequest('/api/calculations?companyId='+encodeURIComponent(currentCompanyId));
  history=(data.calculations||[]).map(cloudRecord);
  renderHistory();
+ renderOnboardingChecklist();
 }
 let orderCustomerOptions=[];
 let orderCustomerSearchTimer=null;
@@ -459,7 +460,7 @@ function renderOrderCustomerOptions(){
 }
 async function loadCloudCustomers(query=''){
  const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query));
- cloudCustomers=data.customers||[];renderCustomers();renderOrderCustomerOptions();
+ cloudCustomers=data.customers||[];renderCustomers();renderOrderCustomerOptions();renderOnboardingChecklist();
 }
 function openHistoryOrderDialog(calculation,customer){
  const dialog=$('historyOrderDialog'),form=$('historyOrderForm'),save=$('historyOrderSave'),status=$('historyOrderStatus');
@@ -604,6 +605,7 @@ async function loadCloudOrders(){
  cloudOrders=data.orders||[];
  renderOrderCalendar(data.orders||[]);
  renderOrderListView();
+ renderOnboardingChecklist();
 }
 let financeBalances=[];
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
