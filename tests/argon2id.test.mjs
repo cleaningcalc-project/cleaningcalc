@@ -9,8 +9,8 @@ const repeated = (byte, length) => new Uint8Array(length).fill(byte);
 test("RFC 9106 §5.3 Argon2id known-answer vector", () => {
   const actual = argon2id(repeated(1, 32), repeated(2, 16), {
     m: 32, t: 3, p: 4, dkLen: 32,
-    secret: repeated(3, 8),
-    associatedData: repeated(4, 12),
+    key: repeated(3, 8),
+    personalization: repeated(4, 12),
   });
   assert.deepEqual(actual, hex("0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"));
 });
