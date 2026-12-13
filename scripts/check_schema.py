@@ -35,6 +35,7 @@ required = {
     "order_events",
     "order_payments",
     "order_payment_reversals",
+    "public_quote_links",
 }
 missing = required - tables
 if missing:
@@ -152,6 +153,25 @@ else:
 violations = list(connection.execute("PRAGMA foreign_key_check"))
 if violations:
     raise SystemExit(f"Foreign key violations: {violations}")
+
+# Public quote links are company-owned, tied to a calculation and a company member.
+connection.execute(
+    """INSERT INTO public_quote_links
+       (id, company_id, calculation_id, token_hash, expires_at, created_by)
+       VALUES ('quote-link-a', 'company-a', 'good-calculation', 'token-hash-a',
+               unixepoch() + 86400, 'user-a')"""
+)
+try:
+    connection.execute(
+        """INSERT INTO public_quote_links
+           (id, company_id, calculation_id, token_hash, expires_at, created_by)
+           VALUES ('bad-quote-link', 'company-a', 'good-calculation', 'token-hash-b',
+                   unixepoch() + 86400, 'user-b')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("A quote link was incorrectly allowed for a non-member creator")
 
 # Order references must remain tenant-bound, including executor assignment and event history.
 connection.execute(

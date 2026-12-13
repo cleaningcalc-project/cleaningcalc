@@ -5,6 +5,7 @@ on:
     branches:
       - fix/calculation-contact-snapshots
       - integration/saas-order-hardening-v2
+      - feature/public-quote-links
 
 permissions:
   contents: read
@@ -22,5 +23,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Apply Preview ledger and idempotency migrations 0008–0012 to the verified Preview database only
+      - name: Apply Preview ledger, idempotency and public quote-link migrations 0008–0013 to the verified Preview database only
         run: node scripts/apply_preview_integrated_migrations.mjs
