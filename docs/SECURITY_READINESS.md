@@ -131,3 +131,10 @@ Order creation/updates and payment creation/reversal now use the existing D1-bac
 Commit `a7ed750f81fe1ca386c5425fc1954c9c1ee4c139` adds separate D1-backed request limits to team invitation acceptance: 30 requests per source IP and 15 requests per authenticated account per 15-minute window. The account bucket is independent of IP to reduce distributed guessing attempts. Automated API authorization tests cover both limits and the existing invitation acceptance/role-preservation behavior.
 
 GitHub Actions validation run `49144855692` completed successfully: JavaScript syntax, migration/tenant-isolation checks, Cloudflare D1 environment separation and API role authorization all passed. Preview workflow run `49144855687` also completed successfully, applying the Preview migrations, deploying the integration branch, verifying the Preview endpoint and passing browser E2E. These results apply to the isolated Preview environment only; Production was not changed.
+
+
+## Password hash parser hardening — 2026-12-13
+
+Commit `e2666b9129c4035430d2d86ef2c0ee6223b7cf5b` tightens parsing of the existing Preview PBKDF2 hash format: exact component count and algorithm/work-factor text, canonical base64url character and length checks, and decoded salt/digest length checks. Malformed or oversized stored values fail closed before any session is created. Commit `e027ef5d13b35daa711f98edc49cf16ed4bb3f67` adds malformed-format login tests.
+
+GitHub Actions validation run `49145519498` completed successfully, including all API role authorization tests. Preview workflow run `49145519495` completed successfully, including isolated Preview migrations, deployment, health verification and browser E2E. These runs validate the branch state through the password-hash parser changes; they do not upgrade the underlying PBKDF2 work factor or establish Production readiness.
