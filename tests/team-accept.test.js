@@ -5,15 +5,23 @@ import { onRequestPost as acceptInvitation } from "../functions/api/team/accept.
 
 const USER = { id: "user-1", email: "worker@example.test", full_name: "Worker" };
 
-function makeDb({ validInvitation = true } = {}) {
+function makeDb({ validInvitation = true, attempts = [1, 1] } = {}) {
   const batched = [];
+  const rateLimitBuckets = [];
+  let rateLimitReads = 0;
   return {
     batched,
+    rateLimitBuckets,
     prepare(sql) {
+      let values = [];
       const statement = {
         sql,
-        bind(...args) { return statement; },
+        bind(...args) { values = args; return statement; },
         async first() {
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) {
+            rateLimitBuckets.push(values[0]);
+            return { attempts: attempts[rateLimitReads++] ?? 1 };
+          }
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM invitations")) {
             return validInvitation
@@ -22,6 +30,7 @@ function makeDb({ validInvitation = true } = {}) {
           }
           return null;
         },
+        async run() { return { success: true, meta: { changes: 1 } }; },
       };
       return statement;
     },
@@ -38,6 +47,7 @@ function request() {
     headers: {
       Cookie: "__Host-ck_session=test-session",
       Origin: "https://preview.example.test",
+      "CF-Connecting-IP": "192.0.2.90",
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ token: "i".repeat(40) }),
@@ -54,10 +64,11 @@ test("accepting a pending invitation never overwrites an already-active member r
   });
 
   const membershipSql = db.batched[0].sql;
-  assert.match(membershipSql, /ON CONFLICT\(company_id, user_id\) DO UPDATE SET/);
-  assert.match(membershipSql, /WHERE company_memberships\.is_active = 0/);
+  assert.match(membershipSql, /ON CONFLICT\\(company_id, user_id\\) DO UPDATE SET/);
+  assert.match(membershipSql, /WHERE company_memberships\\.is_active = 0/);
+  assert.equal(db.rateLimitBuckets.length, 2, "both IP and account limits are recorded");
+  assert.notEqual(db.rateLimitBuckets[0], db.rateLimitBuckets[1]);
 });
-
 
 test("expired, consumed, or email-mismatched invitations are rejected before membership writes", async () => {
   const db = makeDb({ validInvitation: false });
@@ -74,5 +85,25 @@ test("replaying a consumed invitation token cannot accept it a second time", asy
 
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
+  assert.equal(db.batched.length, 0);
+});
+
+test("invitation acceptance is rate limited by source IP before session lookup", async () => {
+  const db = makeDb({ attempts: [31] });
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), { error: "too_many_requests" });
+  assert.equal(db.rateLimitBuckets.length, 1);
+  assert.equal(db.batched.length, 0);
+});
+
+test("invitation acceptance is rate limited per account across different IP addresses", async () => {
+  const db = makeDb({ attempts: [1, 16] });
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), { error: "too_many_requests" });
+  assert.equal(db.rateLimitBuckets.length, 2);
   assert.equal(db.batched.length, 0);
 });
