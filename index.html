@@ -669,7 +669,7 @@ function renderOrderCalendar(orders){
  items.sort((a,b)=>Number(a.scheduledAt)-Number(b.scheduledAt)).forEach(o=>{const item=document.createElement('div');item.style.cssText='padding:7px 0;border-top:1px solid var(--line)';
  const time=document.createElement('strong');time.style.display='block';time.textContent=new Date(Number(o.scheduledAt)*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
  const name=document.createElement('small');name.style.display='block';name.textContent=o.customerName||'Без клиента';
- const status=document.createElement('small');status.style.cssText='display:block;color:var(--muted)';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');item.append(time,name,status);cell.append(item);});box.append(cell);}
+ const status=document.createElement('small');status.style.cssText='display:block;color:var(--muted)';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');const open=document.createElement('button');open.type='button';open.textContent='К заказу';open.style.cssText='margin-top:5px;padding:4px 8px;font-size:11px';open.addEventListener('click',()=>{const search=$('orderListSearch'),filter=$('orderStatusFilter');if(search)search.value='';if(filter)filter.value='';renderOrderListView();const target=[...$('ordersList').querySelectorAll('[data-order-id]')].find(node=>node.dataset.orderId===o.id);if(target){target.scrollIntoView({behavior:'smooth',block:'center'});target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}});item.append(time,name,status,open);cell.append(item);});box.append(cell);}
  if(!scheduled.length){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
 }
 function formatOrderDateTime(timestamp){
@@ -686,7 +686,7 @@ function renderOrders(orders){
  const box=$('ordersList');if(!box)return;box.innerHTML='';
  if(!orders.length){box.innerHTML='<div class="empty">Заказов пока нет. Создайте первый заказ выше.</div>';return;}
  orders.forEach(order=>{
-  const card=document.createElement('div');card.className='record';card.style.alignItems='flex-start';card.style.flexWrap='wrap';
+  const card=document.createElement('div');card.className='record';card.dataset.orderId=order.id;card.style.alignItems='flex-start';card.style.flexWrap='wrap';
   const details=document.createElement('div');details.style.minWidth='220px';
   const title=document.createElement('strong');title.textContent=(order.customerName||'Без клиента')+' · '+rub(order.priceAmount||0);
   const meta=document.createElement('small');meta.textContent=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен',order.address].filter(Boolean).join(' · ');
