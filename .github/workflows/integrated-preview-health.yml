@@ -87,7 +87,7 @@ jobs:
               echo "Public quote page content is current (attempt $attempt/12)."
               break
             fi
-            echo "Attempt $attempt/30: quote page not updated yet (HTTP $quote_page_code)."
+            echo "Attempt $attempt/12: quote page not updated yet (HTTP $quote_page_code)."
             if [ "$attempt" != "12" ]; then sleep 2; fi
           done
           if [ "$quote_page_ready" != "true" ]; then
