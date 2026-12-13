@@ -1039,7 +1039,7 @@ const company=settings.profile.company.trim()||'КлинингКальк';
 const validDays=Math.max(1,Math.min(90,Number(settings.profile.validDays)||7));
 const expires=new Date();expires.setDate(expires.getDate()+validDays);
 const extras=value.selected.length
-? value.selected.map(item=>'• '+item.label+': '+rub(item.amount)).join('\\n')
+? value.selected.map(item=>'• '+item.label+': '+rub(item.amount)).join('\n')
 : '• Дополнительные услуги не выбраны';
 const lines=[
 'КОММЕРЧЕСКОЕ ПРЕДЛОЖЕНИЕ НА УБОРКУ',
@@ -1060,7 +1060,7 @@ extras,
 'Предложение действительно до '+expires.toLocaleDateString('ru-RU')+'.',
 'Стоимость предварительная и подтверждается после оценки объекта.'
 ];
-return lines.filter((line,index)=>line!==''||lines[index-1]!=='').join('\\n');
+return lines.filter((line,index)=>line!==''||lines[index-1]!=='').join('\n');
 }
 
 $('shareQuote').addEventListener('click',async()=>{
@@ -1075,7 +1075,7 @@ else{window.prompt('Скопируйте предложение для клие�
 $('whatsappQuote').addEventListener('click',()=>{
 const message=buildQuoteMessage();
 const rawPhone=$('phone').value.trim();
-const digits=rawPhone.replace(/\\D/g,'');
+const digits=rawPhone.replace(/\D/g,'');
 const normalized=digits.startsWith('8')&&digits.length===11?'7'+digits.slice(1):digits;
 const target=normalized.length>=10?'https://wa.me/'+normalized:'https://wa.me/';
 window.open(target+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
