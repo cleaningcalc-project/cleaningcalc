@@ -20,6 +20,8 @@ jobs:
           node-version: 22
       - name: Install pinned dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Run RFC 9106 Argon2id known-answer tests
+        run: npm run test:kdf
       - name: Run Argon2id host-runtime preflight
         run: npm run benchmark:kdf
       - name: Run isolated workerd benchmark with Wrangler
