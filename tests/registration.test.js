@@ -81,7 +81,8 @@ test("registration creates the user, company, owner membership, settings and ver
     assert.equal(response.status, 202);
     const body = await response.json();
     assert.equal(body.ok, true);
-    assert.equal(body.verificationEmailSent, true);
+    assert.equal(body.message, "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями.");
+    assert.equal("verificationEmailSent" in body, false, "email delivery status must not reveal account existence");
     assert.equal(db.batchStatements.length, 5);
     assert.match(db.batchStatements[0].sql, /INSERT INTO users/);
     assert.match(db.batchStatements[1].sql, /INSERT INTO companies/);
@@ -155,7 +156,9 @@ test("invited employee registration creates an inactive membership linked to the
     });
 
     assert.equal(response.status, 202);
-    assert.equal((await response.json()).verificationEmailSent, true);
+    const body = await response.json();
+    assert.equal(body.message, "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями.");
+    assert.equal("verificationEmailSent" in body, false);
     assert.equal(db.batchStatements.length, 3);
     assert.match(db.batchStatements[0].sql, /INSERT INTO users/);
     assert.match(db.batchStatements[1].sql, /INSERT INTO company_memberships/);
