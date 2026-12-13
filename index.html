@@ -871,6 +871,7 @@ button:disabled,.btn:disabled{
 <div id="client-details" class="note"></div>
 <div class="summary-actions">
 <button class="btn no-print" id="save"><span aria-hidden="true">✓</span> Сохранить расчёт</button>
+<button class="btn secondary no-print" id="shareQuote"><span aria-hidden="true">↗</span> Отправить клиенту ссылку</button>
 <button class="btn secondary no-print" id="pdf"><span aria-hidden="true">↓</span> Скачать предложение в PDF</button>
 <button class="btn ghost no-print" id="reset">Сбросить параметры</button>
 </div>
@@ -1950,6 +1951,35 @@ extraKeys
 });
 store('ck_history',history);
 toast('Расчёт сохранён в истории');
+});
+
+$('shareQuote').addEventListener('click',async()=>{
+ if(!cloudMode||!currentCompanyId){toast('Для отправки ссылки войдите в облачный кабинет компании');return;}
+ const button=$('shareQuote');
+ button.disabled=true;
+ try{
+  const current=calc();
+  const fingerprint=cloudCalculationFingerprint(current);
+  let calculationId=savedCalculationId;
+  if(!calculationId||savedCalculationFingerprint!==fingerprint){
+   calculationId=await saveCloudCalculation(current);
+   await loadCloudHistory();
+  }
+  const result=await apiRequest('/api/quotes/share',{
+   method:'POST',
+   body:JSON.stringify({companyId:currentCompanyId,calculationId})
+  });
+  if(!result.url)throw new Error('Сервер не вернул ссылку');
+  try{
+   await navigator.clipboard.writeText(result.url);
+   toast('Ссылка на смету скопирована. Отправьте её клиенту.');
+  }catch{
+   window.prompt('Скопируйте ссылку и отправьте клиенту:',result.url);
+  }
+ }catch(error){
+  const messages={forbidden:'Недостаточно прав для отправки сметы.',calculation_not_found:'Сначала сохраните расчёт.',too_many_requests:'Слишком много запросов. Попробуйте позже.'};
+  toast(messages[error.message]||'Не удалось создать ссылку: '+error.message);
+ }finally{button.disabled=false;}
 });
 
 $('pdf').addEventListener('click',()=>{
