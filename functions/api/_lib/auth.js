@@ -70,12 +70,17 @@ export async function hashPassword(password) {
 
 export async function verifyPassword(password, stored) {
   try {
-    const [algorithm, iterationsText, saltText, hashText] = stored.split("$");
-    if (algorithm !== "pbkdf2-sha256") return false;
-    const iterations = Number(iterationsText);
-    if (!Number.isInteger(iterations) || iterations !== 100000) return false;
+    if (typeof stored !== "string" || stored.length > 200) return false;
+    const parts = stored.split("$");
+    if (parts.length !== 4) return false;
+    const [algorithm, iterationsText, saltText, hashText] = parts;
+    if (algorithm !== "pbkdf2-sha256" || iterationsText !== "100000") return false;
+    // Accept only the exact canonical encoding emitted by hashPassword.
+    if (!/^[A-Za-z0-9_-]{22}$/.test(saltText) || !/^[A-Za-z0-9_-]{43}$/.test(hashText)) return false;
+    const iterations = 100000;
     const salt = fromBase64Url(saltText);
     const expected = fromBase64Url(hashText);
+    if (salt.length !== 16 || expected.length !== 32) return false;
     const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
     const bits = new Uint8Array(await crypto.subtle.deriveBits(
       { name: "PBKDF2", hash: "SHA-256", salt, iterations },
