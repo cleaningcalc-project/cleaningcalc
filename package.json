@@ -6,6 +6,11 @@
     "check:js": "find functions -name '*.js' -print0 | xargs -0 -n1 node --check && python scripts/check_html_js.py",
     "check:schema": "python scripts/check_schema.py",
     "check": "npm run check:js && npm run check:schema && npm test",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "benchmark:kdf": "node scripts/argon2id-preflight.mjs",
+    "test:kdf": "node --test tests/argon2id.test.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.5.0"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cleaningcalc-argon2id-preflight",
+  "main": "scripts/argon2id-worker.js",
+  "compatibility_date": "2026-12-13",
+  "workers_dev": false,
+  "preview_urls": false
+}

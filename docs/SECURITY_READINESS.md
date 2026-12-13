@@ -160,3 +160,53 @@ Migration design requirements before any rollout:
 6. Production rollout requires a backup/restore rehearsal, Preview end-to-end account lifecycle tests and a documented rollback path. Existing password hashes must remain verifiable throughout rollout.
 
 References reviewed: OWASP Password Storage Cheat Sheet; Cloudflare Workers WebAssembly and resource-limit documentation; `hash-wasm` upstream package documentation; `@noble/hashes` Argon2 documentation. These sources establish candidate capabilities and platform constraints, not that any candidate has been validated in this application.
+
+
+## Argon2id host preflight result — 2026-12-13
+
+The isolated spike PR #16 pins `hash-wasm` 4.13.0 and adds a host-runtime-only preflight. GitHub Actions run #49147872124 completed successfully on Node.js 22:
+- Argon2id v1.3, m=19456 KiB, t=2, p=1, 32-byte output.
+- Hash operation: 276.10 ms on the GitHub-hosted runner.
+- Verification operation: 52.98 ms on the GitHub-hosted runner.
+- Correct password accepted; incorrect password rejected.
+- Encoded output reports `$argon2id$v=19$m=19456,t=2,p=1`.
+
+This confirms the pinned dependency installs and its basic hash/verify path works in Node.js. These timings are not Cloudflare Workers CPU measurements, do not prove compatibility with the deployed Pages runtime, and do not establish that the current Cloudflare plan can sustain the OWASP baseline. No authentication code or Production resource was changed. PR #16 remains a draft pending a Workers-runtime benchmark and independent test-vector review.
+
+
+## Isolated workerd benchmark harness — 2026-12-13
+
+A non-production benchmark harness has been added on the dedicated spike branch. It uses a separate Wrangler configuration with no D1 bindings and a standalone Worker entrypoint. The CI job starts Wrangler's local workerd runtime and calls the benchmark route, which performs Argon2id hash and verify at 19 MiB, t=2, p=1, confirms the correct password and rejects an incorrect one. The route is not part of the application Pages Functions and is not deployed to the public application. Local workerd results are still not a hosted Workers CPU-limit/plan benchmark; a separate authenticated, short-lived deployment experiment would be needed to establish hosted behavior.
+
+
+## workerd compatibility finding — 2026-12-13
+
+The isolated Wrangler/workerd benchmark did not pass. The host Node.js preflight succeeds, but the Worker runtime rejects the library's dynamic WebAssembly compilation with `WebAssembly.compile(): Wasm code generation disallowed by embedder`; the benchmark endpoint returns HTTP 500. This is a genuine runtime compatibility blocker for the current `hash-wasm` integration pattern. Do not deploy this dependency into the authentication Worker and do not try to bypass the runtime's WebAssembly security restriction.
+
+The next investigation is to determine whether Cloudflare's supported static Wasm-module binding can load this library's binary without runtime compilation, or whether a maintained pure-JavaScript Argon2id implementation can run within the Worker CPU budget. Any option must pass test vectors and a local workerd benchmark before a separate hosted Preview experiment. No production authentication code has been changed.
+
+
+## Pure-JavaScript Argon2id candidate evaluation — 2026-12-13
+
+Because the current `hash-wasm` code path dynamically compiles WebAssembly and is rejected by Workers, the spike now evaluates `@noble/hashes` 2.5.0, whose Argon2id implementation is pure JavaScript and whose package metadata declares Cloudflare Workers support and MIT licensing. The library documentation explicitly cautions that JavaScript Argon2 is slow due to 64-bit arithmetic limitations and suggests Scrypt instead. This is a candidate for a controlled benchmark only, not an approved production KDF. The updated preflight and workerd harness use the same Argon2id parameters and compare derived values for correct/wrong passwords. Await the latest CI run before interpreting any timings; if CPU use is excessive or requests risk exceeding the Worker budget, reject this approach rather than lowering the security parameters without a threat-model review.
+
+
+### Local workerd benchmark result
+
+CI run `49148511233` completed successfully on 2026-12-13 using `@noble/hashes` 2.5.0. Host preflight: hash 119.94 ms, repeat derivation 86.03 ms. Local workerd: hash 146 ms, repeat derivation 103 ms. Correct-password comparison passed and wrong-password comparison was rejected. This proves that the pure-JavaScript implementation executes in the local workerd harness; it does not prove hosted Workers CPU usage, production suitability, independent test-vector correctness, or acceptable latency under real load.
+
+The upstream project itself warns that Argon2 is slow in JavaScript and suggests Scrypt. Therefore this candidate remains unapproved for production. Before any authentication migration, add independent RFC 9106 known-answer tests, compare Cloudflare CPU-time metrics in an isolated hosted environment, review memory/concurrency behavior, and test password-hash upgrade-on-login while preserving legacy PBKDF2 verification.
+
+
+## Reassessment of pure-JavaScript Argon2id — 2026-12-13
+
+The RFC 9106 §5.3 known-answer vector now passes in CI, as does wrong-password rejection. However, the current `@noble/hashes` project documentation explicitly warns that Argon2 is slow in JavaScript and recommends Scrypt; its published Argon2 scope is not covered by the cited historical Cure53 audit. A local workerd wall-clock result around 161 ms must not be confused with billed Worker CPU time. Independent reports describe extremely high CPU use for pure-JavaScript Argon2 in Workers. Therefore this candidate is not approved for production authentication, despite the passing known-answer test.
+
+The isolated Worker benchmark has been repurposed to test the native Workers WebCrypto PBKDF2-HMAC-SHA-256 implementation at 600,000 iterations (OWASP's FIPS-oriented work factor). This is an evaluation only. The existing production code currently uses PBKDF2 at 100,000 iterations due previously observed runtime behavior; no production code or stored password hashes are changed by this experiment. If 600,000 iterations are unsupported or exceed practical resource/latency limits, investigate a separately deployed, audited native Argon2id service or statically bound WASM module rather than weakening parameters.
+
+
+### Native WebCrypto PBKDF2 benchmark — 2026-12-13
+
+CI run `49150932290` passed the RFC 9106 Argon2id known-answer tests and the local Workerd benchmark for native WebCrypto PBKDF2-HMAC-SHA-256 at 600,000 iterations. The Workerd endpoint measured approximately 80 ms for derivation and 81 ms for a repeat derivation, accepted the correct password and rejected the wrong password. This is local wall-clock timing, not a hosted Workers CPU-time measurement or production capacity guarantee. The result indicates that the native WebCrypto path can execute at the OWASP FIPS-oriented iteration count in local Workerd, and is a more promising compatibility candidate than pure-JavaScript Argon2id.
+
+Production migration remains pending. The current integration implementation creates and verifies only `pbkdf2-sha256$100000$...` hashes. A safe migration must continue verifying existing 100,000-iteration hashes, create new hashes at the approved stronger work factor, and upgrade a legacy hash only after a successful login. Use a compare-and-swap database update against the exact old hash to avoid racing password resets or concurrent logins. Do not change registration/reset/login until tests cover legacy verification, new hash verification, malformed hash rejection, wrong password, concurrent reset/login, and session revocation semantics. A hosted Preview benchmark and observed Cloudflare CPU-time metrics are still required before enabling the higher work factor in production.

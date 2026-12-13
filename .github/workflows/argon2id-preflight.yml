@@ -1,0 +1,42 @@
+name: Argon2id preflight (isolated)
+
+on:
+  push:
+    branches:
+      - spike/argon2id-preview-benchmark
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Run RFC 9106 Argon2id known-answer tests
+        run: npm run test:kdf
+      - name: Run Argon2id host-runtime preflight
+        run: npm run benchmark:kdf
+      - name: Run isolated workerd benchmark with Wrangler
+        run: |
+          npx --yes wrangler@4.53.0 dev --config wrangler.argon2-benchmark.jsonc --local --ip 127.0.0.1 --port 8791 > /tmp/argon2-worker.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail http://127.0.0.1:8791/benchmark > /tmp/argon2-worker-result.json; then
+              cat /tmp/argon2-worker-result.json
+              grep -q '"ok":true' /tmp/argon2-worker-result.json
+              grep -q '"incorrectPasswordRejected":true' /tmp/argon2-worker-result.json
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/argon2-worker.log
+          exit 1
