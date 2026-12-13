@@ -75,10 +75,25 @@ jobs:
             echo "Unauthenticated session check failed: HTTP $api_code; $api_body"
             exit 1
           fi
-          quote_page_code=$(curl --location --silent --show-error --max-time 15 \
-            --output /tmp/quote.html --write-out '%{http_code}' "$PREVIEW_URL/quote.html")
-          if [ "$quote_page_code" != "200" ] || ! grep -Fq 'Смета на уборку' /tmp/quote.html; then
-            echo "Public quote page failed: HTTP $quote_page_code"
+          # Cloudflare Pages may still be serving the previous deployment while the
+          # health endpoint is already reachable. Wait for the quote page's actual
+          # content marker instead of treating an old HTTP 200 as a fresh deploy.
+          quote_page_ready=false
+          for attempt in $(seq 1 60); do
+            quote_page_code=$(curl --location --silent --show-error --max-time 15 \
+              --output /tmp/quote.html --write-out '%{http_code}' "$PREVIEW_URL/quote.html" || true)
+            if [ "$quote_page_code" = "200" ] && grep -Fq '<title>Смета на уборку — КлинингКальк</title>' /tmp/quote.html; then
+              quote_page_ready=true
+              echo "Public quote page content is current (attempt $attempt/60)."
+              break
+            fi
+            echo "Attempt $attempt/60: quote page not updated yet (HTTP $quote_page_code)."
+            if [ "$attempt" != "60" ]; then sleep 10; fi
+          done
+          if [ "$quote_page_ready" != "true" ]; then
+            echo "Public quote page did not reach the expected deployment content."
+            echo "Received page preview:"
+            head -c 1000 /tmp/quote.html || true
             exit 1
           fi
 
