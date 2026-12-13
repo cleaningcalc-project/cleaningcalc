@@ -454,7 +454,15 @@ function renderCustomers(){
  cloudCustomers.forEach(customer=>{
   const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
   const details=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
-  name.textContent=customer.name||'Без имени';meta.textContent=[customer.phone,customer.city,'Расчётов: '+(customer.calculationsCount||0)].filter(Boolean).join(' · ');details.append(name,meta);row.append(details);
+  name.textContent=customer.name||'Без имени';meta.textContent=[customer.phone,customer.city,'Расчётов: '+(customer.calculationsCount||0)].filter(Boolean).join(' · ');details.append(name,meta);
+  if(customer.phone){
+   const contact=document.createElement('div');contact.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:6px';
+   const tel=document.createElement('a');tel.href='tel:'+customer.phone.replace(/[^+\\d]/g,'');tel.textContent='Позвонить';tel.className='btn ghost';tel.style.cssText='padding:5px 9px;font-size:12px;text-decoration:none';
+   const digits=customer.phone.replace(/\\D/g,'');const waNumber=digits.startsWith('8')&&digits.length===11?'7'+digits.slice(1):digits;
+   const wa=document.createElement('a');wa.href='https://wa.me/'+waNumber;wa.target='_blank';wa.rel='noopener noreferrer';wa.textContent='WhatsApp';wa.className='btn ghost';wa.style.cssText='padding:5px 9px;font-size:12px;text-decoration:none';
+   contact.append(tel,wa);details.append(contact);
+  }
+  row.append(details);
   const actions=document.createElement('div');actions.style.display='flex';actions.style.gap='7px';actions.style.flexWrap='wrap';
   const use=document.createElement('button');use.type='button';use.textContent='В расчёт';use.addEventListener('click',()=>{selectedCustomerId=customer.id;$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';showPage('calculator');calc();toast('Клиент выбран для расчёта');});
   const detailsButton=document.createElement('button');detailsButton.type='button';detailsButton.textContent='Карточка';detailsButton.addEventListener('click',()=>loadCustomerDetails(customer));
@@ -561,6 +569,14 @@ function renderOrders(orders){
   const details=document.createElement('div');details.style.minWidth='220px';
   const title=document.createElement('strong');title.textContent=(order.customerName||'Без клиента')+' · '+rub(order.priceAmount||0);
   const meta=document.createElement('small');meta.textContent=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен',order.address].filter(Boolean).join(' · ');
+  if(order.customerPhone){
+   const contact=document.createElement('div');contact.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center';
+   const phone=document.createElement('small');phone.textContent='Телефон клиента: '+order.customerPhone;contact.append(phone);
+   const tel=document.createElement('a');tel.href='tel:'+order.customerPhone.replace(/[^+\\d]/g,'');tel.textContent='Позвонить';tel.className='btn ghost';tel.style.cssText='padding:5px 9px;font-size:12px;text-decoration:none';
+   const digits=order.customerPhone.replace(/\\D/g,'');const waNumber=digits.startsWith('8')&&digits.length===11?'7'+digits.slice(1):digits;
+   const wa=document.createElement('a');wa.href='https://wa.me/'+waNumber;wa.target='_blank';wa.rel='noopener noreferrer';wa.textContent='WhatsApp';wa.className='btn ghost';wa.style.cssText='padding:5px 9px;font-size:12px;text-decoration:none';
+   contact.append(tel,wa);details.append(contact);
+  }
   const paymentMeta=document.createElement('small');paymentMeta.style.display='block';paymentMeta.style.marginTop='4px';
   paymentMeta.textContent=(order.paymentStatus==='paid'?'Оплачен полностью':order.paymentStatus==='partial'?'Частично оплачен':'Не оплачен')+' · Получено '+rub(order.paidAmount||0)+' · Остаток '+rub(order.balanceAmount||0);
   const notes=document.createElement('small');notes.textContent=order.notes||'';
