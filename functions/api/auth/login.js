@@ -29,6 +29,10 @@ export async function onRequestPost({ request, env }) {
   if (!user || !(await verifyPassword(password, user.password_hash))) {
     return json({ error: "invalid_credentials" }, 401);
   }
+  if (!user.email_verified_at) {
+    return json({ error: "email_not_verified" }, 403);
+  }
+
   // Upgrade legacy hashes only after a successful password check. Compare-and-swap
   // prevents a concurrent password reset from being overwritten by this login.
   if (configuredPasswordIterations(env) > 100000 && user.password_hash.startsWith("pbkdf2-sha256$100000$")) {
@@ -37,10 +41,6 @@ export async function onRequestPost({ request, env }) {
       "UPDATE users SET password_hash = ?, updated_at = unixepoch() WHERE id = ? AND password_hash = ?"
     ).bind(upgradedHash, user.id, user.password_hash).run();
   }
-  if (!user.email_verified_at) {
-    return json({ error: "email_not_verified" }, 403);
-  }
-
   const token = await createSession(env.DB, user.id);
   return json(
     { ok: true, message: "Вход выполнен." },
