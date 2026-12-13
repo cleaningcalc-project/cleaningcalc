@@ -280,6 +280,7 @@ dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--li
 <div class="field"><label for="orderNotes">Комментарий для исполнителя</label><input id="orderNotes" maxlength="2000" placeholder="Детали и пожелания"></div>
 <div class="field"><label for="orderScheduledAt">Дата и время выполнения</label><input id="orderScheduledAt" type="datetime-local"></div>
 </div>
+<div class="field"><label for="orderCustomerSearch">Найти клиента</label><input id="orderCustomerSearch" maxlength="100" placeholder="Имя, телефон или город"></div>
 <div class="field"><label for="orderCustomerSelect">Клиент</label><select id="orderCustomerSelect"><option value="">Без карточки клиента</option></select></div>
 <p id="orderCustomerLabel" class="note">Выберите клиента или создайте заказ без карточки клиента.</p>
 <button class="btn" id="createOrder">Создать заказ из текущего расчёта</button>
@@ -427,18 +428,28 @@ async function loadCloudHistory(){
  history=(data.calculations||[]).map(cloudRecord);
  renderHistory();
 }
+let orderCustomerOptions=[];
+let orderCustomerSearchTimer=null;
+async function loadOrderCustomerOptions(query=''){
+ const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query)+'&limit=100');
+ orderCustomerOptions=data.customers||[];renderOrderCustomerOptions();
+}
 function renderOrderCustomerOptions(){
  const select=$('orderCustomerSelect');if(!select)return;
  const current=selectedCustomerId||'';
  select.innerHTML='';
  const blank=document.createElement('option');blank.value='';blank.textContent='Без карточки клиента';select.append(blank);
- cloudCustomers.forEach(customer=>{
+ orderCustomerOptions.forEach(customer=>{
   const option=document.createElement('option');option.value=customer.id;
-  option.textContent=[customer.name||'Без имени',customer.phone].filter(Boolean).join(' · ');
+  option.textContent=[customer.name||'Без имени',customer.phone,customer.city].filter(Boolean).join(' · ');
   select.append(option);
  });
- select.value=cloudCustomers.some(customer=>customer.id===current)?current:'';
- const chosen=cloudCustomers.find(customer=>customer.id===selectedCustomerId);
+ if(current&&!orderCustomerOptions.some(customer=>customer.id===current)){
+  const chosen=cloudCustomers.find(customer=>customer.id===current);
+  if(chosen){const option=document.createElement('option');option.value=chosen.id;option.textContent=[chosen.name||'Без имени',chosen.phone,chosen.city].filter(Boolean).join(' · ');select.append(option);}
+ }
+ select.value=current;
+ const chosen=orderCustomerOptions.find(customer=>customer.id===selectedCustomerId)||cloudCustomers.find(customer=>customer.id===selectedCustomerId);
  $('orderCustomerLabel').textContent=chosen
   ?'Выбран клиент: '+(chosen.name||chosen.phone||'Без имени')+(chosen.phone?' · '+chosen.phone:'')
   :'Заказ будет создан без привязки к карточке клиента.';
@@ -1044,7 +1055,7 @@ t.classList.toggle('active',t.dataset.page===name);
 });
 if(name==='history')renderHistory();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
-if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders(),loadCloudCustomers('')]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
+if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders(),loadOrderCustomerOptions($('orderCustomerSearch').value.trim())]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
  if(name==='finance'&&cloudMode)loadFinance().catch(error=>toast('Ошибка финансового отчёта: '+error.message));
 if(name==='orders'&&cloudMode)renderOrderCustomerOptions();
 window.scrollTo({top:0,behavior:'smooth'});
@@ -1086,13 +1097,15 @@ $('createCustomer').addEventListener('click',async()=>{
  catch(error){$('customerStatus').textContent='Не удалось добавить клиента: '+error.message;}finally{$('createCustomer').disabled=false;}
 });
 
+$('orderCustomerSearch').addEventListener('input',()=>{
+ clearTimeout(orderCustomerSearchTimer);
+ orderCustomerSearchTimer=setTimeout(()=>loadOrderCustomerOptions($('orderCustomerSearch').value.trim()).catch(error=>toast('Ошибка поиска клиента: '+error.message)),250);
+});
 $('orderCustomerSelect').addEventListener('change',()=>{
  selectedCustomerId=$('orderCustomerSelect').value||null;
- const customer=cloudCustomers.find(item=>item.id===selectedCustomerId);
+ const customer=orderCustomerOptions.find(item=>item.id===selectedCustomerId)||cloudCustomers.find(item=>item.id===selectedCustomerId);
  if(customer){$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';calc();}
- $('orderCustomerLabel').textContent=customer
-  ?'Выбран клиент: '+(customer.name||customer.phone||'Без имени')+(customer.phone?' · '+customer.phone:'')
-  :'Заказ будет создан без привязки к карточке клиента.';
+ renderOrderCustomerOptions();
 });
 $('createOrder').addEventListener('click',createCloudOrder);
 $('recordPayment').addEventListener('click',recordPayment);
