@@ -1,8 +1,7 @@
 const encoder = new TextEncoder();
 const SESSION_COOKIE = "__Host-ck_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
-const CURRENT_PASSWORD_ITERATIONS = 600000;
-const LEGACY_PASSWORD_ITERATIONS = 100000;
+const CURRENT_PASSWORD_ITERATIONS = 100000;
 // Keep this value aligned in creation and verification.
 // Cloudflare docs do not specify a universal PBKDF2 iteration ceiling; benchmark the deployed
 // Preview runtime and its CPU budget before raising it or evaluating a separate Argon2id implementation.
@@ -89,7 +88,7 @@ export async function verifyPassword(password, stored) {
     const [algorithm, iterationsText, saltText, hashText] = stored.split("$");
     if (algorithm !== "pbkdf2-sha256") return false;
     const iterations = Number(iterationsText);
-    if (!Number.isInteger(iterations) || ![LEGACY_PASSWORD_ITERATIONS, CURRENT_PASSWORD_ITERATIONS].includes(iterations)) return false;
+    if (!Number.isInteger(iterations) || iterations !== CURRENT_PASSWORD_ITERATIONS) return false;
     const salt = fromBase64Url(saltText);
     const expected = fromBase64Url(hashText);
     const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
