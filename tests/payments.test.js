@@ -85,6 +85,21 @@ test("manager can record a payment with an atomic outstanding-balance condition"
   assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000]);
 });
 
+test("a newly inserted payment is not incorrectly reported as an idempotent replay", async () => {
+  const db = makeDb({ changes: 1, existingPayment: {
+    id: "payment-new", orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    note: "Аванс", receivedBy: USER.id,
+  } });
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    note: "Аванс", idempotencyKey: "payment-request-new-123",
+  }), env: { DB: db } });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.payment.id, "payment-new");
+  assert.equal(body.replayed, false);
+});
+
 test("retrying the same payment key returns the original payment without a second write", async () => {
   const db = makeDb({ changes: 0, existingPayment: {
     id: "payment-original", orderId: "order-1", amount: 5000, paymentMethod: "transfer",
