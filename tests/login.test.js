@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { onRequestPost as login } from "../functions/api/auth/login.js";
 import { hashPassword } from "../functions/api/_lib/auth.js";
 
-function makeDb({ user, attempts = 1, upgradeChanges = 1, currentPasswordHash = null } = {}) {
+function makeDb({ user, attempts = 1, upgradeChanges = 1, currentPasswordHash = null, sessionChanges = 1 } = {}) {
   const writes = [];
   return {
     writes,
@@ -19,7 +19,7 @@ function makeDb({ user, attempts = 1, upgradeChanges = 1, currentPasswordHash = 
           if (sql.includes("SELECT password_hash FROM users")) return currentPasswordHash ? { password_hash: currentPasswordHash } : null;
           return null;
         },
-        async run() { writes.push({ sql, values }); return { success: true, meta: { changes: sql.includes("UPDATE users SET password_hash") ? upgradeChanges : 1 } }; },
+        async run() { writes.push({ sql, values }); return { success: true, meta: { changes: sql.includes("UPDATE users SET password_hash") ? upgradeChanges : sql.includes("INSERT INTO sessions") ? sessionChanges : 1 } }; },
       };
       return statement;
     },
@@ -210,4 +210,22 @@ test("concurrent password reset winning the hash upgrade prevents stale-password
   assert.deepEqual(await response.json(), { error: "invalid_credentials" });
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
+});
+
+
+test("password reset immediately before conditional session insert prevents stale login", async () => {
+  const password = "a-secure-test-password-2026";
+  const db = makeDb({
+    user: { id: "user-1", password_hash: await hashPassword(password), email_verified_at: 1700000000 },
+    sessionChanges: 0,
+  });
+  const response = await login({ request: request({ password }), env: { DB: db } });
+
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "invalid_credentials" });
+  assert.equal(response.headers.get("set-cookie"), null);
+  const conditionalInsert = db.writes.find((write) => write.sql.includes("INSERT INTO sessions"));
+  assert.ok(conditionalInsert);
+  assert.match(conditionalInsert.sql, /SELECT \?, id, \?/);
+  assert.match(conditionalInsert.sql, /password_hash = \?/);
 });
