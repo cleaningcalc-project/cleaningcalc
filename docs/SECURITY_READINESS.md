@@ -189,3 +189,10 @@ The next investigation is to determine whether Cloudflare's supported static Was
 ## Pure-JavaScript Argon2id candidate evaluation — 2026-12-13
 
 Because the current `hash-wasm` code path dynamically compiles WebAssembly and is rejected by Workers, the spike now evaluates `@noble/hashes` 2.5.0, whose Argon2id implementation is pure JavaScript and whose package metadata declares Cloudflare Workers support and MIT licensing. The library documentation explicitly cautions that JavaScript Argon2 is slow due to 64-bit arithmetic limitations and suggests Scrypt instead. This is a candidate for a controlled benchmark only, not an approved production KDF. The updated preflight and workerd harness use the same Argon2id parameters and compare derived values for correct/wrong passwords. Await the latest CI run before interpreting any timings; if CPU use is excessive or requests risk exceeding the Worker budget, reject this approach rather than lowering the security parameters without a threat-model review.
+
+
+### Local workerd benchmark result
+
+CI run `49148511233` completed successfully on 2026-12-13 using `@noble/hashes` 2.5.0. Host preflight: hash 119.94 ms, repeat derivation 86.03 ms. Local workerd: hash 146 ms, repeat derivation 103 ms. Correct-password comparison passed and wrong-password comparison was rejected. This proves that the pure-JavaScript implementation executes in the local workerd harness; it does not prove hosted Workers CPU usage, production suitability, independent test-vector correctness, or acceptable latency under real load.
+
+The upstream project itself warns that Argon2 is slow in JavaScript and suggests Scrypt. Therefore this candidate remains unapproved for production. Before any authentication migration, add independent RFC 9106 known-answer tests, compare Cloudflare CPU-time metrics in an isolated hosted environment, review memory/concurrency behavior, and test password-hash upgrade-on-login while preserving legacy PBKDF2 verification.
