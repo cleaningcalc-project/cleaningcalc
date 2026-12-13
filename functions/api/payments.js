@@ -166,13 +166,17 @@ export async function onRequestPost({ request, env }) {
   ).bind(companyId, idempotencyKey);
   const results = await env.DB.batch([insert, lookup]);
   const payment = results?.[1]?.results?.[0] || results?.[1]?.[0] || null;
+  const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
   if (payment) {
     const sameRequest = payment.orderId === orderId && payment.amount === amount &&
       payment.paymentMethod === method && payment.note === normalizedNote &&
       payment.receivedBy === auth.user.id;
     if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
-    return json({ ok: true, payment: { id: payment.id, orderId, amount, paymentMethod: method }, replayed: true }, 200);
+    return json(
+      { ok: true, payment: { id: payment.id, orderId, amount, paymentMethod: method }, replayed: !inserted },
+      inserted ? 201 : 200
+    );
   }
-  if (results?.[0]?.meta?.changes === 0) return json({ error: "payment_exceeds_balance_or_order_unavailable" }, 409);
+  if (!inserted) return json({ error: "payment_exceeds_balance_or_order_unavailable" }, 409);
   return json({ ok: true, payment: { id, orderId, amount, paymentMethod: method }, replayed: false }, 201);
 }
