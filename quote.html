@@ -43,7 +43,7 @@ async function load(){
   if(client.name||client.city){root.append(el("h2","section","Данные клиента"));if(client.name)row(root,"Клиент",client.name);if(client.city)row(root,"Город",client.city)}
   if(c.phone||c.city){root.append(el("h2","section","Контакты компании"));if(c.phone)row(root,"Телефон",c.phone);if(c.city)row(root,"Город",c.city)}
   const actions=el("div","actions");const print=el("button","btn","Сохранить / распечатать");print.type="button";print.addEventListener("click",()=>window.print());actions.append(print);
-  if(c.phone){const call=el("a","btn secondary","Связаться");call.href="tel:"+c.phone.replace(/[^+\\d]/g,"");actions.append(call)}
+  if(c.phone){const call=el("a","btn secondary","Связаться");call.href="tel:"+c.phone.replace(/[^+\d]/g,"");actions.append(call)}
   root.append(actions);
   const date=new Date(q.expiresAt*1000).toLocaleDateString("ru-RU");root.append(el("p","muted","Предложение действительно до "+date+"."));
  }catch(error){root.replaceChildren(el("div","error",error.message||"Не удалось загрузить смету."))}
