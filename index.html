@@ -294,7 +294,7 @@ dialog.order-dialog{width:min(520px,calc(100% - 24px));border:1px solid var(--li
  <div style="display:flex;gap:8px"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext">Следующая →</button></div>
 </div><div id="ordersCalendar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 </div>
-<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div></div>
+<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="grid2" style="margin-bottom:12px"><div class="field"><label for="orderListSearch">Поиск по заказам</label><input id="orderListSearch" type="search" maxlength="100" placeholder="Клиент, телефон или адрес"></div><div class="field"><label for="orderStatusFilter">Статус заказа</label><select id="orderStatusFilter"><option value="">Все статусы</option><option value="new">Новые</option><option value="assigned">Назначены</option><option value="in_progress">В работе</option><option value="completed">Завершены</option><option value="cancelled">Отменены</option></select></div></div><p id="orderFilterCount" class="note" aria-live="polite"></p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div></div>
 </section>
 
 <section class="page" id="finance">
@@ -584,10 +584,23 @@ async function loadCloudExecutors(){
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  cloudExecutors=data.executors||[];
 }
+let cloudOrders=[];
+function renderOrderListView(){
+ const query=( $('orderListSearch')?.value||'').trim().toLocaleLowerCase('ru-RU');
+ const status=$('orderStatusFilter')?.value||'';
+ const filtered=cloudOrders.filter(order=>{
+  if(status&&order.status!==status)return false;
+  if(!query)return true;
+  return [order.customerName,order.customerPhone,order.address,order.notes,order.executorName].filter(Boolean).join(' ').toLocaleLowerCase('ru-RU').includes(query);
+ });
+ $('orderFilterCount').textContent='Показано заказов: '+filtered.length+' из '+cloudOrders.length;
+ renderOrders(filtered);
+}
 async function loadCloudOrders(){
  const data=await apiRequest('/api/orders?companyId='+encodeURIComponent(currentCompanyId));
- renderOrderCalendar(data.orders||[]);
- renderOrders(data.orders||[]);
+ cloudOrders=data.orders||[];
+ renderOrderCalendar(cloudOrders);
+ renderOrderListView();
 }
 let financeBalances=[];
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
@@ -1127,6 +1140,8 @@ $('createCustomer').addEventListener('click',async()=>{
  catch(error){$('customerStatus').textContent='Не удалось добавить клиента: '+error.message;}finally{$('createCustomer').disabled=false;}
 });
 
+$('orderListSearch').addEventListener('input',renderOrderListView);
+$('orderStatusFilter').addEventListener('change',renderOrderListView);
 $('orderCustomerSearch').addEventListener('input',()=>{
  clearTimeout(orderCustomerSearchTimer);
  orderCustomerSearchTimer=setTimeout(()=>loadOrderCustomerOptions($('orderCustomerSearch').value.trim()).catch(error=>toast('Ошибка поиска клиента: '+error.message)),250);
