@@ -118,6 +118,18 @@ async function registerRequest({ request, env }) {
     return json({ error: "invalid_company" }, 400);
   }
 
+  // Short-circuit an already-registered address without revealing account state.
+  // The unique constraint below remains authoritative for concurrent registrations.
+  const existingUser = await env.DB.prepare(
+    "SELECT id FROM users WHERE email = ? COLLATE NOCASE LIMIT 1"
+  ).bind(email).first();
+  if (existingUser) {
+    return json({
+      ok: true,
+      message: "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями."
+    }, 202);
+  }
+
   const userId = crypto.randomUUID();
   const companyId = crypto.randomUUID();
   const rawToken = randomToken();
@@ -159,12 +171,21 @@ async function registerRequest({ request, env }) {
       ).bind(tokenHash, userId, expiresAt, invitation?.id || null)
     );
     await env.DB.batch(statements);
-  } catch {
-    // Do not reveal whether an email address already belongs to an account.
-    return json({
-      ok: true,
-      message: "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями."
-    }, 202);
+  } catch (error) {
+    // A concurrent request may win the unique-email race after the pre-check.
+    // Keep that case indistinguishable from an accepted registration, but do not
+    // disguise unrelated database outages or schema failures as success.
+    if (/UNIQUE constraint failed:\\s*users\\.email/i.test(error?.message || "")) {
+      return json({
+        ok: true,
+        message: "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями."
+      }, 202);
+    }
+    console.error("[api/auth/register] Database registration failed", {
+      name: error?.name || "Error",
+      message: String(error?.message || "Database operation failed").slice(0, 200),
+    });
+    return json({ error: "registration_unavailable" }, 503);
   }
 
   const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
