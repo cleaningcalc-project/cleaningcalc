@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { onRequestPost as login } from "../functions/api/auth/login.js";
 import { hashPassword } from "../functions/api/_lib/auth.js";
 
-function makeDb({ user, attempts = 1 } = {}) {
+function makeDb({ user, attempts = 1, upgradeChanges = 1, currentPasswordHash = null } = {}) {
   const writes = [];
   return {
     writes,
@@ -16,9 +16,10 @@ function makeDb({ user, attempts = 1 } = {}) {
         async first() {
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts };
           if (sql.includes("SELECT id, password_hash, email_verified_at FROM users")) return user || null;
+          if (sql.includes("SELECT password_hash FROM users")) return currentPasswordHash ? { password_hash: currentPasswordHash } : null;
           return null;
         },
-        async run() { writes.push({ sql, values }); return { success: true, meta: { changes: 1 } }; },
+        async run() { writes.push({ sql, values }); return { success: true, meta: { changes: sql.includes("UPDATE users SET password_hash") ? upgradeChanges : 1 } }; },
       };
       return statement;
     },
@@ -188,4 +189,25 @@ test("unverified account does not trigger a password hash upgrade", async () => 
   const response = await login({ request: request({ password }), env: { DB: db, PASSWORD_HASH_ITERATIONS: "600000" } });
   assert.equal(response.status, 403);
   assert.equal(db.writes.some((write) => write.sql.includes("UPDATE users SET password_hash")), false);
+});
+
+
+test("concurrent password reset winning the hash upgrade prevents stale-password session creation", async () => {
+  const password = "a-secure-test-password-2026";
+  const legacyHash = await hashPassword(password);
+  const resetHash = await hashPassword("a-different-password-after-reset");
+  const db = makeDb({
+    user: { id: "user-1", password_hash: legacyHash, email_verified_at: 1700000000 },
+    upgradeChanges: 0,
+    currentPasswordHash: resetHash,
+  });
+  const response = await login({
+    request: request({ password }),
+    env: { DB: db, PASSWORD_HASH_ITERATIONS: "600000" },
+  });
+
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "invalid_credentials" });
+  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
 });
