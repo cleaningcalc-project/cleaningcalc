@@ -160,7 +160,11 @@ async function registerRequest({ request, env }) {
     );
     await env.DB.batch(statements);
   } catch {
-    return json({ error: "registration_could_not_be_completed" }, 409);
+    // Do not reveal whether an email address already belongs to an account.
+    return json({
+      ok: true,
+      message: "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями."
+    }, 202);
   }
 
   const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
@@ -184,10 +188,7 @@ async function registerRequest({ request, env }) {
 
   return json({
     ok: true,
-    verificationEmailSent: emailSent,
-    message: emailSent
-      ? "Проверьте почту и подтвердите адрес, чтобы активировать аккаунт."
-      : "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.",
+    message: "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями."
   }, 202);
 }
 
