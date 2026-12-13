@@ -172,3 +172,8 @@ The isolated spike PR #16 pins `hash-wasm` 4.13.0 and adds a host-runtime-only p
 - Encoded output reports `$argon2id$v=19$m=19456,t=2,p=1`.
 
 This confirms the pinned dependency installs and its basic hash/verify path works in Node.js. These timings are not Cloudflare Workers CPU measurements, do not prove compatibility with the deployed Pages runtime, and do not establish that the current Cloudflare plan can sustain the OWASP baseline. No authentication code or Production resource was changed. PR #16 remains a draft pending a Workers-runtime benchmark and independent test-vector review.
+
+
+## Isolated workerd benchmark harness — 2026-12-13
+
+A non-production benchmark harness has been added on the dedicated spike branch. It uses a separate Wrangler configuration with no D1 bindings and a standalone Worker entrypoint. The CI job starts Wrangler's local workerd runtime and calls the benchmark route, which performs Argon2id hash and verify at 19 MiB, t=2, p=1, confirms the correct password and rejects an incorrect one. The route is not part of the application Pages Functions and is not deployed to the public application. Local workerd results are still not a hosted Workers CPU-limit/plan benchmark; a separate authenticated, short-lived deployment experiment would be needed to establish hosted behavior.
