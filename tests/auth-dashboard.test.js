@@ -94,7 +94,7 @@ test("orders workspace is connected to the cloud dashboard and role-specific act
   assert.ok(appHtml.includes("assignedTo:select.value||null"));
   assert.ok(appHtml.includes("ordersTab"));
   assert.ok(appHtml.includes('id="orderCreateCard"'));
-  assert.ok(appHtml.includes("$(`orderCreateCard`).style.display=canCalculate?'':'none'") || appHtml.includes("$ ('orderCreateCard')"));
+  assert.ok(appHtml.includes("$('orderCreateCard').style.display=canCalculate?'':'none';"));
 });
 
 test("order history button shows loading and a visible result or error", () => {
