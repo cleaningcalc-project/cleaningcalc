@@ -162,7 +162,7 @@ test("successful verified login upgrades a legacy hash only when the stronger fa
   assert.equal(response.status, 200);
   const upgrade = db.writes.find((write) => write.sql.includes("UPDATE users SET password_hash"));
   assert.ok(upgrade, "legacy password hash should be upgraded");
-  assert.match(upgrade.values[0], /^pbkdf2-sha256\\$600000\\$/);
+  assert.match(upgrade.values[0], /^pbkdf2-sha256\$600000\$/);
   assert.equal(upgrade.values[1], "user-1");
   assert.equal(upgrade.values[2], legacyHash);
 });
