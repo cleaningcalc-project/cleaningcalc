@@ -25,7 +25,7 @@ function makeDb({ invitationId = null, validToken = true, batchChanges = [1, 1, 
           return null;
         },
         async run() {
-          writes.push({ sql, values });
+          if (sql.includes("INSERT INTO sessions")) writes.push({ sql, values });
           return { success: true, meta: { changes: 1 } };
         },
       };
