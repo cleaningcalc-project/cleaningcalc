@@ -129,6 +129,19 @@ test("public quote exposes the agreed amount and company contact but not the cus
   assert.equal(JSON.stringify(body).includes("clientPhone"), false);
 });
 
+test("public quote rejects malformed tokens before querying the database", async () => {
+  const db = makeDb();
+  for (const token of ["short", "a".repeat(42), "a".repeat(42) + "!", "a".repeat(44)]) {
+    const response = await readPublicQuote({
+      request: new Request("https://preview.example.test/api/quotes/public?t=" + encodeURIComponent(token)),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "quote_not_found" });
+  }
+  assert.equal(db.writes.length, 0);
+});
+
 test("expired, revoked or unknown quote links return not found", async () => {
   const db = makeDb({ quote: null });
   const response = await readPublicQuote({
