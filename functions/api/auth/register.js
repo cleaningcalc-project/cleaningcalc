@@ -175,7 +175,7 @@ async function registerRequest({ request, env }) {
     // A concurrent request may win the unique-email race after the pre-check.
     // Keep that case indistinguishable from an accepted registration, but do not
     // disguise unrelated database outages or schema failures as success.
-    if (/UNIQUE constraint failed:\\s*users\\.email/i.test(error?.message || "")) {
+    if (/UNIQUE constraint failed:\s*users\.email/i.test(error?.message || "")) {
       return json({
         ok: true,
         message: "Если адрес можно зарегистрировать, на него будет отправлено письмо с дальнейшими инструкциями."
