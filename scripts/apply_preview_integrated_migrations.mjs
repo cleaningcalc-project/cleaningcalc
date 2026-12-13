@@ -176,6 +176,7 @@ const indexNames = new Set([
   ...(await query("PRAGMA index_list(auth_rate_limits)")).map((row) => row.name),
   ...(await query("PRAGMA index_list(order_payments)")).map((row) => row.name),
   ...(await query("PRAGMA index_list(orders)")).map((row) => row.name),
+  ...(await query("PRAGMA index_list(public_quote_links)")).map((row) => row.name),
 ]);
 const finalTables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name));
 const requiredFinalTables = [...requiredTables, "public_quote_links"];
@@ -199,6 +200,8 @@ const requiredIndexes = [
   "idx_auth_rate_limits_window_started",
   "idx_order_payments_company_idempotency",
   "idx_orders_company_idempotency",
+  "idx_public_quote_links_company",
+  "idx_public_quote_links_expiry",
 ];
 const missingCalculationColumns = requiredCalculationColumns.filter((name) => !calculationColumns.has(name));
 const missingPaymentColumns = requiredPaymentColumns.filter((name) => !paymentColumns.has(name));
