@@ -106,3 +106,11 @@ jobs:
             exit 1
           fi
           echo "Integrated Preview calculator, account UI, auth and public quote routing passed."
+
+      - name: Run real browser calculator E2E
+        env:
+          PREVIEW_URL: https://integration-saas-order-harde.cleaningcalc.pages.dev
+        run: |
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/calculator.spec.js --reporter=line
