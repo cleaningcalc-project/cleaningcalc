@@ -126,6 +126,12 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
 });
 
 
+test("finance month defaults use the browser's local calendar month, not UTC", () => {
+  assert.ok(appHtml.includes("function localMonthKey(date)"));
+  assert.ok(appHtml.includes("$('financeMonth').value=localMonthKey(new Date());"));
+  assert.ok(!appHtml.includes("$('financeMonth').value=new Date().toISOString().slice(0,7);"));
+});
+
 test("finance tab is exposed to authorized cloud roles and hidden from executors", () => {
   assert.ok(appHtml.includes("$('financeTab').style.display=cloudMode&&canCalculate?'':'none'"));
   assert.ok(appHtml.includes("if(!canCalculate && $('finance').classList.contains('active'))showPage('calculator')"));
