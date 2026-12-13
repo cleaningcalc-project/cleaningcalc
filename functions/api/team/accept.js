@@ -1,10 +1,18 @@
-import { json, sameOrigin, readJson, getSession, sha256 } from "../_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, sha256, rateLimit } from "../_lib/auth.js";
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
+  if (!(await rateLimit(env.DB, request, "team-accept-ip", 30, 900))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
+
   const user = await getSession(request, env.DB);
   if (!user) return json({ error: "unauthorized" }, 401);
+  // A per-account bucket also protects against attempts distributed across IPs.
+  if (!(await rateLimit(env.DB, request, "team-accept-account", 15, 900, user.email))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
 
   const body = await readJson(request);
   const token = typeof body?.token === "string" ? body.token.trim() : "";
