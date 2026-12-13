@@ -596,6 +596,19 @@ function renderOrders(orders){
    finally{historyButton.disabled=false;}
   });
   controls.append(historyButton);
+  if(['owner','administrator','manager'].includes(currentRole)){
+   const editDetails=document.createElement('button');editDetails.type='button';editDetails.textContent='Изменить детали';
+   editDetails.addEventListener('click',async()=>{
+    const address=prompt('Адрес объекта:',order.address||'');if(address===null)return;
+    const notes=prompt('Комментарий к заказу:',order.notes||'');if(notes===null)return;
+    editDetails.disabled=true;
+    try{
+     await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,address,notes})});
+     await loadCloudOrders();toast('Детали заказа обновлены');
+    }catch(error){toast('Не удалось обновить заказ: '+error.message);editDetails.disabled=false;}
+   });
+   controls.append(editDetails);
+  }
   if(['owner','administrator','manager'].includes(currentRole)&&!['completed','cancelled'].includes(order.status)){
    const scheduleInput=document.createElement('input');scheduleInput.type='datetime-local';scheduleInput.setAttribute('aria-label','Дата и время выполнения');scheduleInput.value=toLocalDateTimeInput(order.scheduledAt);scheduleInput.style.padding='8px';scheduleInput.style.border='1px solid var(--line)';scheduleInput.style.borderRadius='8px';scheduleInput.style.maxWidth='205px';
    const saveSchedule=document.createElement('button');saveSchedule.type='button';saveSchedule.textContent='Сохранить время';saveSchedule.addEventListener('click',async()=>{saveSchedule.disabled=true;try{const scheduledAt=scheduleInput.value?Math.floor(new Date(scheduleInput.value).getTime()/1000):null;if(scheduleInput.value&&!Number.isFinite(scheduledAt))throw new Error('Проверьте дату и время');await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,scheduledAt})});await loadCloudOrders();toast('Расписание заказа обновлено');}catch(error){toast('Не удалось сохранить время: '+error.message);saveSchedule.disabled=false;}});
