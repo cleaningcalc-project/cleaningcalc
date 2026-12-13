@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { argon2id } from "@noble/hashes/argon2.js";
 
 const PARAMETERS = Object.freeze({ m: 19 * 1024, t: 2, p: 1, dkLen: 32 });
