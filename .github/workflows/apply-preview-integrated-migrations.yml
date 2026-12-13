@@ -35,7 +35,6 @@ jobs:
           npx --yes wrangler@4.173.1 pages deploy . \
             --project-name=cleaningcalc \
             --branch=integration/saas-order-hardening-v2 \
-            --env preview \
             --commit-hash="$GITHUB_SHA" \
             --commit-message="Integration Preview $GITHUB_SHA"
 
