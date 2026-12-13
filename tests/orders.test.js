@@ -9,7 +9,7 @@ import {
 const USER = { id: "user-1", email: "user@example.test", full_name: "Test User" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null } = {}) {
+function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = [] } = {}) {
   const calls = [];
   const batches = [];
   return {
@@ -36,7 +36,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return []; },
+    async batch(statements) { batches.push(statements); return batchResults; },
   };
 }
 
@@ -53,7 +53,7 @@ test("executor order list is restricted to their own assignment", async () => {
   const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.assigned_to = \?/);
-  assert.deepEqual(db.calls[0].values, [COMPANY, "", "", 1, USER.id, 50]);
+  assert.deepEqual(db.calls[0].values, [1, 1, 1, 1, COMPANY, "", "", 1, USER.id, 50]);
 });
 
 test("executor cannot update an order assigned to another employee", async () => {
@@ -93,7 +93,8 @@ test("manager cannot reassign a completed order", async () => {
     request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", assignedTo: "executor-2" }),
     env: { DB: db },
   });
-  assert.equal(response.status, 400);
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_closed" });
   assert.equal(db.batches.length, 0);
 });
 
@@ -131,28 +132,135 @@ test("manager assigns an active executor and status becomes assigned atomically"
   assert.equal(db.batches[0].length, 3);
 });
 
+test("assignment SQL rechecks executor membership atomically to prevent a deactivation race", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "new", assignedTo: null },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { meta: { changes: 0 } }],
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", assignedTo: "executor-2" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
+  assert.match(db.batches[0][0].sql, /EXISTS \(SELECT 1 FROM company_memberships/);
+  assert.match(db.batches[0][0].sql, /m\.is_active = 1 AND m\.role = 'executor'/);
+  assert.deepEqual(db.batches[0][0].boundValues(), [
+    "executor-2", "assigned", "order-1", COMPANY, "new", null, "executor-2", "executor-2",
+  ]);
+});
+
+
+test("calendar order query is bounded to the requested half-open schedule range", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await listOrders({
+    request: request("/api/orders?companyId=company-1&scheduledFrom=1790000000&scheduledTo=1790604800&limit=100"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.match(db.calls[0].sql, /o\.scheduled_at >= \? AND o\.scheduled_at < \?/);
+  assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
+});
+
+test("calendar order query rejects incomplete or reversed schedule ranges", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await listOrders({
+    request: request("/api/orders?companyId=company-1&scheduledFrom=1790604800"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_schedule_range" });
+  assert.equal(db.calls.length, 0);
+});
+
+test("creating an order requires a saved calculation and cannot accept a browser price", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", { companyId: COMPANY, idempotencyKey: "order-request-123456", priceAmount: 1, address: "СПб" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "calculation_required" });
+  assert.equal(db.batches.length, 0);
+});
 
 test("creating an order from a calculation inherits its customer and server total", async () => {
   const db = makeDb({
     role: "manager",
     calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 1 } }, { meta: { changes: 1 } },
+      { results: [{ id: "order-1", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500 }] },
+    ],
   });
   const response = await createOrder({
     request: request("/api/orders", "POST", {
       companyId: COMPANY,
       calculationId: "calc-1",
+      idempotencyKey: "order-request-123456",
+      priceAmount: 1,
       address: "СПб",
     }),
     env: { DB: db },
   });
   assert.equal(response.status, 201);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 2);
+  assert.equal(db.batches[0].length, 3);
   assert.match(db.batches[0][0].sql, /INSERT INTO orders/);
+  assert.match(db.batches[0][0].sql, /ON CONFLICT/);
   assert.deepEqual(db.batches[0][0].boundValues().slice(1, 5), [
     COMPANY, "customer-1", "calc-1", USER.id,
   ]);
-  assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
+  assert.equal(db.batches[0][0].boundValues().at(-2), 12500);
+  assert.equal(db.batches[0][0].boundValues().at(-1), "order-request-123456");
+});
+
+test("retrying an order with the same idempotency key returns the original order", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 0 } }, { meta: { changes: 0 } },
+      { results: [{ id: "order-original", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500 }] },
+    ],
+  });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-123456", address: "СПб",
+  }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.order, { id: "order-original", status: "new" });
+  assert.equal(body.replayed, true);
+});
+
+test("reusing an order idempotency key with changed details is rejected", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 0 } }, { meta: { changes: 0 } },
+      { results: [{ id: "order-original", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: "Other address", notes: null, priceAmount: 12500 }] },
+    ],
+  });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-123456", address: "СПб",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "idempotency_key_conflict" });
+});
+
+test("order writes require a valid idempotency key", async () => {
+  const db = makeDb({ role: "manager", calculation: { id: "calc-1", customer_id: null, total_amount: 100 } });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1",
+  }), env: { DB: db } });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_idempotency_key" });
+  assert.equal(db.batches.length, 0);
 });
 
 test("creating an order rejects a calculation linked to a different customer", async () => {
@@ -166,6 +274,7 @@ test("creating an order rejects a calculation linked to a different customer", a
       companyId: COMPANY,
       customerId: "customer-2",
       calculationId: "calc-1",
+      idempotencyKey: "order-request-123456",
     }),
     env: { DB: db },
   });
@@ -177,7 +286,7 @@ test("creating an order rejects a calculation linked to a different customer", a
 test("creating an order rejects a calculation from another company without writes", async () => {
   const db = makeDb({ role: "manager", calculation: null });
   const response = await createOrder({
-    request: request("/api/orders", "POST", { companyId: COMPANY, calculationId: "foreign-calc" }),
+    request: request("/api/orders", "POST", { companyId: COMPANY, calculationId: "foreign-calc", idempotencyKey: "order-request-123456" }),
     env: { DB: db },
   });
   assert.equal(response.status, 404);
@@ -198,7 +307,7 @@ test("manager can clear an order address and notes explicitly", async () => {
   assert.equal(db.batches.length, 1);
   const update = db.batches[0][0];
   assert.match(update.sql, /CASE WHEN \? = 1 THEN \?/);
-  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY]);
+  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY, "assigned", USER.id]);
 });
 
 
@@ -212,7 +321,37 @@ test("manager can schedule an order and the change is recorded", async () => {
   assert.equal(db.batches.length, 1);
   assert.equal(db.batches[0].length, 2);
   assert.match(db.batches[0][0].sql, /SET scheduled_at = \?/);
-  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY]);
+  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY, "assigned", USER.id]);
+});
+
+test("schedule update is conditional on the order remaining open and assigned as read", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }],
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1790000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
+  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
+});
+
+test("details update is conditional on the order remaining open and assigned as read", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }],
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", notes: "Updated" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
+  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
 });
 
 test("manager can clear an order schedule", async () => {
@@ -319,15 +458,56 @@ test("client cannot override the server total when creating an order from a save
   const db = makeDb({
     role: "manager",
     calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [
+      { meta: { changes: 1 } }, { meta: { changes: 1 } },
+      { results: [{ id: "order-1", customerId: "customer-1", calculationId: "calc-1",
+        createdBy: USER.id, scheduledAt: null, address: null, notes: null, priceAmount: 12500 }] },
+    ],
   });
   const response = await createOrder({
     request: request("/api/orders", "POST", {
       companyId: COMPANY,
       calculationId: "calc-1",
+      idempotencyKey: "order-request-123456",
       priceAmount: 1,
     }),
     env: { DB: db },
   });
   assert.equal(response.status, 201);
-  assert.equal(db.batches[0][0].boundValues().at(-1), 12500);
+  assert.equal(db.batches[0][0].boundValues().at(-2), 12500);
+});
+
+test("executor order list omits payment totals and payment status in SQL projection", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const query = db.calls[0];
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE o\.price_amount END AS priceAmount/);
+  assert.doesNotMatch(query.sql, /u\.email AS executorEmail/);
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE COALESCE\(pay\.paidAmount, 0\) END AS paidAmount/);
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL ELSE MAX\(0, o\.price_amount - COALESCE\(pay\.paidAmount, 0\)\) END AS balanceAmount/);
+  assert.match(query.sql, /CASE WHEN \? = 1 THEN NULL[\s\S]*END AS paymentStatus/);
+  assert.deepEqual(query.values.slice(0, 3), [1, 1, 1]);
+});
+
+test("manager cannot edit scheduling or details after an order is completed", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "completed", assignedTo: USER.id } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", scheduledAt: 1800000000 }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_closed" });
+  assert.equal(db.batches.length, 0);
+});
+
+test("manager cannot edit order details after cancellation without reopening it", async () => {
+  const db = makeDb({ role: "manager", order: { id: "order-1", status: "cancelled", assignedTo: null } });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", notes: "Changed" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_closed" });
+  assert.equal(db.batches.length, 0);
 });

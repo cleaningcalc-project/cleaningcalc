@@ -1,4 +1,4 @@
-import { json, sameOrigin, readJson, getSession } from "./_lib/auth.js";
+import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
@@ -25,8 +25,10 @@ function validId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 64;
 }
 function event(db, companyId, orderId, actorId, type, oldValue, newValue) {
+  // The preceding conditional UPDATE is the source of truth. changes() prevents
+  // a stale concurrent request from appending an event when its UPDATE lost the race.
   return db.prepare(
-    "INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value) SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1"
   ).bind(crypto.randomUUID(), companyId, orderId, actorId, type, oldValue, newValue);
 }
 
@@ -41,16 +43,31 @@ export async function onRequestGet({ request, env }) {
   const status = url.searchParams.get("status") || "";
   if (status && !STATUSES.has(status)) return json({ error: "invalid_status" }, 400);
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
+  const scheduledFrom = url.searchParams.get("scheduledFrom");
+  const scheduledTo = url.searchParams.get("scheduledTo");
+  let scheduleFilter = "";
+  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, status, status, executor ? 1 : 0, auth.user.id];
+  if (scheduledFrom !== null || scheduledTo !== null) {
+    const start = scheduledFrom === null ? NaN : Number(scheduledFrom);
+    const end = scheduledTo === null ? NaN : Number(scheduledTo);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+      return json({ error: "invalid_schedule_range" }, 400);
+    }
+    scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
+    queryValues.push(start, end);
+  }
+  queryValues.push(limit);
   const rows = await env.DB.prepare(
     `SELECT o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
-            o.address, o.notes, o.price_amount AS priceAmount,
+            o.address, o.notes, CASE WHEN ? = 1 THEN NULL ELSE o.price_amount END AS priceAmount,
             o.created_at AS createdAt, o.updated_at AS updatedAt,
             c.name AS customerName, c.phone AS customerPhone,
-            u.full_name AS executorName, u.email AS executorEmail,
-            COALESCE(pay.paidAmount, 0) AS paidAmount,
-            MAX(0, o.price_amount - COALESCE(pay.paidAmount, 0)) AS balanceAmount,
-            CASE WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
+            u.full_name AS executorName,
+            CASE WHEN ? = 1 THEN NULL ELSE COALESCE(pay.paidAmount, 0) END AS paidAmount,
+            CASE WHEN ? = 1 THEN NULL ELSE MAX(0, o.price_amount - COALESCE(pay.paidAmount, 0)) END AS balanceAmount,
+            CASE WHEN ? = 1 THEN NULL
+                 WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
                  WHEN COALESCE(pay.paidAmount, 0) > 0 THEN 'partial'
                  ELSE 'unpaid' END AS paymentStatus
        FROM orders o
@@ -66,9 +83,10 @@ export async function onRequestGet({ request, env }) {
       WHERE o.company_id = ?
         AND (? = '' OR o.status = ?)
         AND (? = 0 OR o.assigned_to = ?)
+        ${scheduleFilter}
       ORDER BY o.scheduled_at IS NULL, o.scheduled_at, o.created_at DESC
       LIMIT ?`
-  ).bind(companyId, status, status, executor ? 1 : 0, auth.user.id, limit).all();
+  ).bind(...queryValues).all();
   return json({ orders: rows.results || [] });
 }
 
@@ -82,16 +100,20 @@ export async function onRequestPost({ request, env }) {
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
   if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+  if (!(await rateLimit(env.DB, request, "orders-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   const address = cleanText(body.address, MAX_ADDRESS);
   const notes = cleanText(body.notes, MAX_NOTES);
   const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
   if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
   if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
-  const price = body.priceAmount === undefined ? 0 : Number(body.priceAmount);
-  if (!Number.isSafeInteger(price) || price < 0 || price > 100000000) return json({ error: "invalid_price" }, 400);
   let customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
   const calculationId = body.calculationId == null || body.calculationId === "" ? null : String(body.calculationId);
-  if ((customerId && !validId(customerId)) || (calculationId && !validId(calculationId))) return json({ error: "invalid_order" }, 400);
+  const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+  if (idempotencyKey.length < 16 || idempotencyKey.length > 128) return json({ error: "invalid_idempotency_key" }, 400);
+  if (!calculationId) return json({ error: "calculation_required" }, 400);
+  if ((customerId && !validId(customerId)) || !validId(calculationId)) return json({ error: "invalid_order" }, 400);
   if (customerId) {
     const row = await env.DB.prepare("SELECT id FROM customers WHERE id = ? AND company_id = ?").bind(customerId, companyId).first();
     if (!row) return json({ error: "customer_not_found" }, 404);
@@ -100,17 +122,28 @@ export async function onRequestPost({ request, env }) {
   if (calculationId) {
     calculation = await env.DB.prepare("SELECT id, customer_id, total_amount FROM calculations WHERE id = ? AND company_id = ?").bind(calculationId, companyId).first();
     if (!calculation) return json({ error: "calculation_not_found" }, 404);
-    if (customerId && calculation.customer_id && calculation.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
+    if (customerId && calculation.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
     if (!customerId) customerId = calculation.customer_id || null;
   }
   const id = crypto.randomUUID();
+  const priceAmount = Number(calculation.total_amount || 0);
   const statements = [
-    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?)")
-      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, calculation ? Number(calculation.total_amount || 0) : price),
+    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount, idempotency_key) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?) ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING")
+      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
+    env.DB.prepare("SELECT id, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1")
+      .bind(companyId, idempotencyKey),
   ];
-  await env.DB.batch(statements);
-  return json({ ok: true, order: { id, status: "new" } }, 201);
+  const results = await env.DB.batch(statements);
+  const existing = results?.[2]?.results?.[0] || null;
+  if (!existing) return json({ error: "order_creation_failed" }, 500);
+  const sameRequest = existing.customerId === customerId &&
+    existing.calculationId === calculationId && existing.createdBy === auth.user.id &&
+    existing.scheduledAt === scheduledAt && existing.address === address &&
+    existing.notes === notes && Number(existing.priceAmount) === priceAmount;
+  if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
+  const replayed = Number(results?.[0]?.meta?.changes || 0) !== 1;
+  return json({ ok: true, order: { id: existing.id, status: "new" }, replayed }, replayed ? 200 : 201);
 }
 
 export async function onRequestPatch({ request, env }) {
@@ -123,6 +156,9 @@ export async function onRequestPatch({ request, env }) {
   if (!validId(companyId) || !validId(orderId)) return json({ error: "invalid_order_id" }, 400);
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
+  if (!(await rateLimit(env.DB, request, "orders-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   const current = await env.DB.prepare(
     `SELECT o.id, o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
             COALESCE((
@@ -137,6 +173,12 @@ export async function onRequestPatch({ request, env }) {
   ).bind(orderId, companyId).first();
   if (!current) return json({ error: "order_not_found" }, 404);
 
+  if (MANAGERS.has(auth.role) && ["completed", "cancelled"].includes(current.status) &&
+      (body.assignedTo !== undefined || body.scheduledAt !== undefined ||
+       body.address !== undefined || body.notes !== undefined)) {
+    return json({ error: "order_closed" }, 409);
+  }
+
   if (auth.role === "executor") {
     if (current.assignedTo !== auth.user.id || !["assigned", "in_progress"].includes(current.status)) return json({ error: "forbidden" }, 403);
     if (body.assignedTo !== undefined || body.address !== undefined || body.notes !== undefined || body.scheduledAt !== undefined) return json({ error: "forbidden" }, 403);
@@ -147,6 +189,10 @@ export async function onRequestPatch({ request, env }) {
   } else return json({ error: "forbidden" }, 403);
 
   const statements = [];
+  let stateChangeIndex = -1;
+  const guardedUpdateIndexes = [];
+  let writeStatus = current.status;
+  let writeAssignedTo = current.assignedTo;
   if (body.assignedTo !== undefined) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
     if (!["new", "assigned"].includes(current.status)) return json({ error: "invalid_assignment_transition" }, 400);
@@ -159,9 +205,12 @@ export async function onRequestPatch({ request, env }) {
       if (!member || member.role !== "executor") return json({ error: "invalid_assignee" }, 400);
     }
     const nextStatus = assignedTo ? "assigned" : "new";
+    stateChangeIndex = statements.length;
     statements.push(env.DB.prepare(
-      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(assignedTo, nextStatus, orderId, companyId));
+      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? AND (? IS NULL OR EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = orders.company_id AND m.user_id = ? AND m.is_active = 1 AND m.role = 'executor'))"
+    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo, assignedTo, assignedTo));
+    writeStatus = nextStatus;
+    writeAssignedTo = assignedTo;
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, assignedTo));
     if (current.status !== nextStatus) statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, nextStatus));
   }
@@ -186,14 +235,22 @@ export async function onRequestPatch({ request, env }) {
     }
     if (body.status === "new" && current.assignedTo) {
       // Reopening an order into the unassigned queue must not leave a stale executor link.
+      stateChangeIndex = statements.length;
       statements.push(env.DB.prepare(
-        "UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-      ).bind(body.status, orderId, companyId));
+        "UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+      ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
+      writeStatus = body.status;
+      writeAssignedTo = null;
       statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, null));
     } else {
+      stateChangeIndex = statements.length;
+      const paymentGuard = body.status === "cancelled"
+        ? " AND NOT EXISTS (SELECT 1 FROM order_payments p LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id WHERE p.company_id = orders.company_id AND p.order_id = orders.id AND r.id IS NULL)"
+        : "";
       statements.push(env.DB.prepare(
-        "UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-      ).bind(body.status, orderId, companyId));
+        `UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? ${paymentGuard}`
+      ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
+      writeStatus = body.status;
     }
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
   }
@@ -201,9 +258,10 @@ export async function onRequestPatch({ request, env }) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
     const scheduledAt = body.scheduledAt === null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
     if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
+    guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
-      "UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(scheduledAt, orderId, companyId));
+      "UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+    ).bind(scheduledAt, orderId, companyId, writeStatus, writeAssignedTo));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", current.scheduledAt == null ? null : String(current.scheduledAt), scheduledAt == null ? null : String(scheduledAt)));
   }
   if (body.address !== undefined || body.notes !== undefined) {
@@ -211,12 +269,18 @@ export async function onRequestPatch({ request, env }) {
     const address = body.address === undefined ? null : cleanText(body.address, MAX_ADDRESS);
     const notes = body.notes === undefined ? null : cleanText(body.notes, MAX_NOTES);
     if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
+    guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
-      "UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ?"
-    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId));
+      "UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
+    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId, writeStatus, writeAssignedTo));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", null, "details"));
   }
   if (!statements.length) return json({ ok: true, unchanged: true });
-  await env.DB.batch(statements);
+  const results = await env.DB.batch(statements);
+  const guardedIndexes = [...(stateChangeIndex >= 0 ? [stateChangeIndex] : []), ...guardedUpdateIndexes];
+  if (guardedIndexes.some(index => results?.[index]?.meta &&
+      Number(results[index].meta.changes || 0) !== 1)) {
+    return json({ error: "order_changed_concurrently" }, 409);
+  }
   return json({ ok: true });
 }

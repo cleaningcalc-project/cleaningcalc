@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/saas-foundation
+      - integration/saas-order-hardening
   pull_request:
 
 jobs:
