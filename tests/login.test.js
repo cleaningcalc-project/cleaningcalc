@@ -152,3 +152,40 @@ test("malformed password hash encodings are rejected safely", async () => {
     assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
   }
 });
+
+
+test("successful verified login upgrades a legacy hash only when the stronger factor is enabled", async () => {
+  const password = "a-secure-test-password-2026";
+  const legacyHash = await hashPassword(password);
+  const db = makeDb({ user: { id: "user-1", password_hash: legacyHash, email_verified_at: 1700000000 } });
+  const response = await login({ request: request({ password }), env: { DB: db, PASSWORD_HASH_ITERATIONS: "600000" } });
+  assert.equal(response.status, 200);
+  const upgrade = db.writes.find((write) => write.sql.includes("UPDATE users SET password_hash"));
+  assert.ok(upgrade, "legacy password hash should be upgraded");
+  assert.match(upgrade.values[0], /^pbkdf2-sha256\\$600000\\$/);
+  assert.equal(upgrade.values[1], "user-1");
+  assert.equal(upgrade.values[2], legacyHash);
+});
+
+test("legacy password hash is not upgraded while the stronger factor is disabled", async () => {
+  const password = "a-secure-test-password-2026";
+  const db = makeDb({ user: { id: "user-1", password_hash: await hashPassword(password), email_verified_at: 1700000000 } });
+  const response = await login({ request: request({ password }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  assert.equal(db.writes.some((write) => write.sql.includes("UPDATE users SET password_hash")), false);
+});
+
+test("failed login never upgrades a legacy password hash", async () => {
+  const db = makeDb({ user: { id: "user-1", password_hash: await hashPassword("different-password-2026"), email_verified_at: 1700000000 } });
+  const response = await login({ request: request(), env: { DB: db, PASSWORD_HASH_ITERATIONS: "600000" } });
+  assert.equal(response.status, 401);
+  assert.equal(db.writes.some((write) => write.sql.includes("UPDATE users SET password_hash")), false);
+});
+
+test("unverified account does not trigger a password hash upgrade", async () => {
+  const password = "a-secure-test-password-2026";
+  const db = makeDb({ user: { id: "user-1", password_hash: await hashPassword(password), email_verified_at: null } });
+  const response = await login({ request: request({ password }), env: { DB: db, PASSWORD_HASH_ITERATIONS: "600000" } });
+  assert.equal(response.status, 403);
+  assert.equal(db.writes.some((write) => write.sql.includes("UPDATE users SET password_hash")), false);
+});
