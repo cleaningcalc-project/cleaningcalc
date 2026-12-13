@@ -1,9 +1,15 @@
 const encoder = new TextEncoder();
 const SESSION_COOKIE = "__Host-ck_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
-// Keep this value aligned in creation and verification.
-// Cloudflare docs do not specify a universal PBKDF2 iteration ceiling; benchmark the deployed
-// Preview runtime and its CPU budget before raising it or evaluating a separate Argon2id implementation.
+// 100,000 remains the compatibility default until hosted Preview CPU metrics approve a higher value.
+export const LEGACY_PASSWORD_ITERATIONS = 100000;
+export const STRONG_PASSWORD_ITERATIONS = 600000;
+
+export function configuredPasswordIterations(env) {
+  return env?.PASSWORD_HASH_ITERATIONS === String(STRONG_PASSWORD_ITERATIONS)
+    ? STRONG_PASSWORD_ITERATIONS
+    : LEGACY_PASSWORD_ITERATIONS;
+}
 
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -56,8 +62,10 @@ export async function sha256(value) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function hashPassword(password) {
-  const iterations = 100000;
+export async function hashPassword(password, iterations = LEGACY_PASSWORD_ITERATIONS) {
+  if (![LEGACY_PASSWORD_ITERATIONS, STRONG_PASSWORD_ITERATIONS].includes(iterations)) {
+    throw new Error("Unsupported password hash work factor");
+  }
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
@@ -74,10 +82,10 @@ export async function verifyPassword(password, stored) {
     const parts = stored.split("$");
     if (parts.length !== 4) return false;
     const [algorithm, iterationsText, saltText, hashText] = parts;
-    if (algorithm !== "pbkdf2-sha256" || iterationsText !== "100000") return false;
+    if (algorithm !== "pbkdf2-sha256" || !["100000", "600000"].includes(iterationsText)) return false;
     // Accept only the exact canonical encoding emitted by hashPassword.
     if (!/^[A-Za-z0-9_-]{22}$/.test(saltText) || !/^[A-Za-z0-9_-]{43}$/.test(hashText)) return false;
-    const iterations = 100000;
+    const iterations = Number(iterationsText);
     const salt = fromBase64Url(saltText);
     const expected = fromBase64Url(hashText);
     if (salt.length !== 16 || expected.length !== 32) return false;
