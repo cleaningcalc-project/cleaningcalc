@@ -10,6 +10,6 @@
     "benchmark:kdf": "node scripts/argon2id-preflight.mjs"
   },
   "dependencies": {
-    "hash-wasm": "4.13.0"
+    "@noble/hashes": "2.5.0"
   }
 }
