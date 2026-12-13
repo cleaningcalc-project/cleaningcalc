@@ -1,5 +1,5 @@
 import {
-  json, sameOrigin, readJson, verifyPassword, hashPassword, configuredPasswordIterations, createSession, sessionCookie, rateLimit
+  json, sameOrigin, readJson, verifyPassword, hashPassword, configuredPasswordIterations, randomToken, sha256, sessionCookie, rateLimit
 } from "../_lib/auth.js";
 
 export async function onRequestPost({ request, env }) {
@@ -35,6 +35,7 @@ export async function onRequestPost({ request, env }) {
 
   // Upgrade legacy hashes only after a successful password check. Compare-and-swap
   // prevents a concurrent password reset from being overwritten by this login.
+  let authenticatedHash = user.password_hash;
   if (configuredPasswordIterations(env) > 100000 && user.password_hash.startsWith("pbkdf2-sha256$100000$")) {
     const upgradedHash = await hashPassword(password, configuredPasswordIterations(env));
     const upgrade = await env.DB.prepare(
@@ -50,9 +51,25 @@ export async function onRequestPost({ request, env }) {
       if (!current || current.password_hash !== user.password_hash) {
         return json({ error: "invalid_credentials" }, 401);
       }
+    } else {
+      authenticatedHash = upgradedHash;
     }
   }
-  const token = await createSession(env.DB, user.id);
+
+  // Insert the session conditionally against the exact hash that was verified.
+  // This closes the remaining race where a password reset could happen after
+  // password verification but immediately before a plain session INSERT.
+  const token = randomToken();
+  const tokenHash = await sha256(token);
+  const sessionResult = await env.DB.prepare(
+    `INSERT INTO sessions (token_hash, user_id, expires_at)
+       SELECT ?, id, ?
+         FROM users
+        WHERE id = ? AND password_hash = ? AND email_verified_at IS NOT NULL`
+  ).bind(tokenHash, Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30, user.id, authenticatedHash).run();
+  if (Number(sessionResult?.meta?.changes || 0) !== 1) {
+    return json({ error: "invalid_credentials" }, 401);
+  }
   return json(
     { ok: true, message: "Вход выполнен." },
     200,
