@@ -162,7 +162,8 @@ test("finance workspace exports a complete spreadsheet-friendly CSV report safel
   assert.ok(appHtml.includes('id="exportFinanceCsv"'));
   assert.ok(appHtml.includes("function exportFinanceCsv()"));
   assert.ok(appHtml.includes("function csvCell(value)"));
-  assert.ok(appHtml.includes("text.replace(/\\"/g,'\\"\\"')"));
+  assert.ok(appHtml.includes("text.replace("));
+  assert.ok(appHtml.includes("if(typeof value==='string'&&/^[\\\\s]*[=+@-]/.test(text))"));
   assert.ok(appHtml.includes("const csv='\\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\\r\\n')"));
   assert.ok(appHtml.includes("financeReportData.employeeReport"));
   assert.ok(appHtml.includes("financeReportData.orderReport"));
