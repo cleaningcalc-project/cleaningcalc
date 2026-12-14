@@ -107,6 +107,8 @@ export async function onRequestPut({ request, env }) {
         WHERE company_id = ?`
     ).bind(JSON.stringify(cleanRates), JSON.stringify(cleanExtras), validDays, companyId),
   ];
+  const hasCompanyCity = Object.prototype.hasOwnProperty.call(company, "city");
+  const hasCompanyPhone = Object.prototype.hasOwnProperty.call(company, "phone");
   if (companyName !== null) {
     statements.push(env.DB.prepare(
       `UPDATE companies
@@ -117,9 +119,25 @@ export async function onRequestPut({ request, env }) {
         WHERE id = ?`
     ).bind(
       companyName,
-      Object.prototype.hasOwnProperty.call(company, "city") ? 1 : 0,
+      hasCompanyCity ? 1 : 0,
       companyCity || null,
-      Object.prototype.hasOwnProperty.call(company, "phone") ? 1 : 0,
+      hasCompanyPhone ? 1 : 0,
+      companyPhone || null,
+      companyId
+    ));
+  } else if (hasCompanyCity || hasCompanyPhone) {
+    // Profile-only edits must not be silently discarded just because the
+    // company name was omitted from a partial update.
+    statements.push(env.DB.prepare(
+      `UPDATE companies
+          SET city = CASE WHEN ? = 1 THEN ? ELSE city END,
+              phone = CASE WHEN ? = 1 THEN ? ELSE phone END,
+              updated_at = unixepoch()
+        WHERE id = ?`
+    ).bind(
+      hasCompanyCity ? 1 : 0,
+      companyCity || null,
+      hasCompanyPhone ? 1 : 0,
       companyPhone || null,
       companyId
     ));
