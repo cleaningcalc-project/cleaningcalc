@@ -42,7 +42,7 @@ test("Node HTTP adapter serves API HEAD requests through GET handlers without a 
   await withServer(async base => {
     const response = await fetch(`${base}/api/health`, { method: "HEAD" });
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get("content-type"), "application/json");
+    assert.match(response.headers.get("content-type"), /^application\/json(?:;|$)/);
     assert.equal(await response.text(), "");
   });
 });
