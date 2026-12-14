@@ -247,3 +247,14 @@ The quote API regression suite now explicitly confirms that both administrator a
 The company workspace quote-link list now increments its request generation before checking the current company/role, invalidating any earlier response before the list can be rendered. It clears the previous list when the current context is not authorized and handles request failures with a safe retry state instead of leaving an unhandled rejection. This is client-side stale-response protection; the API's company/role checks remain the actual authorization boundary.
 
 On commit `658b17d28be98afd0242c9783d311e7da25e19c5`, all five PR #17 checks completed successfully: Cloudflare Pages, validate, checks, preview-health and browser-e2e. The Preview health and browser tests passed. Browser E2E still does not authenticate a company user or exercise real quote creation/revocation against live D1. No Production resources were changed.
+
+
+## Tenant-scoped payment aggregates and quote management browser coverage — 2026-12-14
+
+The order list and finance outstanding-balance queries now constrain payment aggregation to the requested `company_id` inside the aggregate subquery, instead of aggregating every tenant's payment rows and filtering only in the outer query. Regression tests assert the tenant predicate and its bind values. This preserves existing results while reducing unnecessary cross-tenant scans as the service grows.
+
+The History workspace layout now makes both history and public quote-link cards span the full desktop grid; the quote-link card previously occupied a single narrow grid column. The browser suite now exercises a manager opening History immediately while the initial session request is still pending, then confirms the company quote link is visible and can be revoked; the revoked status replaces the active link and the revoke action disappears.
+
+On current release-candidate commit `12ddd5c9153059cd3557ffdb4b24b94cffe54f9d`, all five PR #17 checks completed successfully: Cloudflare Pages, validate, checks, preview-health and browser-e2e. The browser suite passed all four tests, including the new quote-link management scenario. This test uses mocked account and quote API responses; it verifies the UI flow, not live D1 quote creation/retrieval/revocation.
+
+PR #17 remains draft. These changes and checks did not merge to `main`, change Production bindings or D1, alter secrets, incur billing, or touch real customer data. Outstanding release gates remain password KDF benchmark/selection, controlled email delivery, full authenticated lifecycle and multi-tenant/all-role testing, live Preview D1 quote lifecycle, and isolated D1 backup/restore rehearsal.
