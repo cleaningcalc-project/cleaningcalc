@@ -39,13 +39,14 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
   }
 
   const subscription = await db.prepare(
-    `SELECT company_id AS companyId, updated_at AS updatedAt
+    `SELECT company_id AS companyId, provider_event_at AS providerEventAt
        FROM company_subscriptions
       WHERE provider = ? AND provider_subscription_id = ? LIMIT 1`
   ).bind(event.provider, event.providerSubscriptionId).first();
   if (!subscription) return { ok: false, error: "subscription_not_found" };
 
-  const stale = event.occurredAt < Number(subscription.updatedAt || 0);
+  const lastProviderEventAt = subscription.providerEventAt == null ? 0 : Number(subscription.providerEventAt);
+  const stale = event.occurredAt < lastProviderEventAt;
   const processingStatus = !transition || stale ? "ignored" : "received";
   const eventId = crypto.randomUUID();
   const statements = [
@@ -62,18 +63,19 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
     statements.push(db.prepare(
       `UPDATE company_subscriptions
           SET status = ?,
+              provider_event_at = ?,
               current_period_started_at = CASE WHEN ? = 1 THEN ? ELSE current_period_started_at END,
               current_period_ends_at = CASE WHEN ? = 1 THEN ? ELSE current_period_ends_at END,
               cancel_at_period_end = CASE WHEN ? = 1 THEN ? ELSE cancel_at_period_end END,
               updated_at = unixepoch()
         WHERE company_id = ? AND provider = ? AND provider_subscription_id = ?
-          AND updated_at <= ?
+          AND COALESCE(provider_event_at, 0) <= ?
           AND EXISTS (
             SELECT 1 FROM subscription_events
              WHERE provider = ? AND provider_event_id = ? AND processing_status = 'received'
           )`
     ).bind(
-      transition, periodEvent ? 1 : 0, event.periodStartedAt ?? null,
+      transition, event.occurredAt, periodEvent ? 1 : 0, event.periodStartedAt ?? null,
       periodEvent ? 1 : 0, event.periodEndsAt ?? null,
       event.cancelAtPeriodEnd === undefined ? 0 : 1,
       event.cancelAtPeriodEnd ? 1 : 0,
