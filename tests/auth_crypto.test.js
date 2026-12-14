@@ -39,3 +39,23 @@ test("strong work factor is opt-in and accepts only the approved value", () => {
   assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "600000" }), 600000);
   assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "999999" }), 100000);
 });
+
+test("password verification rejects non-canonical base64url pad bits", async () => {
+  const password = "canonical-hash-test-password-2026";
+  const stored = await hashPassword(password);
+  const [algorithm, iterations, salt, digest] = stored.split("$");
+  const alternateLastChar = (value) => {
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const index = alphabet.indexOf(value.at(-1));
+    return value.slice(0, -1) + alphabet[(index + 1) % alphabet.length];
+  };
+
+  assert.equal(await verifyPassword(password, stored), true);
+  assert.equal(await verifyPassword(password, [
+    algorithm, iterations, alternateLastChar(salt), digest
+  ].join("$")), false);
+  assert.equal(await verifyPassword(password, [
+    algorithm, iterations, salt, alternateLastChar(digest)
+  ].join("$")), false);
+});
+
