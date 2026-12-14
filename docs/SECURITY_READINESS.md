@@ -58,7 +58,7 @@ Do not use the test sender for real customer mail and do not bypass mailbox owne
 
 ## Release gate
 
-Do not merge PR #3 or change Production branch, bindings, secrets or D1 until:
+Do not merge release candidate PR #17 or change Production branch, bindings, secrets or D1 until all release gates below are closed. The older PR #3 is a separate, divergent foundation branch and must not be merged independently:
 - The custom sender domain is verified and email confirmation works end-to-end.
 - Registration, login, logout, email verification, resend, invitation and password reset work with the real Preview D1 and Resend.
 - Calculations, window-count pricing, history, settings and role permissions are verified end-to-end.
@@ -70,7 +70,7 @@ Do not merge PR #3 or change Production branch, bindings, secrets or D1 until:
 
 The existing GitHub Actions secret `CLOUDFLARE_API_TOKEN` can verify and apply the isolated Preview D1 migrations, but the same token is not authorized to read/deploy the Cloudflare Pages project. Wrangler returned Cloudflare API authentication error 10000 for `/accounts/<account>/pages/projects/cleaningcalc`. No deployment was performed by that attempt.
 
-The integration pipeline now separates D1 and Pages credentials:
+The historical integration pipeline separates D1 and Pages credentials:
 - `CLOUDFLARE_API_TOKEN` remains the D1 migration token.
 - `CLOUDFLARE_PAGES_API_TOKEN` is the optional Pages deployment token. It must have Cloudflare Pages Edit permission for the account/project.
 - When the Pages token is absent, the workflow reports a warning and skips Preview deployment and browser E2E rather than repeatedly failing or implying that the site was updated.
