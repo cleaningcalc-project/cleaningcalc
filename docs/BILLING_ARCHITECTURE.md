@@ -109,8 +109,9 @@ Do not integrate a provider or create a merchant account based only on technical
 - Draft plans default to inactive with NULL prices. No customer-facing tariff is published and no company is automatically subscribed.
 - Schema checks cover tenant foreign keys, one-current-subscription uniqueness, allowed states and provider event idempotency.
 - Runtime server-side order entitlement enforcement is implemented: active/trialing subscriptions are checked before order creation, order quotas are counted on the server, and expired/ineligible subscriptions cannot create orders through direct API calls. Companies without a subscription remain temporarily grandfathered during rollout.
+- Employee seat limits are enforced when invitations are created and accepted. Unexpired pending invitations reserve seats, and the invitation INSERT rechecks the cap atomically to prevent concurrent overbooking.
 - A read-only subscription overview API is available to owners/administrators and reports plan, status and usage; executors are denied access.
-- Seat-limit enforcement, checkout, signed webhooks, invoices and a customer-facing billing UI are not implemented.
+- Checkout, signed webhooks, invoices and a customer-facing billing UI are not implemented.
 
 ## Current decision
 
