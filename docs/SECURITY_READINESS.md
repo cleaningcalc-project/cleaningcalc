@@ -289,3 +289,29 @@ The live D1 quote lifecycle check completed successfully on release-candidate co
 The hosted Workers PBKDF2 configuration was also hardened: `configuredPasswordIterations()` now always selects 100,000 iterations and ignores `PASSWORD_HASH_ITERATIONS=600000`, because the deployed Workers runtime rejects the higher work factor and would otherwise break registration, password reset and login hash upgrades. Regression tests cover the override. This is a runtime-compatibility safeguard, not a final security posture: 100,000 remains below the desired OWASP password-storage baseline. No 600,000-iteration setting or secret was changed in Cloudflare, and no new 600,000-iteration hashes should be created for hosted Workers until a compatible KDF is benchmarked and deployed.
 
 Remaining release gates: select and benchmark an approved Workers-compatible Argon2id implementation (or approved separate hashing service), confirm end-to-end email delivery using an authorized test mailbox, complete authenticated registration/verification/invitation/recovery and multi-company/all-role Preview testing, and perform an isolated D1 backup/restore rehearsal with documented RPO/RTO. PR #17 remains draft; no merge to `main`, Production D1 operation, secret change, billing change or Production deployment was performed.
+
+
+## Expanded live Preview authentication and all-role quote authorization — 2026-12-14
+
+Two isolated live integration jobs now run against the release-candidate Preview host and the exact Preview D1 ID. Both use a D1-only Cloudflare token, generate unique synthetic fixtures, refuse to run unless the Preview URL/account/database IDs match the pinned values, and clean up their test records in `finally` blocks. Production D1 is not targeted.
+
+The live authentication job passed these deployed API flows against Preview D1:
+- Verify a seeded owner email-verification token and receive a session.
+- Read the authenticated owner session and company membership.
+- Complete a password reset, confirm existing sessions are revoked, reject the old password and accept the new password through the deployed Workers PBKDF2 100,000-iteration path.
+- Log out and confirm the session no longer authenticates.
+- Verify an invited staff member using a verification token bound to a real Preview invitation, activate the manager membership and receive a session.
+- Confirm the invited manager can read their own company's settings but receives 403 for another company's settings.
+
+The live quote job passed the full deployed role/tenant matrix against Preview D1:
+- Owner, administrator and manager can create and revoke quote links in their own company.
+- Executor cannot create or revoke quote links.
+- A manager from company A cannot share a calculation or revoke a link belonging to company B.
+- A public link opens only while active and unexpired; revoked and expired links return the generic 404 response.
+- The public payload contains the company contact but omits the customer's phone number.
+
+These jobs seed verification/reset/invitation tokens directly into isolated test rows; they do not send real email. They therefore validate the deployed token-consumption and account/session transitions, not Resend delivery, registration email delivery, resend behavior or invitation-email delivery. The tests cover tenant isolation for the exercised settings and quote endpoints, not every API route under every role.
+
+On release-candidate commit `7f498f4911dc2d5d58940101aa9904e70dc954e1`, all seven checks completed successfully: Cloudflare Pages, preview-health, checks, validate, browser-e2e, live-preview-auth-lifecycle and live-preview-quote-lifecycle. The JavaScript syntax workflow also checks operational `.mjs` scripts and inline scripts in `index.html`, `auth.html` and `quote.html`.
+
+Still open before Production: an approved Workers-compatible password KDF that meets the desired security baseline; controlled end-to-end Resend delivery to an authorized mailbox; registration, resend and invitation creation/email flows through the real provider; broader API-wide tenant/role testing; and an isolated D1 backup/restore rehearsal with documented RPO/RTO. PBKDF2 100,000 is a hosted-runtime compatibility workaround, not a final password-storage setting. PR #17 remains draft and no Production resources were changed.
