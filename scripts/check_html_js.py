@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-HTML_FILES = [ROOT / "index.html", ROOT / "auth.html"]
+HTML_FILES = [ROOT / "index.html", ROOT / "auth.html", ROOT / "quote.html"]
 
 for html_file in HTML_FILES:
     source = html_file.read_text(encoding="utf-8")
