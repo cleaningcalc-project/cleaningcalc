@@ -89,6 +89,9 @@ export async function verifyPassword(password, stored) {
     const salt = fromBase64Url(saltText);
     const expected = fromBase64Url(hashText);
     if (salt.length !== 16 || expected.length !== 32) return false;
+    // atob accepts non-zero unused pad bits; require the exact canonical base64url
+    // representation emitted by toBase64Url so a stored hash has one encoding.
+    if (toBase64Url(salt) !== saltText || toBase64Url(expected) !== hashText) return false;
     const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
     const bits = new Uint8Array(await crypto.subtle.deriveBits(
       { name: "PBKDF2", hash: "SHA-256", salt, iterations },
