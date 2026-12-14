@@ -62,11 +62,11 @@ export async function onRequestGet({ request, env }) {
          SELECT p.company_id, p.order_id, SUM(p.amount) AS paid
            FROM order_payments p
            LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-          WHERE r.id IS NULL GROUP BY p.company_id, p.order_id
+          WHERE p.company_id = ? AND r.id IS NULL GROUP BY p.company_id, p.order_id
        ) p ON p.company_id = o.company_id AND p.order_id = o.id
       WHERE o.company_id = ? AND o.status != 'cancelled'
         AND o.price_amount > COALESCE(p.paid, 0)`
-  ).bind(companyId).first();
+  ).bind(companyId, companyId).first();
   const rows = await env.DB.prepare(
     `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
             p.note, p.paid_at AS paidAt, o.price_amount AS orderAmount,
