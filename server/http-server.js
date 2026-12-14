@@ -124,11 +124,17 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
         }
         const moduleUrl = new URL(modulePath, import.meta.url);
         const handlerModule = await import(pathToFileURL(fileURLToPath(moduleUrl)).href);
-        const handler = handlerModule[`onRequest${method[0]}${method.slice(1).toLowerCase()}`];
+        // HTTP HEAD is defined as GET without a response body. Reuse the GET
+        // handler so API consumers and reverse proxies receive correct metadata.
+        const handlerMethod = method === "HEAD" ? "GET" : method;
+        const handler = handlerModule[`onRequest${handlerMethod[0]}${handlerMethod.slice(1).toLowerCase()}`];
         if (typeof handler !== "function") {
+          const allowed = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+            .filter(m => typeof handlerModule[`onRequest${m[0]}${m.slice(1).toLowerCase()}`] === "function");
+          if (allowed.includes("GET")) allowed.push("HEAD");
           send(res, 405, JSON.stringify({ error: "method_not_allowed" }), {
             "content-type": "application/json; charset=utf-8",
-            allow: ["GET", "POST", "PUT", "PATCH", "DELETE"].filter(m => typeof handlerModule[`onRequest${m[0]}${m.slice(1).toLowerCase()}`] === "function").join(", "),
+            allow: allowed.join(", "),
           });
           return;
         }
