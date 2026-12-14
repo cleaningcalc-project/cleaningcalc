@@ -85,6 +85,12 @@ Subscription rules must be enforced on the server, not only by hiding buttons in
 
 The entitlement service should accept a company ID only after the existing session and active membership checks have established that the user belongs to that company.
 
+## Webhook verification building block
+
+The integration branch includes `functions/api/_lib/billing-webhook.js`, a fail-closed timestamped HMAC-SHA256 verifier. It verifies signatures against the untouched raw request body, enforces a bounded timestamp tolerance, supports multiple `v1` signatures, and compares digests without an early-exit byte comparison. Unit tests cover valid signatures, body tampering, wrong/short secrets, malformed headers, stale/future timestamps and signature rotation.
+
+This helper implements the canonical signing input `<timestamp>.<rawBody>` with a `t=...,v1=...` header. It is not a universal payment-provider protocol. A provider adapter must first confirm the provider's exact signing specification and only call this helper when the canonical payload and header format match. Provider-specific signature formats require a dedicated verifier; never weaken verification to accept unsigned JSON. The helper is not yet wired to a public webhook endpoint, and no provider has been selected.
+
 ## Payment-provider decision
 
 No provider has been selected. Provider selection depends on the seller's legal status, merchant eligibility, recurring-payment terms, payout account, refund/dispute handling and supported Russian payment methods.
