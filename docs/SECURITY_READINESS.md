@@ -258,3 +258,23 @@ The History workspace layout now makes both history and public quote-link cards 
 On current release-candidate commit `12ddd5c9153059cd3557ffdb4b24b94cffe54f9d`, all five PR #17 checks completed successfully: Cloudflare Pages, validate, checks, preview-health and browser-e2e. The browser suite passed all four tests, including the new quote-link management scenario. This test uses mocked account and quote API responses; it verifies the UI flow, not live D1 quote creation/retrieval/revocation.
 
 PR #17 remains draft. These changes and checks did not merge to `main`, change Production bindings or D1, alter secrets, incur billing, or touch real customer data. Outstanding release gates remain password KDF benchmark/selection, controlled email delivery, full authenticated lifecycle and multi-tenant/all-role testing, live Preview D1 quote lifecycle, and isolated D1 backup/restore rehearsal.
+
+
+## Argon2id Workers candidate re-review — 2026-12-14
+
+The current public `argon2w` repository describes a PHC-reference Argon2id implementation compiled to a standalone SIMD Wasm module and documents a Cloudflare Workers import via a pre-compiled `WebAssembly.Module`. Cloudflare's current Wrangler documentation confirms that `.wasm` imports are loaded as compiled Wasm modules by default, so the deployment model is technically compatible in principle; this removes the earlier concern that all Wasm compilation must occur dynamically at request time. This does not establish that the package is safe or fast enough for this application.
+
+Candidate review findings:
+- The repository is very young (six commits and two GitHub stars at review time) and has no independent security audit evidence identified. Its source is based on the PHC reference implementation and the repository declares Apache-2.0, but that is not a security certification.
+- The repository README contains an identity mismatch: installation examples use `@hallaxius/argon2w`, while the repository's npm link points to `@shtora/argon2w`. Public package indexes show distinct package names/releases (`@hallaxius/argon2w` 0.0.2 and `@shtora/argon2w` 0.1.0). Do not add either dependency until the exact package owner, tarball integrity, provenance, source commit and version are reconciled.
+- The documented standard profile is Argon2id v=19, m=19,456 KiB, t=3, p=1, 16-byte salt and 32-byte tag. This exceeds the OWASP baseline of m=19 MiB, t=2, p=1. A custom t=2 profile should be benchmarked alongside the package's standard t=3 profile; never use its 2 MiB experimental profile for account passwords.
+- The README reports one Free-plan measurement at its 2 MiB experimental profile taking 11 ms CPU against a 10 ms limit. That is not a measurement of the OWASP-strength profile, but it is a warning that Free-plan CPU limits are likely insufficient. It is not evidence that the standard profile works on Free or Paid.
+- The library documents PHC cost caps for verification. The application must set explicit low maximums matching the chosen policy and must independently validate Argon2 version, exact m/t/p bounds and a 32-byte tag: the documented `needsRehash` and `assessRehash` helpers do not inspect tag length.
+
+Decision: keep PBKDF2 100,000 as a known Preview-only compatibility workaround; do not silently ship the experimental profile or deploy an unverified package. Before adoption, reconcile package identity and inspect the exact npm tarball/source, pin its integrity, run official Argon2id test vectors and malformed-PHC tests, then benchmark hash and verify on the actual isolated Cloudflare Workers plan at m=19,456 KiB/t=2/p=1 and m=19,456 KiB/t=3/p=1. Record CPU time, wall time, concurrency, memory behavior and CPU-limit failures. A Paid plan upgrade or separate hashing service is a billing/architecture decision and requires approval before any purchase or production rollout.
+
+References reviewed:
+- Argon2w source and README — https://github.com/orgShtora/argon2w
+- Cloudflare Wrangler Wasm bundling — https://developers.cloudflare.com/workers/wrangler/bundling/
+- Cloudflare Wasm runtime — https://developers.cloudflare.com/workers/runtime-apis/webassembly/
+- OWASP Password Storage Cheat Sheet — https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
