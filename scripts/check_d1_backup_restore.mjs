@@ -13,8 +13,8 @@ assert.equal(process.env.CLOUDFLARE_ACCOUNT_ID, ACCOUNT_ID, "Unexpected Cloudfla
 assert.ok(API_TOKEN, "CLOUDFLARE_API_TOKEN is required for the D1 restore rehearsal");
 
 const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
-const sourceName = `cleaningcalc-backup-src-${suffix}`;
-const restoreName = `cleaningcalc-backup-restore-${suffix}`;
+const sourceName = `cc-backup-src-${suffix}`;
+const restoreName = `cc-backup-restore-${suffix}`;
 const workDir = join(tmpdir(), `cleaningcalc-d1-restore-${suffix}`);
 const dumpPath = join(workDir, "preview-fixture-backup.sql");
 const sourceConfigPath = resolve(`.wrangler-backup-source-${suffix}.jsonc`);
@@ -114,7 +114,7 @@ function dataSnapshot(configPath) {
 }
 
 async function createDatabase(name) {
-  const result = await cloudflareRequest("POST", `/accounts/${ACCOUNT_ID}/d1/database`, { name });
+  const result = await cloudflareRequest("POST", `/accounts/${ACCOUNT_ID}/d1/database`, { name, primary_location_hint: "weur" });
   assert.ok(result?.uuid, "Cloudflare did not return a D1 database UUID");
   assert.notEqual(result.uuid, PREVIEW_DATABASE_ID, "Refusing to use Preview D1 as a temporary restore database");
   assert.notEqual(result.uuid, PRODUCTION_DATABASE_ID, "Refusing to use Production D1 as a temporary restore database");
