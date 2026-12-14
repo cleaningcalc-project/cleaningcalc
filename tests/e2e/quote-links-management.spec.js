@@ -6,6 +6,8 @@ test("manager can review and revoke a customer quote link from company history",
   let revoked = false;
 
   await page.route("**/api/auth/me", async (route) => {
+    // Keep the session unresolved long enough to reproduce a user opening History immediately.
+    await new Promise((resolve) => setTimeout(resolve, 350));
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -68,11 +70,10 @@ test("manager can review and revoke a customer quote link from company history",
   page.on("dialog", (dialog) => dialog.accept());
 
   await page.goto(previewUrl, { waitUntil: "domcontentloaded" });
-  // Wait until cloud session initialization and role permissions have completed.
-  await expect(page.locator("#ordersTab")).toBeVisible();
-  await expect(page.locator("#history")).not.toHaveClass(/active/);
+  // Open History before the delayed session request resolves.
   await page.locator('button.tab[data-page="history"]').click();
   await expect(page.locator("#history")).toHaveClass(/active/);
+  await expect(page.locator("#ordersTab")).toBeVisible();
   await expect(page.locator("#quoteLinksCard")).toBeVisible();
 
   await expect(page.getByText("Клиент тест")).toBeVisible();
