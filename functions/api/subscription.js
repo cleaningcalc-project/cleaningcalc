@@ -67,6 +67,6 @@ export async function onRequestGet({ request, env }) {
   return json({
     subscription: { ...safeSubscription, features },
     legacy: false,
-    usage: { activeSeats: Number(usage?.activeSeats || 0), ordersInPeriod: Number(usage?.ordersInPeriod || 0) },
+    usage: { activeSeats: Number(usage?.activeSeats || 0), pendingInvitations: Number(usage?.pendingInvitations || 0), seatsReserved: Number(usage?.activeSeats || 0) + Number(usage?.pendingInvitations || 0), ordersInPeriod: Number(usage?.ordersInPeriod || 0) },
   });
 }
