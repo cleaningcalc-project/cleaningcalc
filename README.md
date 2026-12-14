@@ -58,3 +58,15 @@ SaaS-платформа для клининговых компаний: расч
 7. Проверить права, конфигурацию и готовность Production отдельно от Preview.
 
 Успешные автоматические проверки не снимают эти ограничения автоматически.
+
+## Node.js pilot runtime (not Production)
+
+The release-candidate branch also contains an isolated Node.js 22 runtime prototype for a future Russian-hosted pilot:
+
+- `npm start` applies pending SQLite migrations and starts the allowlisted HTTP server.
+- `SQLITE_PATH` selects the local SQLite file; `HOST` defaults to `127.0.0.1`; `PORT` defaults to `3000`; `PUBLIC_ORIGIN` should be the canonical HTTPS origin behind a reverse proxy.
+- `npm run db:backup` creates a consistent SQLite backup without overwriting an existing file.
+- `npm run db:verify-backup -- <backup.sqlite>` performs read-only integrity, foreign-key and schema checks.
+- `npm run check` now syntax-checks the Node server as well as Functions and scripts.
+
+This runtime is a prototype, not a Production deployment. Do not expose it publicly or load real customer data until full CI, deployment hardening, Russian hosting/data-flow verification and the 152-FZ legal gate are complete. No VPS, domain, DNS, Production binding or real data has been changed.
