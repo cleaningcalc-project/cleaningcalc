@@ -183,3 +183,15 @@ The release-candidate login path now creates a session with a conditional SQL IN
 Regression coverage was added for both race windows: reset winning during legacy-hash upgrade and reset winning immediately before conditional session insertion. The latest candidate commit is 357e40127aeb51e16dd320b16d9811926328c173. GitHub Actions checks on this exact head completed successfully: JavaScript/HTML/schema checks, tenant-isolation and API-role validation, Preview D1 health, Cloudflare Pages deployment, and browser E2E (3 Playwright tests passed). The Preview and Production D1 isolation check passed; Production was not changed.
 
 These checks are automated branch/Preview evidence, not a substitute for live mail delivery, authenticated end-to-end account lifecycle testing, production-grade password KDF selection, or backup/restore rehearsal. PR #17 remains draft and must not be merged until all release gates are closed.
+
+
+
+## Public quote authorization race hardening — 2026-12-14
+
+The public quote API now validates public token syntax before hashing or querying D1. The endpoint accepts only the 43-character base64url representation emitted by `randomToken(32)`; malformed values return the same not-found response without a database lookup. A regression test covers short, long, invalid-character and malformed-length tokens.
+
+Quote creation now repeats the active company membership and manager-role predicate inside the `INSERT ... SELECT` statement. Quote revocation repeats the same predicate inside the `UPDATE ... EXISTS` statement. These database-side conditions close the authorization time-of-check/time-of-use window where a user's manager role could be revoked after the initial request check but before the mutation. Tests assert that both mutations contain the active-membership and allowed-role conditions and remain company-scoped.
+
+A backup branch, `backup/pre-quote-permission-race-2026-12-14`, was created before these changes. The current release-candidate code head is `f5c1b45e01f1e6cf84af77dba92395557eb55fa9`. All five GitHub checks on that exact head completed successfully: Cloudflare Pages Preview deploy, `validate`, `browser-e2e`, `preview-health` and `checks`. The browser suite passed; note that public quote browser rendering still uses a stubbed API response, while quote route unit tests use a mocked D1 interface. Neither is a live D1 end-to-end proof of the complete quote lifecycle.
+
+No Production resources were changed. PR #17 remains draft. Remaining release gates are unchanged: real email delivery confirmation, authenticated account/invitation lifecycle on Preview D1, two-company/all-role tenant-isolation exercise, Workers-compatible password KDF benchmark and selection, and isolated D1 backup/restore rehearsal.
