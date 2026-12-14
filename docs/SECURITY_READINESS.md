@@ -333,3 +333,14 @@ The Preview D1 read-only recovery check also completed successfully and returned
 
 An operational draft now exists at docs/RECOVERY_RUNBOOK.md. It proposes RPO 1 minute and RTO 4 hours, explicitly pending owner approval; actual Production database version, plan retention and bookmark have not been inspected. Remaining decisions are approval of the targets, confirmation of Production Time Travel eligibility, and whether to fund/configure an independent export archive with a defined cadence, retention and owner. No Production database, bindings, secrets or deployments were changed.
 
+
+
+## Russian personal-data localization — additional Production blocker — 2026-12-14
+
+The product is intended for Russian cleaning companies and stores customer names/phones/cities, employee names/emails, calculation contact snapshots and order records. Article 18(5) of 152-FZ, as amended by Federal Law 23-FZ and effective from 2025-07-01, restricts the initial collection and other listed operations on personal data of Russian citizens using databases located outside Russia, subject to statutory exceptions. Applicability and any exception require review by qualified Russian counsel for the actual operator, processor and data flows.
+
+Cloudflare's current D1 data-location documentation lists EU, US and FedRAMP as supported D1 jurisdictions; Russia is not listed. A D1 location hint such as Western Europe is not Russian data residency. Cloudflare Regional Services may constrain supported request processing/Workers execution to a region, but it does not change where a D1 database stores data. The current Preview and Production D1 physical locations/jurisdictions have not been verified. The read-only Preview bookmark check is not evidence of Russian residency. The temporary backup/restore test databases used synthetic data only.
+
+Until this gate is closed, treat the current Cloudflare D1 stack as Preview/development infrastructure only for the Russian market. Do not onboard real Russian customer personal data into it. The likely technical direction is to move the primary database and PII-processing API to a verified Russian data center, then review any CDN, edge, email, logging, analytics and backup data flows. This is not an approved migration; no paid hosting resource or Production change has been made.
+
+Technical/legal assessment: see [docs/RUSSIAN_PERSONAL_DATA_COMPLIANCE.md](RUSSIAN_PERSONAL_DATA_COMPLIANCE.md). References: [152-FZ Article 18](https://www.consultant.ru/document/Cons_doc_LAW_61801/cbf4e15b7c330f9372e876cdf2bc928bad7950ef/), [Cloudflare D1 data location](https://developers.cloudflare.com/d1/configuration/data-location/), [Cloudflare Workers Regional Services](https://developers.cloudflare.com/data-localization/how-to/workers/).
