@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
 import { openSqliteD1Database } from "../server/d1-adapter.js";
 
 test("D1 adapter supports bind, first, all and run result metadata", () => {
@@ -59,6 +61,25 @@ test("D1 adapter supports SQLite functions used by migrations and application qu
     const row = db.prepare("SELECT unixepoch() AS now, changes() AS changed").first();
     assert.equal(Number.isInteger(row.now), true);
     assert.equal(row.changed, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test("D1 adapter applies the complete repository migration chain", async () => {
+  const db = openSqliteD1Database();
+  try {
+    const directory = resolve(process.cwd(), "migrations");
+    const files = (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort();
+    assert.ok(files.length > 0);
+    for (const file of files) db.exec(await readFile(resolve(directory, file), "utf8"));
+    const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().results.map((row) => row.name));
+    for (const name of ["companies", "users", "orders", "order_payments", "subscription_plans", "company_subscriptions", "subscription_events"]) {
+      assert.equal(tables.has(name), true, `missing migrated table: ${name}`);
+    }
+    const columns = db.prepare("PRAGMA table_info(company_subscriptions)").all().results.map((row) => row.name);
+    assert.ok(columns.includes("provider_event_at"));
+    assert.ok(columns.includes("last_provider_event_id"));
   } finally {
     db.close();
   }
