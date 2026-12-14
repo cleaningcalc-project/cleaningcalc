@@ -1,0 +1,104 @@
+# Russian Hosting Migration Plan — КлинингКальк 2.0
+
+**Status:** architecture and provider shortlist only. No account, server, domain, DNS, payment or Production resource has been created or changed.
+
+## Executive recommendation
+
+For a Russian-market launch, the current Cloudflare D1 stack should remain a development/Preview environment only until the personal-data localization assessment is closed. The likely migration target is one Linux VPS in a verified Russian data centre, with the primary database and API processing in that same Russian environment.
+
+The first implementation should preserve the current SQLite-compatible schema and SQL rather than immediately rewriting every query for PostgreSQL. A small Node.js 22 service can host the existing static frontend and adapt the current Pages Functions handlers to a compatible request/environment interface. A SQLite database on the same host is the lowest-refactor first step for a small pilot. The adapter must implement the D1 methods used by the app (prepare, bind, first, all, run, batch) and preserve transactional batch behavior. This is a technical proposal; the adapter and runtime have not been built or tested yet.
+
+Before real customer data is accepted, Russian counsel must confirm the operator/processor roles and actual 152-FZ obligations. The technical hosting location alone does not settle legal compliance.
+
+## Provider shortlist against the existing cost ceiling
+
+The prior project constraint is a hard target of no more than 1,500 ₽/month for hosting. Public prices are indicative and must be reconfirmed in the provider's order form before purchase.
+
+| Candidate | Published configuration | Indicative monthly price | Notes |
+|---|---|---:|---|
+| AdminVPS Russia — Micro | 2 vCPU, 4 GB RAM, 60 GB NVMe | 799 ₽ | Official Russia VPS page lists weekly backups as included. Confirm the selected physical data-centre address, backup scope/retention, renewal price and DPA before ordering. |
+| FirstVDS — Разгон NVMe | 2 CPU, 4 GB RAM, up to 60 GB NVMe, Moscow | 1,449 ₽ | Official current tariff page lists this configuration at 1,449 ₽/month from 14 Dec 2026. Automatic backup is shown as off by default; the price leaves almost no room for independent backup storage. |
+| Selectel VDS | 2 CPU, 2 GB RAM, 40 GB SSD | 800 ₽ | Official price page lists the tier, but the current VDS pages report configurations sold out. Not a dependable purchase option until availability is confirmed. |
+| Timeweb Cloud | 1 CPU, 2 GB RAM, 30 GB NVMe | 3,000 ₽ | Current official Ultra tariff is above the budget; not suitable under the present ceiling. |
+
+Sources:
+- AdminVPS Russia VPS: https://adminvps.ru/vps/vps_russia.php
+- FirstVDS official tariff/pricelist: https://firstvds.ru/docs/tariffs.html
+- Selectel VDS pricing and availability: https://vds.selectel.ru/ru/pricing.html
+- Timeweb Cloud server tariffs: https://timeweb.cloud/services/vds-vps
+
+### Provisional preferred candidate
+
+AdminVPS Micro is the first candidate to validate because the published 2 vCPU / 4 GB / 60 GB NVMe configuration is below the 1,500 ₽ ceiling and the Russia VPS page advertises weekly backups. It is not approved or selected. Before any purchase, obtain written confirmation of:
+- the actual data-centre city and that all primary storage for the chosen VPS is physically in Russia;
+- whether backup copies and support/monitoring logs are also kept in Russia;
+- weekly backup retention, restore procedure, restore charges and whether the whole VPS or only selected volumes are protected;
+- the monthly renewal price, IP address charges, VAT and any mandatory add-ons;
+- data-processing terms, security incident notification and deletion procedure.
+
+If these confirmations are not satisfactory, compare the FirstVDS NVMe tariff and a Russian-region object-storage backup separately. Do not select solely on the cheapest headline price.
+
+## Target architecture
+
+### Phase 1 — compatible pilot stack
+
+- Linux LTS server in a verified Russian data centre.
+- Node.js 22 LTS application process managed by systemd.
+- Existing static HTML/CSS/JS served by the same origin.
+- Small HTTP router that dispatches only allowlisted /api/* paths to the existing functions/api/** handlers.
+- Request handlers receive a Web Request, environment object and a D1-compatible database adapter.
+- SQLite database on encrypted server storage, WAL mode, foreign keys enabled, restricted file permissions and a dedicated unprivileged service account.
+- Caddy or Nginx reverse proxy for HTTPS, request-size limits, security headers and rate limiting at the edge.
+- Secrets in systemd environment/secret files with root-only permissions; never in Git or frontend JavaScript.
+- No Cloudflare D1 connection in the Russian production request path.
+
+The database adapter must preserve the semantics relied on by the current application, especially atomic batch() operations, meta.changes, unixepoch(), changes(), foreign keys, unique indexes and immutable payment/snapshot triggers. It must not pretend that multiple independent statements are atomic.
+
+### Phase 2 — database scale path
+
+Keep SQLite for the first controlled pilot if concurrency and write volume remain modest. Monitor database size, write-lock time, API latency, memory and backup duration. Move to PostgreSQL before write contention or operational requirements justify a second service. PostgreSQL is a planned scale path, not part of the initial low-cost migration: it requires a deliberate SQL/data-access refactor and fresh integration testing.
+
+### Phase 3 — backups and operations
+
+- Daily encrypted database backup to a separate storage location that is verified to be in Russia.
+- Retain at least 7 daily and 4 weekly restore points as a proposed starting policy.
+- Keep provider snapshots as an additional layer, not the only backup.
+- Run a scheduled backup integrity check and monthly isolated restore drill.
+- Monitor disk capacity, CPU, RAM, database errors, failed login spikes, backup age and TLS expiry.
+- Define an incident owner and tested restore runbook before customer onboarding.
+
+Backup storage pricing and the provider's actual retention/restore guarantees must be confirmed. If independent backups push the total above 1,500 ₽/month, do not silently omit them: either negotiate an acceptable package, reduce the scope, or explicitly revise the budget.
+
+## Migration implementation sequence
+
+1. **Legal and provider gate:** counsel review, seller/operator roles, data-centre verification, processing terms, backups and cost confirmation.
+2. **Runtime adapter:** create a separate server/ Node runtime without changing Cloudflare Pages behavior. Implement and unit-test D1-compatible database methods and transactional batches.
+3. **Route parity:** map all existing API endpoints to their existing handlers. Add integration tests for auth, registration, password reset, invitations, customers, calculations, settings, orders, payments, quote lifecycle, role checks and tenant boundaries.
+4. **SQLite compatibility:** apply all migrations to a fresh local SQLite file, compare schema objects/triggers, and run the complete test suite against the adapter.
+5. **Preview deployment:** deploy only synthetic fixtures to a temporary Russian-region test server. Confirm public health, HTTPS, logs, backups and restore.
+6. **Security:** add firewall rules, SSH key-only access, automatic security updates, least-privilege service account, secret rotation, rate limiting and alerting. Review email, analytics, monitoring and CDN data flows for cross-border exposure.
+7. **Data migration rehearsal:** export synthetic Preview data, transform/import it into a fresh isolated target, compare row counts, tenant isolation, financial totals, tokens, indexes, triggers and foreign keys, then rehearse rollback.
+8. **Production migration:** only after explicit owner approval, an agreed maintenance window, verified backups and a final legal/technical gate. Never copy real customer data before localization and legal approval.
+
+## Rollback strategy
+
+- Keep the existing Cloudflare environment as non-PII development/reference only.
+- During migration rehearsal, preserve the source dataset unchanged and use isolated copies.
+- Production cutover must be a separately approved event with a frozen write window and verified final backup.
+- If validation fails before reopening writes, point the domain back to the prior approved Russian deployment or restore the pre-cutover snapshot.
+- Do not roll back to Cloudflare for real Russian personal data unless counsel confirms that the resulting data flow is lawful.
+
+## Open release gates
+
+- [ ] Russian counsel signs off on the data flow, operator/processor roles and applicable 152-FZ requirements.
+- [ ] Provider confirms physical data-centre location in Russia and the location of backups/logs/support records.
+- [ ] Total monthly server + independent backup + mandatory add-ons is within the approved budget.
+- [ ] Node runtime and D1-compatible adapter are implemented and pass the full test suite.
+- [ ] All API routes pass role and tenant-isolation integration tests on the Russian Preview host.
+- [ ] Email provider, monitoring, CDN and support tooling are reviewed for personal-data transfers.
+- [ ] Backup and restore drills pass on the target Russian infrastructure.
+- [ ] Owner explicitly approves the paid resource, migration window and Production cutover.
+
+## Non-actions
+
+This document does not authorize or perform a purchase, create a hosting account, register a domain, change DNS, export Production data, migrate real customer records, alter Cloudflare bindings or deploy to Production.
