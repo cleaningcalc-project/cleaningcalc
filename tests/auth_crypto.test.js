@@ -44,18 +44,22 @@ test("password verification rejects non-canonical base64url pad bits", async () 
   const password = "canonical-hash-test-password-2026";
   const stored = await hashPassword(password);
   const [algorithm, iterations, salt, digest] = stored.split("$");
-  const alternateLastChar = (value) => {
+  const nonCanonicalLastChar = (value, unusedBits) => {
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     const index = alphabet.indexOf(value.at(-1));
-    return value.slice(0, -1) + alphabet[(index + 1) % alphabet.length];
+    const mask = (1 << unusedBits) - 1;
+    const alternate = (index & ~mask) | ((index + 1) & mask);
+    return value.slice(0, -1) + alphabet[alternate];
   };
 
   assert.equal(await verifyPassword(password, stored), true);
+  // 16-byte salts leave four unused bits in the final base64url character.
   assert.equal(await verifyPassword(password, [
-    algorithm, iterations, alternateLastChar(salt), digest
+    algorithm, iterations, nonCanonicalLastChar(salt, 4), digest
   ].join("$")), false);
+  // 32-byte digests leave two unused bits in the final character.
   assert.equal(await verifyPassword(password, [
-    algorithm, iterations, salt, alternateLastChar(digest)
+    algorithm, iterations, salt, nonCanonicalLastChar(digest, 2)
   ].join("$")), false);
 });
 
