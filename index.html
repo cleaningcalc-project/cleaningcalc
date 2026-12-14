@@ -1673,6 +1673,12 @@ showPage('cabinet');
 }else if(currentRole==='executor'){
 showPage('orders');
 }
+// A user can open History while the initial session request is still in flight.
+// Reconcile the public-links panel after the authenticated company context is known.
+if($('history').classList.contains('active')){
+ $('quoteLinksCard').hidden=!cloudMode;
+ if(cloudMode)await loadCloudQuoteLinks();
+}
 }catch(error){
 // An ordinary visitor without a session may continue using the local MVP.
 // Infrastructure/API errors must be visible so cloud persistence is never implied.
