@@ -108,7 +108,9 @@ Do not integrate a provider or create a merchant account based only on technical
 - Migration `0014_saas_subscriptions.sql` adds the platform-owned plan catalog, one current subscription record per company and an idempotent provider-event ledger.
 - Draft plans default to inactive with NULL prices. No customer-facing tariff is published and no company is automatically subscribed.
 - Schema checks cover tenant foreign keys, one-current-subscription uniqueness, allowed states and provider event idempotency.
-- Runtime entitlement enforcement, checkout, signed webhooks, invoices and owner billing UI are not implemented.
+- Runtime server-side order entitlement enforcement is implemented: active/trialing subscriptions are checked before order creation, order quotas are counted on the server, and expired/ineligible subscriptions cannot create orders through direct API calls. Companies without a subscription remain temporarily grandfathered during rollout.
+- A read-only subscription overview API is available to owners/administrators and reports plan, status and usage; executors are denied access.
+- Seat-limit enforcement, checkout, signed webhooks, invoices and a customer-facing billing UI are not implemented.
 
 ## Current decision
 
