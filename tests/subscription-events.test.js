@@ -14,7 +14,7 @@ const EVENT = {
   payloadHash: "a".repeat(64),
 };
 
-function makeDb({ subscription = { companyId: COMPANY, providerEventAt: 1_800_000_000 }, insertChanges = 1, updateChanges = 1 } = {}) {
+function makeDb({ subscription = { companyId: COMPANY, providerEventAt: 1_800_000_000, updatedAt: 1_800_000_200 }, insertChanges = 1, updateChanges = 1 } = {}) {
   const calls = [];
   const db = {
     calls,
