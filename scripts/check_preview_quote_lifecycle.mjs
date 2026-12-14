@@ -52,89 +52,137 @@ async function expectNotFound(url, label) {
 }
 
 const suffix = randomUUID();
-const companyId = `preview-quote-${suffix}`;
-const userId = `preview-quote-user-${suffix}`;
-const calculationId = `preview-quote-calc-${suffix}`;
-const email = `preview-quote-${suffix}@example.test`;
-const sessionToken = randomBytes(32).toString("base64url");
-const sessionHash = sha256(sessionToken);
+const companyA = `preview-quote-a-${suffix}`;
+const companyB = `preview-quote-b-${suffix}`;
+const identities = Object.fromEntries(["ownerA", "administratorA", "managerA", "executorA", "ownerB"].map((key) => {
+  const userId = `preview-quote-user-${key}-${suffix}`;
+  const token = randomBytes(32).toString("base64url");
+  return [key, { userId, email: `preview-quote-${key}-${suffix}@example.test`, token, tokenHash: sha256(token) }];
+}));
+const calculationA = `preview-quote-calc-a-${suffix}`;
+const calculationB = `preview-quote-calc-b-${suffix}`;
 let primaryError;
 
 try {
-  const setupSql = [
-    `INSERT INTO companies (id, name, city, phone) VALUES (${sqlLiteral(companyId)}, 'Preview Quote Lifecycle Fixture', 'Preview City', '+79990000001')`,
-    `INSERT INTO users (id, email, password_hash, full_name, email_verified_at) VALUES (${sqlLiteral(userId)}, ${sqlLiteral(email)}, 'preview-fixture-not-a-login-hash', 'Preview Quote Test', unixepoch())`,
-    `INSERT INTO company_memberships (company_id, user_id, role, is_active) VALUES (${sqlLiteral(companyId)}, ${sqlLiteral(userId)}, 'owner', 1)`,
-    `INSERT INTO company_settings (company_id) VALUES (${sqlLiteral(companyId)})`,
-    `INSERT INTO calculations (id, company_id, created_by, cleaning_type, area, rooms, bathrooms, windows_count, base_amount, extras_amount, adjustment_amount, total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot) VALUES (${sqlLiteral(calculationId)}, ${sqlLiteral(companyId)}, ${sqlLiteral(userId)}, 'regular', 50, 2, 1, 0, 4500, 0, 0, 4500, '{"extras":[]}', 'Preview Quote Client', '+79990000002', 'Preview City')`,
-    `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (${sqlLiteral(sessionHash)}, ${sqlLiteral(userId)}, unixepoch() + 3600)`,
-  ].join(";\n");
-  executePreviewSql(setupSql);
+  const setupStatements = [
+    `INSERT INTO companies (id, name, city, phone) VALUES (${sqlLiteral(companyA)}, 'Preview Quote Fixture A', 'Preview City A', '+79990000001')`,
+    `INSERT INTO companies (id, name, city, phone) VALUES (${sqlLiteral(companyB)}, 'Preview Quote Fixture B', 'Preview City B', '+79990000003')`,
+    ...Object.values(identities).map((identity) =>
+      `INSERT INTO users (id, email, password_hash, full_name, email_verified_at) VALUES (${sqlLiteral(identity.userId)}, ${sqlLiteral(identity.email)}, 'preview-fixture-not-a-login-hash', 'Preview Quote Test', unixepoch())`
+    ),
+    ...["ownerA", "administratorA", "managerA", "executorA"].map((key) =>
+      `INSERT INTO company_memberships (company_id, user_id, role, is_active) VALUES (${sqlLiteral(companyA)}, ${sqlLiteral(identities[key].userId)}, ${sqlLiteral(({ ownerA: "owner", administratorA: "administrator", managerA: "manager", executorA: "executor" })[key])}, 1)`
+    ),
+    `INSERT INTO company_memberships (company_id, user_id, role, is_active) VALUES (${sqlLiteral(companyB)}, ${sqlLiteral(identities.ownerB.userId)}, 'owner', 1)`,
+    `INSERT INTO company_settings (company_id) VALUES (${sqlLiteral(companyA)})`,
+    `INSERT INTO company_settings (company_id) VALUES (${sqlLiteral(companyB)})`,
+    `INSERT INTO calculations (id, company_id, created_by, cleaning_type, area, rooms, bathrooms, windows_count, base_amount, extras_amount, adjustment_amount, total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot) VALUES (${sqlLiteral(calculationA)}, ${sqlLiteral(companyA)}, ${sqlLiteral(identities.ownerA.userId)}, 'regular', 50, 2, 1, 0, 4500, 0, 0, 4500, '{"extras":[]}', 'Preview Quote Client A', '+79990000002', 'Preview City A')`,
+    `INSERT INTO calculations (id, company_id, created_by, cleaning_type, area, rooms, bathrooms, windows_count, base_amount, extras_amount, adjustment_amount, total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot) VALUES (${sqlLiteral(calculationB)}, ${sqlLiteral(companyB)}, ${sqlLiteral(identities.ownerB.userId)}, 'regular', 60, 2, 1, 0, 5400, 0, 0, 5400, '{"extras":[]}', 'Preview Quote Client B', '+79990000004', 'Preview City B')`,
+    ...Object.values(identities).map((identity) =>
+      `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (${sqlLiteral(identity.tokenHash)}, ${sqlLiteral(identity.userId)}, unixepoch() + 3600)`
+    ),
+  ];
+  executePreviewSql(setupStatements.join(";\n"));
 
-  const sessionHeaders = {
-    Cookie: `__Host-ck_session=${sessionToken}`,
-    Origin: origin,
-    "Content-Type": "application/json",
-  };
-  async function createShare() {
-    const response = await fetch(`${origin}/api/quotes/share`, {
+  async function apiPost(path, identity, body) {
+    return await fetch(`${origin}${path}`, {
       method: "POST",
-      headers: sessionHeaders,
-      body: JSON.stringify({ companyId, calculationId }),
+      headers: {
+        Cookie: `__Host-ck_session=${identity.token}`,
+        Origin: origin,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
     });
+  }
+  async function createShare(identity, companyId, calculationId) {
+    const response = await apiPost("/api/quotes/share", identity, { companyId, calculationId });
     const body = await responseJson(response, "quote share");
-    assert.equal(response.status, 201, "Authenticated owner should create a public quote link");
+    assert.equal(response.status, 201, "Owner, administrator and manager should create public quote links");
     assert.equal(body.ok, true);
     assert.ok(body.id);
     assert.ok(body.url);
     assert.equal(new URL(body.url).origin, origin, "Public quote link must use the Preview origin");
-    return { id: body.id, url: body.url, token: new URL(body.url).searchParams.get("t") };
+    const token = new URL(body.url).searchParams.get("t");
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/, "Public token must use the expected 32-byte base64url format");
+    return { id: body.id, url: body.url, token };
+  }
+  async function revokeShare(identity, companyId, linkId) {
+    return await apiPost("/api/quotes/revoke", identity, { companyId, linkId });
   }
 
-  const active = await createShare();
-  assert.match(active.token, /^[A-Za-z0-9_-]{43}$/, "Public token must use the expected 32-byte base64url format");
+  // Owner: create, open, confirm the public projection and revoke.
+  const active = await createShare(identities.ownerA, companyA, calculationA);
   const opened = await fetch(`${origin}/api/quotes/public?t=${encodeURIComponent(active.token)}`);
   const quoteBody = await responseJson(opened, "active public quote");
   assert.equal(opened.status, 200, "A new public quote link should open against live Preview D1");
   assert.equal(quoteBody.quote.totalAmount, 4500);
-  assert.equal(quoteBody.client.name, "Preview Quote Client");
-  assert.equal(quoteBody.company.name, "Preview Quote Lifecycle Fixture");
+  assert.equal(quoteBody.client.name, "Preview Quote Client A");
+  assert.equal(quoteBody.company.name, "Preview Quote Fixture A");
   assert.equal(Object.hasOwn(quoteBody.client, "phone"), false, "Public quote response must not expose the customer's phone");
-
-  const revokeResponse = await fetch(`${origin}/api/quotes/revoke`, {
-    method: "POST",
-    headers: sessionHeaders,
-    body: JSON.stringify({ companyId, linkId: active.id }),
-  });
-  const revokeBody = await responseJson(revokeResponse, "quote revoke");
-  assert.equal(revokeResponse.status, 200, "Authenticated owner should revoke the public quote link");
-  assert.equal(revokeBody.revoked, true);
+  const ownerRevoke = await revokeShare(identities.ownerA, companyA, active.id);
+  const ownerRevokeBody = await responseJson(ownerRevoke, "owner quote revoke");
+  assert.equal(ownerRevoke.status, 200);
+  assert.equal(ownerRevokeBody.revoked, true);
   await expectNotFound(`${origin}/api/quotes/public?t=${encodeURIComponent(active.token)}`, "revoked public quote");
 
-  const expired = await createShare();
+  // Administrator and manager have quote-management permissions in their own company.
+  const adminLink = await createShare(identities.administratorA, companyA, calculationA);
+  const adminRevoke = await revokeShare(identities.administratorA, companyA, adminLink.id);
+  assert.equal(adminRevoke.status, 200, "Administrator should revoke a quote link");
+  const managerLink = await createShare(identities.managerA, companyA, calculationA);
+  const managerRevoke = await revokeShare(identities.managerA, companyA, managerLink.id);
+  assert.equal(managerRevoke.status, 200, "Manager should revoke a quote link");
+
+  // Executor has no quote-sharing or revocation permission.
+  const executorShare = await apiPost("/api/quotes/share", identities.executorA, { companyId: companyA, calculationId: calculationA });
+  assert.equal(executorShare.status, 403, "Executor must not create public quote links");
+  const protectedLink = await createShare(identities.ownerA, companyA, calculationA);
+  const executorRevoke = await revokeShare(identities.executorA, companyA, protectedLink.id);
+  assert.equal(executorRevoke.status, 403, "Executor must not revoke public quote links");
+  const ownerCleanupRevoke = await revokeShare(identities.ownerA, companyA, protectedLink.id);
+  assert.equal(ownerCleanupRevoke.status, 200);
+
+  // A manager from company A must not share or revoke company B's quote.
+  const crossTenantShare = await apiPost("/api/quotes/share", identities.managerA, { companyId: companyB, calculationId: calculationB });
+  assert.equal(crossTenantShare.status, 403, "A manager from another company must not share its calculation");
+  const companyBLink = await createShare(identities.ownerB, companyB, calculationB);
+  const crossTenantRevoke = await revokeShare(identities.managerA, companyB, companyBLink.id);
+  assert.equal(crossTenantRevoke.status, 403, "A manager from another company must not revoke its quote");
+  const companyBPublic = await fetch(`${origin}/api/quotes/public?t=${encodeURIComponent(companyBLink.token)}`);
+  const companyBBody = await responseJson(companyBPublic, "company B public quote");
+  assert.equal(companyBPublic.status, 200);
+  assert.equal(companyBBody.company.name, "Preview Quote Fixture B");
+  const ownerBRevoke = await revokeShare(identities.ownerB, companyB, companyBLink.id);
+  assert.equal(ownerBRevoke.status, 200);
+
+  // Expiry is enforced by the deployed public endpoint and the real Preview D1 row.
+  const expired = await createShare(identities.ownerA, companyA, calculationA);
   executePreviewSql(
-    `UPDATE public_quote_links SET expires_at = unixepoch() - 1 WHERE id = ${sqlLiteral(expired.id)} AND company_id = ${sqlLiteral(companyId)}`
+    `UPDATE public_quote_links SET expires_at = unixepoch() - 1 WHERE id = ${sqlLiteral(expired.id)} AND company_id = ${sqlLiteral(companyA)}`
   );
   await expectNotFound(`${origin}/api/quotes/public?t=${encodeURIComponent(expired.token)}`, "expired public quote");
 
-  console.log("Live Preview D1 quote lifecycle passed: create, public retrieval, customer-phone exclusion, revoke and expiry.");
+  console.log("Live Preview D1 quote checks passed: owner/admin/manager/executor permissions, cross-company denial, public retrieval, phone exclusion, revoke and expiry.");
 } catch (error) {
   primaryError = error;
   throw error;
 } finally {
+  const sessionHashes = Object.values(identities).map((identity) => sqlLiteral(identity.tokenHash)).join(", ");
+  const userIds = Object.values(identities).map((identity) => sqlLiteral(identity.userId)).join(", ");
   const cleanupSql = [
-    `DELETE FROM public_quote_links WHERE company_id = ${sqlLiteral(companyId)}`,
-    `DELETE FROM calculations WHERE id = ${sqlLiteral(calculationId)}`,
-    `DELETE FROM sessions WHERE token_hash = ${sqlLiteral(sessionHash)}`,
-    `DELETE FROM company_settings WHERE company_id = ${sqlLiteral(companyId)}`,
-    `DELETE FROM company_memberships WHERE company_id = ${sqlLiteral(companyId)} AND user_id = ${sqlLiteral(userId)}`,
-    `DELETE FROM users WHERE id = ${sqlLiteral(userId)}`,
-    `DELETE FROM companies WHERE id = ${sqlLiteral(companyId)}`,
+    `DELETE FROM public_quote_links WHERE company_id IN (${sqlLiteral(companyA)}, ${sqlLiteral(companyB)})`,
+    `DELETE FROM calculations WHERE id IN (${sqlLiteral(calculationA)}, ${sqlLiteral(calculationB)})`,
+    `DELETE FROM sessions WHERE token_hash IN (${sessionHashes})`,
+    `DELETE FROM company_settings WHERE company_id IN (${sqlLiteral(companyA)}, ${sqlLiteral(companyB)})`,
+    `DELETE FROM company_memberships WHERE company_id IN (${sqlLiteral(companyA)}, ${sqlLiteral(companyB)})`,
+    `DELETE FROM users WHERE id IN (${userIds})`,
+    `DELETE FROM companies WHERE id IN (${sqlLiteral(companyA)}, ${sqlLiteral(companyB)})`,
   ].join(";\n");
   try {
     executePreviewSql(cleanupSql);
   } catch (cleanupError) {
     if (!primaryError) throw cleanupError;
-    console.error(`Preview quote test fixture cleanup failed for isolated fixture ${companyId}.`);
+    console.error(`Preview quote test fixture cleanup failed for isolated fixtures ${companyA} and ${companyB}.`);
   }
 }
