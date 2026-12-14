@@ -69,6 +69,14 @@ test("Node HTTP adapter rejects oversized API request bodies", async () => {
 });
 
 
+test("Node HTTP adapter does not double-decode encoded static paths", async () => {
+  await withServer(async base => {
+    const response = await fetch(`${base}/assets/%252e%252e%252fpackage.json`);
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), "Not found");
+  });
+});
+
 test("Node HTTP adapter rejects malformed percent-encoding without an internal error", async () => {
   await withServer(async base => {
     const response = await fetch(`${base}/%E0%A4%A`);
