@@ -187,7 +187,7 @@ try {
   writeConfig(sourceConfigPath, sourceName, sourceId);
   writeConfig(restoreConfigPath, restoreName, restoreId);
 
-  wrangler(["d1", "migrations", "apply", "DB", "--remote", "--yes", "--config", sourceConfigPath]);
+  wrangler(["d1", "migrations", "apply", "DB", "--remote", "--force", "--config", sourceConfigPath]);
   wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", sourceConfigPath, "--command", seedSql]);
 
   wrangler(["d1", "export", "DB", "--remote", "--skip-confirmation", "--config", sourceConfigPath, "--output", dumpPath]);
