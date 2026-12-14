@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { onRequestPost as invite } from "../functions/api/team/invitations.js";
 
-function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation = null, raceAtInsert = false, company = { name: 'Clean <Team> "A"' }, failInsert = false } = {}) {
+function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation = null, raceAtInsert = false, company = { name: 'Clean <Team> "A"' }, failInsert = false, subscription = null, seatUsage = 0 } = {}) {
   const writes = [];
   return {
     writes,
@@ -13,6 +13,8 @@ function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation 
         sql,
         bind(...args) { values = args; return statement; },
         async first() {
+          if (sql.includes("FROM company_subscriptions s")) return subscription;
+          if (sql.includes("AS seatsUsed")) return { seatsUsed: seatUsage };
           if (sql.includes("FROM sessions s")) {
             return { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
           }
@@ -174,3 +176,48 @@ test("atomic invitation insert rejects a duplicate created after the pre-check",
     globalThis.fetch = originalFetch;
   }
 });
+
+test("invitation is blocked when the subscription has no free employee seats", async () => {
+  const db = makeDb({
+    subscription: {
+      status: "active", periodEndsAt: 1900000000, trialEndsAt: null,
+      cancelAtPeriodEnd: 0, planActive: 1, maxActiveSeats: 5,
+    },
+    seatUsage: 5,
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("email must not be sent"); };
+  try {
+    const response = await invite({
+      request: request(),
+      env: { DB: db, RESEND_API_KEY: "test-key", EMAIL_FROM: "test@example.test" },
+    });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "seat_limit_reached", limit: 5 });
+    assert.equal(db.writes.filter((entry) => entry.sql.includes("INSERT INTO invitations")).length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("invitation insert atomically rechecks the seat cap to prevent concurrent overbooking", async () => {
+  const db = makeDb();
+  const originalFetch = globalThis.fetch;
+  let mailSent = false;
+  globalThis.fetch = async () => { mailSent = true; return new Response("{}", { status: 200 }); };
+  try {
+    const response = await invite({
+      request: request(),
+      env: { DB: db, RESEND_API_KEY: "test-key", EMAIL_FROM: "test@example.test" },
+    });
+    assert.equal(response.status, 201);
+    const insert = db.writes.find((entry) => entry.sql.includes("INSERT INTO invitations"));
+    assert.match(insert.sql, /max_active_seats/);
+    assert.match(insert.sql, /company_memberships/);
+    assert.match(insert.sql, /accepted_at IS NULL/);
+    assert.equal(mailSent, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
