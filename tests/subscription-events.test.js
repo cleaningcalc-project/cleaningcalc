@@ -104,3 +104,12 @@ test("a distinct event with an already-applied provider timestamp is ignored", a
   assert.equal(batch.statements.length, 2);
   assert.equal(batch.statements[0].values[6], "ignored");
 });
+
+test("event losing a concurrent ordering race is recorded as ignored, not processed", async () => {
+  const db = makeDb({ updateChanges: 0 });
+  const result = await applyVerifiedSubscriptionEvent(db, EVENT);
+  assert.deepEqual(result, { ok: true, duplicate: false, applied: false, ignored: true });
+  const batch = db.calls.find(x => x.type === "batch");
+  assert.match(batch.statements[2].sql, /CASE WHEN EXISTS/);
+  assert.match(batch.statements[2].sql, /last_provider_event_id = \\?/);
+});
