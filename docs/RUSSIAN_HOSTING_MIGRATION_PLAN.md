@@ -113,3 +113,42 @@ Backup storage pricing and the provider's actual retention/restore guarantees mu
 ## Non-actions
 
 This document does not authorize or perform a purchase, create a hosting account, register a domain, change DNS, export Production data, migrate real customer records, alter Cloudflare bindings or deploy to Production.
+
+## VPS deployment reference files (configuration only)
+
+The branch includes example files for a future, manually approved Russian VPS deployment:
+- `deploy/systemd/cleaningcalc.service.example`: unprivileged service account, private writable state directory, restrictive umask and systemd sandboxing.
+- `deploy/nginx/cleaningcalc.conf.example`: HTTPS reverse proxy template, request-size cap, security headers and loopback-only upstream.
+
+These are templates, not an installed service. Do not copy them into a live host without adapting paths, domain, certificate locations, Node/npm paths and operating-system policy. The examples do not create accounts, issue certificates, change firewall rules or configure DNS.
+
+### Required environment file
+
+Create `/etc/cleaningcalc/cleaningcalc.env` outside the repository and restrict it to root/service access (for example mode 0600, owned by root and the service group). The file should contain only deployment-specific values:
+
+```ini
+NODE_ENV=production
+SQLITE_PATH=/var/lib/cleaningcalc/cleaningcalc.sqlite
+HOST=127.0.0.1
+PORT=3000
+PUBLIC_ORIGIN=https://app.example.ru
+APP_ORIGIN=https://app.example.ru
+EMAIL_FROM=КлинингКальк <noreply@example.ru>
+RESEND_API_KEY=replace-with-secret
+```
+
+The example values are placeholders. Never commit secrets, paste them into the frontend, or use a real API key in test logs. Email sending must remain disabled until a controlled mailbox test and sender-domain verification are approved. The current Node runtime passes process environment variables to the existing handlers; no separate mail adapter or provider has been introduced.
+
+### Deployment sequence (not executed)
+
+1. Verify the provider's actual Russian data-centre and backup locations, legal terms and full monthly cost.
+2. Install a supported Node.js 22 release and Nginx/Caddy; create a dedicated `cleaningcalc` system user with no interactive login.
+3. Deploy a reviewed release-candidate build into `/opt/cleaningcalc`; create `/var/lib/cleaningcalc` owned by the service user with mode 0700.
+4. Create the environment file outside the repository; set the canonical HTTPS origin and local-only bind address.
+5. Apply migrations using the service account, create an initial backup, and verify it before starting the service.
+6. Install the adapted systemd unit and reverse-proxy configuration; validate configuration syntax before enabling either service.
+7. Restrict inbound firewall access to SSH and HTTPS; do not expose port 3000 publicly.
+8. Verify health, auth routing, email delivery to a controlled mailbox, log redaction, backup retention and an isolated restore rehearsal using synthetic data.
+9. Keep the environment private until legal, security and operational gates are signed off. Real customer data and Production cutover require separate explicit approval.
+
+The template deliberately binds Node to `127.0.0.1`; Nginx is expected to proxy to it on the same host. Do not change this to `0.0.0.0` unless a separately reviewed network design requires it.
