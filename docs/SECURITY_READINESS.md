@@ -17,11 +17,11 @@ This is an engineering checklist for the current Preview branch. It is not a sec
 
 ## Production blocker: password hashing work factor
 
-The current Preview implementation uses PBKDF2-HMAC-SHA-256 with 100,000 iterations because Cloudflare Workers Web Crypto rejected 310,000 iterations with:
+The current Preview implementation uses PBKDF2-HMAC-SHA-256 with 100,000 iterations because Cloudflare's deployed Workers runtime hard-rejects any value above 100,000. A higher-cost hash can pass Node and local workerd tests but fail in the hosted runtime. The application therefore ignores `PASSWORD_HASH_ITERATIONS=600000` and pins new password hashes to the supported 100,000 ceiling until a different reviewed implementation is deployed. The runtime error is:
 
 NotSupportedError: Pbkdf2 failed: iteration counts above 100000 are not supported
 
-This is a runtime compatibility workaround, not the desired final password-storage setting. OWASP currently recommends Argon2id with at least 19 MiB memory, t=2 and p=1; where PBKDF2 is specifically required (for example, FIPS-140 contexts), OWASP lists PBKDF2-HMAC-SHA-256 at 600,000 iterations.
+This is a runtime compatibility workaround, not the desired final password-storage setting. The unit test that derives 600,000 iterations runs under Node and is not evidence that Cloudflare Workers can derive or verify that hash. Do not set a 600,000-iteration environment override. OWASP currently recommends Argon2id with at least 19 MiB memory, t=2 and p=1; where PBKDF2 is specifically required (for example, FIPS-140 contexts), OWASP lists PBKDF2-HMAC-SHA-256 at 600,000 iterations.
 
 Cloudflare plan implications:
 - Cloudflare Workers Free allows 10 ms CPU per HTTP request. Pages Functions use the Workers plan and limits.
