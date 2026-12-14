@@ -253,3 +253,38 @@ test("a city-only calculation keeps its snapshot without creating an incomplete 
   assert.equal(savedCalculation.values[3], null, "the calculation is not linked to an incomplete customer");
   assert.deepEqual(savedCalculation.values.slice(14, 17), ["", "", "СПб"], "the contact snapshot is still preserved");
 });
+
+
+test("malformed extras payloads are rejected instead of silently undercharging", async () => {
+  const invalidExtras = [
+    null,
+    [],
+    "windows",
+    1,
+    { windows: "true" },
+    { fridge: 1 },
+    { unknownService: true },
+  ];
+  for (const extras of invalidExtras) {
+    const db = makeDb();
+    const response = await createCalculation({
+      request: request(payload({ extras, windowsCount: 4 })),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 400, `extras payload should be rejected: ${JSON.stringify(extras)}`);
+    assert.deepEqual(await response.json(), { error: "invalid_extras" });
+    assert.equal(db.batches.length, 0, "invalid extras must never create a saved calculation");
+  }
+});
+
+test("omitted extras remain a valid calculation with no additional services", async () => {
+  const db = makeDb();
+  const response = await createCalculation({
+    request: request(payload({ extras: undefined, windowsCount: 0 })),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.calculation.extrasAmount, 0);
+  assert.deepEqual(body.calculation.extras, []);
+});
