@@ -44,6 +44,10 @@ missing = required - tables
 if missing:
     raise SystemExit(f"Missing tables: {sorted(missing)}")
 
+subscription_columns = {row[1] for row in connection.execute("PRAGMA table_info(company_subscriptions)")}
+if "provider_event_at" not in subscription_columns:
+    raise SystemExit("Missing company_subscriptions.provider_event_at event-ordering cursor")
+
 # Seed two tenants and ensure a calculation cannot reference another tenant's customer.
 connection.execute("INSERT INTO companies (id, name) VALUES ('company-a', 'Company A')")
 connection.execute("INSERT INTO companies (id, name) VALUES ('company-b', 'Company B')")
