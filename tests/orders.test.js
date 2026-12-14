@@ -9,7 +9,7 @@ import {
 const USER = { id: "user-1", email: "user@example.test", full_name: "Test User" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = [] } = {}) {
+function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = [], subscription = null, orderCount = 0 } = {}) {
   const calls = [];
   const batches = [];
   return {
@@ -21,6 +21,8 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
         bind(...args) { values = args; return stmt; },
         boundValues() { return values; },
         async first() {
+          if (sql.includes("FROM company_subscriptions s")) return subscription;
+          if (sql.includes("COUNT(*) AS orderCount")) return { orderCount };
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
             if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
@@ -512,3 +514,39 @@ test("manager cannot edit order details after cancellation without reopening it"
   assert.deepEqual(await response.json(), { error: "order_closed" });
   assert.equal(db.batches.length, 0);
 });
+
+test("order creation is blocked server-side when the subscription order limit is reached", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: null, total_amount: 12500 },
+    subscription: {
+      status: "active", periodStartedAt: 1800000000, periodEndsAt: 1900000000,
+      cancelAtPeriodEnd: 0, planActive: 1, maxOrdersPerPeriod: 10,
+    },
+    orderCount: 10,
+  });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-limit-123",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_limit_reached", limit: 10 });
+  assert.equal(db.batches.length, 0);
+});
+
+test("expired subscriptions cannot create orders through direct API calls", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: null, total_amount: 12500 },
+    subscription: {
+      status: "expired", periodStartedAt: 1800000000, periodEndsAt: 1800000100,
+      cancelAtPeriodEnd: 0, planActive: 1, maxOrdersPerPeriod: null,
+    },
+  });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-expired-123",
+  }), env: { DB: db } });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "subscription_expired" });
+  assert.equal(db.batches.length, 0);
+});
+
