@@ -38,10 +38,12 @@ export async function onRequestGet({ request, env }) {
     `SELECT
        (SELECT COUNT(*) FROM company_memberships
          WHERE company_id = ? AND is_active = 1) AS activeSeats,
+       (SELECT COUNT(*) FROM invitations
+         WHERE company_id = ? AND accepted_at IS NULL AND expires_at > unixepoch()) AS pendingInvitations,
        (SELECT COUNT(*) FROM orders
          WHERE company_id = ? AND created_at >= COALESCE(?, 0)
            AND status != 'cancelled') AS ordersInPeriod`
-  ).bind(companyId, companyId, subscription?.periodStartedAt ?? subscription?.trialStartedAt ?? 0).first();
+  ).bind(companyId, companyId, companyId, subscription?.periodStartedAt ?? subscription?.trialStartedAt ?? 0).first();
 
   let features = {};
   if (subscription?.featuresJson) {
@@ -57,7 +59,7 @@ export async function onRequestGet({ request, env }) {
     return json({
       subscription: null,
       legacy: true,
-      usage: { activeSeats: Number(usage?.activeSeats || 0), ordersInPeriod: Number(usage?.ordersInPeriod || 0) },
+      usage: { activeSeats: Number(usage?.activeSeats || 0), pendingInvitations: Number(usage?.pendingInvitations || 0), seatsReserved: Number(usage?.activeSeats || 0) + Number(usage?.pendingInvitations || 0), ordersInPeriod: Number(usage?.ordersInPeriod || 0) },
     });
   }
 
