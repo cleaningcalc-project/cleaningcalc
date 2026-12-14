@@ -46,7 +46,7 @@ export async function onRequestGet({ request, env }) {
   const scheduledFrom = url.searchParams.get("scheduledFrom");
   const scheduledTo = url.searchParams.get("scheduledTo");
   let scheduleFilter = "";
-  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, status, status, executor ? 1 : 0, auth.user.id];
+  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, companyId, status, status, executor ? 1 : 0, auth.user.id];
   if (scheduledFrom !== null || scheduledTo !== null) {
     const start = scheduledFrom === null ? NaN : Number(scheduledFrom);
     const end = scheduledTo === null ? NaN : Number(scheduledTo);
@@ -75,7 +75,7 @@ export async function onRequestGet({ request, env }) {
          SELECT p.company_id, p.order_id, SUM(p.amount) AS paidAmount
            FROM order_payments p
            LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-          WHERE r.id IS NULL GROUP BY p.company_id, p.order_id
+          WHERE p.company_id = ? AND r.id IS NULL GROUP BY p.company_id, p.order_id
        ) pay ON pay.company_id = o.company_id AND pay.order_id = o.id
        LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
        LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
