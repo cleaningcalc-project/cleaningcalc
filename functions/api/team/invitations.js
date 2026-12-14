@@ -1,4 +1,5 @@
 import { json, sameOrigin, readJson, getSession, randomToken, sha256, rateLimit } from "../_lib/auth.js";
+import { checkSeatCreationEntitlement } from "../_lib/entitlements.js";
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -41,6 +42,12 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "forbidden" }, 403);
   }
 
+  const seatEntitlement = await checkSeatCreationEntitlement(env.DB, companyId);
+  if (!seatEntitlement.allowed) {
+    const status = seatEntitlement.reason === "seat_limit_reached" ? 409 : 403;
+    return json({ error: seatEntitlement.reason, ...(seatEntitlement.limit === undefined ? {} : { limit: seatEntitlement.limit }) }, status);
+  }
+
   const existing = await env.DB.prepare(
     `SELECT m.is_active FROM company_memberships m
        JOIN users u ON u.id = m.user_id
@@ -77,8 +84,22 @@ export async function onRequestPost({ request, env }) {
           SELECT 1 FROM invitations
            WHERE company_id = ? AND email = ? COLLATE NOCASE
              AND accepted_at IS NULL AND expires_at > unixepoch()
-        )`
-    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email).run();
+        )
+          AND (
+            NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = ?)
+            OR (SELECT p.max_active_seats FROM company_subscriptions s
+                  JOIN subscription_plans p ON p.id = s.plan_id
+                 WHERE s.company_id = ?) IS NULL
+            OR (
+              (SELECT COUNT(*) FROM company_memberships
+                WHERE company_id = ? AND is_active = 1) +
+              (SELECT COUNT(*) FROM invitations
+                WHERE company_id = ? AND accepted_at IS NULL AND expires_at > unixepoch())
+            ) < (SELECT p.max_active_seats FROM company_subscriptions s
+                   JOIN subscription_plans p ON p.id = s.plan_id
+                  WHERE s.company_id = ?)
+          )`
+    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email, companyId, companyId, companyId, companyId, companyId).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return json({ error: "invitation_already_pending" }, 409);
     }
