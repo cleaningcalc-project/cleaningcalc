@@ -236,3 +236,12 @@ The release-candidate schema check now executes the public quote retrieval SELEC
 On release-candidate commit `60754e3094e80e4959f371e746b9cfcd6c85b86a`, all five PR #17 checks completed successfully: Cloudflare Pages, validate, preview-health, checks and browser-e2e. The Preview health and browser jobs target the current release-candidate alias `https://integration-saas-release-can.cleaningcalc.pages.dev`. Browser quote rendering still stubs the API response. The live Preview D1 quote create/open/expire/revoke journey remains a release gate.
 
 The candidate remains draft PR #17. This validation did not merge to `main`, change Production bindings or D1, alter secrets, incur billing, or touch real customer data. Other release gates remain open: OWASP-strength password KDF selection and deployed-runtime benchmark, controlled end-to-end email delivery, authenticated account lifecycle and multi-tenant/all-role testing, and isolated D1 backup/restore rehearsal.
+
+
+## Quote-link role coverage and UI stale-response protection — 2026-12-14
+
+The quote API regression suite now explicitly confirms that both administrator and manager roles can create public links, and that quote creation fails closed when the initial role read succeeds but the guarded SQL INSERT affects zero rows after a permission change. The schema-level SQL check also covers the active-manager predicate and retrieval lifecycle.
+
+The company workspace quote-link list now increments its request generation before checking the current company/role, invalidating any earlier response before the list can be rendered. It clears the previous list when the current context is not authorized and handles request failures with a safe retry state instead of leaving an unhandled rejection. This is client-side stale-response protection; the API's company/role checks remain the actual authorization boundary.
+
+On commit `658b17d28be98afd0242c9783d311e7da25e19c5`, all five PR #17 checks completed successfully: Cloudflare Pages, validate, checks, preview-health and browser-e2e. The Preview health and browser tests passed. Browser E2E still does not authenticate a company user or exercise real quote creation/revocation against live D1. No Production resources were changed.
