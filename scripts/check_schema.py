@@ -173,6 +173,61 @@ except sqlite3.IntegrityError:
 else:
     raise SystemExit("A quote link was incorrectly allowed for a non-member creator")
 
+# Quote share/revoke mutations must re-check the live manager role inside SQL.
+connection.execute(
+    "INSERT INTO company_memberships (company_id, user_id, role, is_active) VALUES ('company-a', 'user-b', 'manager', 1)"
+)
+share_sql = """INSERT INTO public_quote_links (id, company_id, calculation_id, token_hash, expires_at, created_by)
+ SELECT ?, c.company_id, c.id, ?, ?, ?
+   FROM calculations c
+   JOIN company_memberships m ON m.company_id = c.company_id
+  WHERE c.id = ? AND c.company_id = ? AND m.user_id = ? AND m.is_active = 1
+    AND m.role IN ('owner', 'administrator', 'manager')"""
+connection.execute(share_sql, (
+    'quote-manager-active', 'token-manager-active', 2147483647,
+    'user-b', 'good-calculation', 'company-a', 'user-b'
+))
+if connection.execute(
+    "SELECT created_by FROM public_quote_links WHERE id = 'quote-manager-active'"
+).fetchone() != ('user-b',):
+    raise SystemExit("Active manager could not create a public quote link")
+
+# Simulate role removal after the endpoint's initial authorization read.
+connection.execute(
+    "UPDATE company_memberships SET is_active = 0 WHERE company_id = 'company-a' AND user_id = 'user-b'"
+)
+connection.execute(share_sql, (
+    'quote-manager-race-blocked', 'token-manager-blocked', 2147483647,
+    'user-b', 'good-calculation', 'company-a', 'user-b'
+))
+if connection.execute(
+    "SELECT COUNT(*) FROM public_quote_links WHERE id = 'quote-manager-race-blocked'"
+).fetchone() != (0,):
+    raise SystemExit("A deactivated manager created a quote link through stale authorization")
+
+revoke_sql = """UPDATE public_quote_links SET revoked_at = unixepoch()
+ WHERE id = ? AND company_id = ? AND revoked_at IS NULL
+   AND EXISTS (
+     SELECT 1 FROM company_memberships m
+      WHERE m.company_id = public_quote_links.company_id
+        AND m.user_id = ? AND m.is_active = 1
+        AND m.role IN ('owner', 'administrator', 'manager')
+   )"""
+connection.execute(revoke_sql, ('quote-link-a', 'company-a', 'user-b'))
+if connection.execute(
+    "SELECT revoked_at FROM public_quote_links WHERE id = 'quote-link-a'"
+).fetchone() != (None,):
+    raise SystemExit("A deactivated manager revoked a quote link through stale authorization")
+
+connection.execute(
+    "UPDATE company_memberships SET is_active = 1 WHERE company_id = 'company-a' AND user_id = 'user-b'"
+)
+connection.execute(revoke_sql, ('quote-link-a', 'company-a', 'user-b'))
+if connection.execute(
+    "SELECT revoked_at IS NOT NULL FROM public_quote_links WHERE id = 'quote-link-a'"
+).fetchone() != (1,):
+    raise SystemExit("An active manager could not revoke a public quote link")
+
 # Order references must remain tenant-bound, including executor assignment and event history.
 connection.execute(
     """INSERT INTO orders
