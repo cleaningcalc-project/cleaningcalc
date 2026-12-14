@@ -1,14 +1,14 @@
 const encoder = new TextEncoder();
 const SESSION_COOKIE = "__Host-ck_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
-// 100,000 remains the compatibility default until hosted Preview CPU metrics approve a higher value.
+// Cloudflare's deployed Workers runtime hard-rejects PBKDF2 above 100,000 iterations.
+// Do not let an environment variable select 600,000: that works in Node/local workerd
+// tests but causes registration and password-reset requests to fail in hosted Workers.
 export const LEGACY_PASSWORD_ITERATIONS = 100000;
 export const STRONG_PASSWORD_ITERATIONS = 600000;
 
-export function configuredPasswordIterations(env) {
-  return env?.PASSWORD_HASH_ITERATIONS === String(STRONG_PASSWORD_ITERATIONS)
-    ? STRONG_PASSWORD_ITERATIONS
-    : LEGACY_PASSWORD_ITERATIONS;
+export function configuredPasswordIterations(_env) {
+  return LEGACY_PASSWORD_ITERATIONS;
 }
 
 export function json(data, status = 200, extraHeaders = {}) {
