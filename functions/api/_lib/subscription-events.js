@@ -46,7 +46,7 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
   if (!subscription) return { ok: false, error: "subscription_not_found" };
 
   const lastProviderEventAt = subscription.providerEventAt == null ? 0 : Number(subscription.providerEventAt);
-  const stale = event.occurredAt < lastProviderEventAt;
+  const stale = event.occurredAt <= lastProviderEventAt;
   const processingStatus = !transition || stale ? "ignored" : "received";
   const eventId = crypto.randomUUID();
   const statements = [
@@ -69,7 +69,7 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
               cancel_at_period_end = CASE WHEN ? = 1 THEN ? ELSE cancel_at_period_end END,
               updated_at = unixepoch()
         WHERE company_id = ? AND provider = ? AND provider_subscription_id = ?
-          AND COALESCE(provider_event_at, 0) <= ?
+          AND COALESCE(provider_event_at, 0) < ?
           AND EXISTS (
             SELECT 1 FROM subscription_events
              WHERE provider = ? AND provider_event_id = ? AND processing_status = 'received'
