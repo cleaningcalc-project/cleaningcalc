@@ -35,9 +35,17 @@ export async function onRequestPost({ request, env }) {
   const tokenHash = await sha256(token);
   const id = crypto.randomUUID();
   const expiresAt = Math.floor(Date.now() / 1000) + validDays * 86400;
-  await env.DB.prepare(
-    "INSERT INTO public_quote_links (id, company_id, calculation_id, token_hash, expires_at, created_by) VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(id, companyId, calculationId, tokenHash, expiresAt, user.id).run();
+  // Re-check the active manager membership in the INSERT itself. This closes the
+  // race where an administrator revokes a member after the earlier authorization read.
+  const inserted = await env.DB.prepare(
+    `INSERT INTO public_quote_links (id, company_id, calculation_id, token_hash, expires_at, created_by)
+     SELECT ?, c.company_id, c.id, ?, ?, ?
+       FROM calculations c
+       JOIN company_memberships m ON m.company_id = c.company_id
+      WHERE c.id = ? AND c.company_id = ? AND m.user_id = ? AND m.is_active = 1
+        AND m.role IN ('owner', 'administrator', 'manager')`
+  ).bind(id, tokenHash, expiresAt, user.id, calculationId, companyId, user.id).run();
+  if (Number(inserted?.meta?.changes || 0) !== 1) return json({ error: "forbidden" }, 403);
 
   const origin = new URL(request.url).origin;
   return json({ ok: true, id, url: `${origin}/quote.html?t=${encodeURIComponent(token)}`, expiresAt, validDays }, 201);
