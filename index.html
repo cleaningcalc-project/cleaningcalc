@@ -1618,6 +1618,26 @@ async function loadCloudPlanCatalog(){
    price.style.textAlign='right';price.style.whiteSpace='nowrap';
    price.textContent=plan.priceMonthlyRub==null?'Цена уточняется':Number(plan.priceMonthlyRub).toLocaleString('ru-RU')+' ₽ / мес.';
    row.append(details,price);box.append(row);
+   const actions=document.createElement('div');actions.className='row-actions';actions.style.display='flex';actions.style.gap='8px';actions.style.flexWrap='wrap';actions.style.margin='0 0 12px';
+   const quoteResult=document.createElement('div');quoteResult.className='notice';quoteResult.hidden=true;quoteResult.style.margin='0 0 12px';
+   const requestQuote=async(interval,button)=>{
+    button.disabled=true;quoteResult.hidden=false;quoteResult.textContent='Рассчитываем стоимость по опубликованному тарифу...';
+    try{
+     const result=await apiRequest('/api/subscription/quote',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,planCode:plan.code,interval})});
+     const quote=result.quote;
+     quoteResult.textContent=quote.planName+': '+Number(quote.amountRub).toLocaleString('ru-RU')+' ₽ / '+(quote.interval==='monthly'?'месяц':'год')+'. Это информационный расчёт; подключение и оплата пока недоступны.';
+    }catch(error){quoteResult.textContent='Не удалось рассчитать стоимость: '+error.message;}
+    finally{button.disabled=false;}
+   };
+   if(plan.priceMonthlyRub!=null){
+    const monthly=document.createElement('button');monthly.type='button';monthly.className='btn secondary';monthly.textContent='Рассчитать за месяц';
+    monthly.addEventListener('click',()=>requestQuote('monthly',monthly));actions.append(monthly);
+   }
+   if(plan.priceYearlyRub!=null){
+    const yearly=document.createElement('button');yearly.type='button';yearly.className='btn secondary';yearly.textContent='Рассчитать за год';
+    yearly.addEventListener('click',()=>requestQuote('yearly',yearly));actions.append(yearly);
+   }
+   if(actions.childNodes.length){box.append(actions,quoteResult);}
   });
   const note=document.createElement('div');note.className='notice';
   note.textContent='Каталог тарифов доступен для ознакомления. Подключение тарифа и онлайн-оплата будут добавлены после интеграции платёжного провайдера.';
