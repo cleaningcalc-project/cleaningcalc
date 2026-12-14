@@ -85,6 +85,30 @@ test("sharing creates an unguessable customer URL and stores only its token hash
   assert.match(insert.sql, /m\.role IN \('owner', 'administrator', 'manager'\)/);
 });
 
+test("administrator and manager can create public quote links", async () => {
+  for (const role of ["administrator", "manager"]) {
+    const db = makeDb({ role });
+    const response = await shareQuote({
+      request: postRequest("/api/quotes/share", { companyId: COMPANY, calculationId: CALCULATION }),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 201, `${role} should be allowed to share a quote`);
+    assert.equal(db.writes.some((item) => item.sql.includes("INSERT INTO public_quote_links")), true);
+  }
+});
+
+test("share fails closed when the manager role is removed before the conditional insert", async () => {
+  // The initial authorization read succeeded, but the guarded INSERT observes
+  // the membership change and therefore affects zero rows.
+  const db = makeDb({ role: "manager", changes: 0 });
+  const response = await shareQuote({
+    request: postRequest("/api/quotes/share", { companyId: COMPANY, calculationId: CALCULATION }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.writes.some((item) => item.sql.includes("INSERT INTO public_quote_links")), true);
+});
+
 test("only owner, administrator and manager roles can create public quote links", async () => {
   const db = makeDb({ role: "executor" });
   const response = await shareQuote({
