@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createAppServer } from "../server/http-server.js";
+import { openSqliteD1Database } from "../server/d1-adapter.js";
+
+async function withServer(run) {
+  const db = openSqliteD1Database();
+  const server = createAppServer({ db, env: {} });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    db.close();
+  }
+}
+
+test("Node HTTP adapter serves the calculator shell", async () => {
+  await withServer(async base => {
+    const response = await fetch(base);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /text\/html/);
+    assert.match(await response.text(), /КлинингКальк|КлинингКальк/);
+  });
+});
+
+test("Node HTTP adapter dispatches allowlisted API routes to Pages handlers", async () => {
+  await withServer(async base => {
+    const response = await fetch(`${base}/api/health`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, database: "connected" });
+  });
+});
+
+test("Node HTTP adapter does not expose internal modules or arbitrary files", async () => {
+  await withServer(async base => {
+    const internal = await fetch(`${base}/api/_lib/auth`);
+    const file = await fetch(`${base}/package.json`);
+    assert.equal(internal.status, 404);
+    assert.equal(file.status, 404);
+  });
+});
+
+test("Node HTTP adapter rejects oversized API request bodies", async () => {
+  await withServer(async base => {
+    const response = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "x".repeat(1024 * 1024 + 1),
+    });
+    assert.equal(response.status, 413);
+    assert.deepEqual(await response.json(), { error: "request_body_too_large" });
+  });
+});
