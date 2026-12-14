@@ -29,7 +29,36 @@ jobs:
       - name: Test API role authorization
         run: npm test
 
+  migrate-preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/saas-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+      CLOUDFLARE_D1_DATABASE_ID: "96778c5f-91bb-42ef-ba82-c03cb024cf5a"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Require the D1-only Preview token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is required to migrate the isolated Preview D1 schema."
+            exit 1
+          fi
+      - name: Inspect Preview D1 recovery metadata before additive migrations
+        run: |
+          npm install --no-save --no-package-lock wrangler@4.173.1
+          npx wrangler d1 time-travel info cleaningcalc-v2-preview --env preview
+      - name: Apply and verify additive Preview migrations 0008–0016
+        run: node scripts/apply_preview_integrated_migrations.mjs
+
   browser-e2e:
+    if: always() && needs.validate.result == 'success' && (needs.migrate-preview.result == 'success' || needs.migrate-preview.result == 'skipped')
+    needs: [validate, migrate-preview]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -63,7 +92,7 @@ jobs:
 
   d1-backup-restore-rehearsal:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/saas-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: [validate]
+    needs: [validate, migrate-preview]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
