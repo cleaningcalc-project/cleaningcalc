@@ -131,3 +131,8 @@ Do not integrate a provider or create a merchant account based only on technical
 ## Current decision
 
 Keep SaaS billing out of the Production release until the commercial terms and provider are selected. The existing operational order-payment ledger must remain separate from the SaaS subscription ledger. No subscription prices have been approved, no provider account has been connected, and no billing operation has been performed.
+
+
+## Subscription event history
+
+`GET /api/subscription/events` returns the latest 50 normalized subscription event types and processing states for the authenticated company owner or administrator. Provider customer/subscription identifiers and payload hashes are intentionally excluded. This is an audit view of webhook events, not an invoice or payment ledger.
