@@ -1,6 +1,6 @@
 # SaaS Subscription and Billing Architecture — КлинингКальк 2.0
 
-**Status:** architecture proposal only. No subscription billing, payment-provider credentials, checkout flow or recurring charges have been implemented.
+**Status:** schema foundation added in migration `0014_saas_subscriptions.sql`. The plan catalog is empty; no prices are approved, no subscription is assigned automatically, and no payment-provider credentials, checkout flow, webhook handler or recurring charges have been implemented.
 
 ## Product segments and tariff hypothesis
 
@@ -102,6 +102,13 @@ Do not integrate a provider or create a merchant account based only on technical
 5. Add owner-facing plan, subscription status, invoices/payment history and cancellation controls.
 6. Add live Preview tests for successful payment, duplicate webhook, failed payment, cancellation, renewal, expiry, seat limit and tenant isolation.
 7. Only then enable subscription enforcement for real customer companies and prepare Production release.
+
+## Current implementation state
+
+- Migration `0014_saas_subscriptions.sql` adds the platform-owned plan catalog, one current subscription record per company and an idempotent provider-event ledger.
+- Draft plans default to inactive with NULL prices. No customer-facing tariff is published and no company is automatically subscribed.
+- Schema checks cover tenant foreign keys, one-current-subscription uniqueness, allowed states and provider event idempotency.
+- Runtime entitlement enforcement, checkout, signed webhooks, invoices and owner billing UI are not implemented.
 
 ## Current decision
 
