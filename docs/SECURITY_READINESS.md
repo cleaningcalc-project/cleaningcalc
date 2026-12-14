@@ -45,16 +45,18 @@ References:
 - Cloudflare Workers CPU limits — https://developers.cloudflare.com/workers/platform/limits/
 - Argon2w candidate and Cloudflare module import guidance — https://github.com/orgShtora/argon2w
 
-## Production blocker: verified email sender
+## Production blocker: end-to-end email verification
 
-Resend rejected delivery to a non-owner recipient with HTTP 403 because the current sender is still in testing mode. To allow mail to customers:
-1. Complete registration of cleaningcalc.ru at Beget.
-2. Verify a sender domain (preferably a mail subdomain) in Resend.
-3. Add the exact DNS records supplied by Resend in Beget DNS.
-4. Set the Preview EMAIL_FROM to an address on that verified domain.
-5. Send and verify an end-to-end confirmation email before considering Production settings.
+The repository contains conflicting historical evidence about Resend: an earlier note records HTTP 403 to a non-owner recipient while the sender was in testing mode, while the Cloudflare setup guide records a verified sender domain on 2026-12-05. Neither record proves the sender's current status or successful delivery from the active Preview configuration. Do not assume the domain is unverified, repeat domain registration, or treat a dashboard setting as proof of end-to-end delivery.
 
-Do not use the test sender for real customer mail and do not bypass mailbox ownership verification.
+Before Production:
+1. Inspect the current Resend sender/domain status and the Preview `EMAIL_FROM` configuration without exposing API keys or other secrets.
+2. Use a controlled test mailbox whose owner has explicitly agreed to receive the test message.
+3. Send a verification message from the Preview flow and confirm delivery, the exact Preview link origin, token validity/expiry and successful account verification.
+4. Test resend and confirm that previous tokens cannot be replayed.
+5. If delivery is rejected, resolve the provider's sender/recipient policy; do not bypass verification or use a test sender for customer mail.
+
+Do not send test messages to a personal mailbox without the mailbox owner's permission. Do not paste Resend credentials into chat or commit them to the repository.
 
 ## Release gate
 
