@@ -273,6 +273,21 @@ async function registerRequest({ request, env }) {
     emailSent = false;
   }
 
+  // A token whose delivery was rejected or failed must not remain usable.
+  // The account stays recoverable through the explicit resend-verification flow.
+  if (!emailSent) {
+    try {
+      await env.DB.prepare(
+        "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
+      ).bind(tokenHash).run();
+    } catch (error) {
+      console.error("[api/auth/register] Failed to invalidate undelivered verification token", {
+        name: error?.name || "Error",
+        message: error?.message || String(error),
+      });
+    }
+  }
+
   return json({
     ok: true,
     verificationEmailSent: emailSent,
