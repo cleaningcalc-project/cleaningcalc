@@ -109,7 +109,13 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
     try {
       const method = (req.method || "GET").toUpperCase();
       const requestUrl = new URL(req.url || "/", origin || `http://${req.headers.host || "localhost"}`);
-      let pathname;\n      try {\n        pathname = decodeURIComponent(requestUrl.pathname).replace(/\\/$/, "") || "/";\n      } catch {\n        send(res, 400, JSON.stringify({ error: "invalid_path_encoding" }), { "content-type": "application/json; charset=utf-8" });\n        return;\n      }
+      let pathname;
+      try {
+        pathname = decodeURIComponent(requestUrl.pathname).replace(/\/$/, "") || "/";
+      } catch {
+        send(res, 400, JSON.stringify({ error: "invalid_path_encoding" }), { "content-type": "application/json; charset=utf-8" });
+        return;
+      }
       if (pathname.startsWith("/api/")) {
         const modulePath = API_ROUTES.get(pathname);
         if (!modulePath) {
