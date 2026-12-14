@@ -58,3 +58,4 @@ test("Node HTTP adapter rejects oversized API request bodies", async () => {
     assert.deepEqual(await response.json(), { error: "request_body_too_large" });
   });
 });
+\n\ntest("Node HTTP adapter rejects malformed percent-encoding without an internal error", async () => {\n  await withServer(async base => {\n    const response = await fetch(`${base}/%E0%A4%A`);\n    assert.equal(response.status, 400);\n    assert.deepEqual(await response.json(), { error: "invalid_path_encoding" });\n  });\n});\n
