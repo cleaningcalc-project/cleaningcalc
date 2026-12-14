@@ -38,6 +38,17 @@ AdminVPS Micro is the first candidate to validate because the published 2 vCPU /
 
 If these confirmations are not satisfactory, compare the FirstVDS NVMe tariff and a Russian-region object-storage backup separately. Do not select solely on the cheapest headline price.
 
+## Implemented Node runtime prototype (not production-ready)
+
+The release-candidate branch now contains:
+- `server/d1-adapter.js`: isolated Node built-in SQLite implementation of the D1 methods used by the current handlers, including transactional `batch()`.
+- `server/http-server.js`: Node HTTP adapter with an explicit allowlist of public API routes, static-file allowlisting, a 1 MiB request-body cap, and a loopback-only default bind address.
+- `scripts/migrate-sqlite.mjs`: ordered, per-file transactional migrations tracked in `_schema_migrations`; reruns skip already applied files.
+- `npm start`: applies migrations and starts the server. Configure `SQLITE_PATH`, `HOST`, `PORT`, and `PUBLIC_ORIGIN` for the target environment. The default host is `127.0.0.1`; a reverse proxy deployment must set `HOST=0.0.0.0` deliberately and configure `PUBLIC_ORIGIN` to the canonical HTTPS origin.
+- `tests/d1-adapter.test.js` and `tests/http-server.test.js`: adapter semantics, full migration chain, API dispatch, static path allowlist and request-size guard.
+
+This is an isolated prototype only. It has not yet been connected to the Cloudflare Preview deployment, production mail delivery, a reverse proxy, TLS, backups, monitoring, or a Russian VPS. Before external exposure, complete the deployment security review, verify all environment bindings and mail integrations, and run the complete CI suite. Keep real customer data off this pilot runtime until the 152-FZ/legal assessment and hosting-location verification are complete.
+
 ## Target architecture
 
 ### Phase 1 — compatible pilot stack
