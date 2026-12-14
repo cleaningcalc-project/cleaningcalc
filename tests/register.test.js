@@ -106,6 +106,20 @@ test("owner registration atomically creates user, company, owner membership, set
   }
 });
 
+test("Node runtime registration stores the stronger PBKDF2 hash", async () => {
+  const db = makeDb();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ id: "email-node-runtime" }), { status: 200 });
+  try {
+    const response = await register({ request: request(ownerBody), env: { ...env, DB: db, NODE_RUNTIME: "1" } });
+    assert.equal(response.status, 202);
+    const userInsert = db.calls.find(call => call.kind === "batch").statements[0];
+    assert.equal(userInsert.values[2].split("$")[1], "600000");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("invited registration creates only an inactive membership for the invited company", async () => {
   const invitation = {
     id: "invite-1",
