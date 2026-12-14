@@ -187,6 +187,13 @@ test("registration email delivery failure leaves a recoverable account and repor
       message: "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.",
     });
     assert.equal(db.calls.filter((call) => call.kind === "batch").length, 1);
+    const invalidation = db.calls.find((call) =>
+      call.kind === "run" &&
+      call.sql.includes("UPDATE email_verification_tokens SET used_at = unixepoch()")
+    );
+    assert.ok(invalidation, "an undelivered verification token must be invalidated");
+    assert.equal(invalidation.values.length, 1);
+    assert.equal(invalidation.values[0].length, 64, "only the token hash is used for cleanup");
   } finally {
     globalThis.fetch = originalFetch;
   }
