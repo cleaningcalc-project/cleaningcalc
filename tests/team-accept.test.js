@@ -5,7 +5,7 @@ import { onRequestPost as acceptInvitation } from "../functions/api/team/accept.
 
 const USER = { id: "user-1", email: "worker@example.test", full_name: "Worker" };
 
-function makeDb({ validInvitation = true, attempts = [1, 1] } = {}) {
+function makeDb({ validInvitation = true, attempts = [1, 1], subscription = null, seatUsage = 0 } = {}) {
   const batched = [];
   const rateLimitBuckets = [];
   let rateLimitReads = 0;
@@ -18,6 +18,8 @@ function makeDb({ validInvitation = true, attempts = [1, 1] } = {}) {
         sql,
         bind(...args) { values = args; return statement; },
         async first() {
+          if (sql.includes("FROM company_subscriptions s")) return subscription;
+          if (sql.includes("AS seatsUsed")) return { seatsUsed: seatUsage };
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) {
             rateLimitBuckets.push(values[0]);
             return { attempts: attempts[rateLimitReads++] ?? 1 };
@@ -107,3 +109,18 @@ test("invitation acceptance is rate limited per account across different IP addr
   assert.equal(db.rateLimitBuckets.length, 2);
   assert.equal(db.batched.length, 0);
 });
+
+test("invitation acceptance is blocked if reserved and active seats exceed the current plan", async () => {
+  const db = makeDb({
+    subscription: {
+      status: "active", periodEndsAt: 1900000000, trialEndsAt: null,
+      cancelAtPeriodEnd: 0, planActive: 1, maxActiveSeats: 2,
+    },
+    seatUsage: 3,
+  });
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "seat_limit_reached", limit: 2 });
+  assert.equal(db.batched.length, 0, "membership must not be written when plan seats are exceeded");
+});
+
