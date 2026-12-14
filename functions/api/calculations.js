@@ -93,7 +93,12 @@ export async function onRequestPost({ request, env }) {
   const rate = Number(rates[type]);
   if (!Number.isFinite(rate) || rate <= 0) return json({ error: "invalid_company_rate" }, 500);
 
-  const requestedExtras = body.extras && typeof body.extras === "object" ? body.extras : {};
+  const requestedExtras = body.extras === undefined ? {} : body.extras;
+  if (!requestedExtras || typeof requestedExtras !== "object" || Array.isArray(requestedExtras) ||
+      Object.keys(requestedExtras).some((key) => !EXTRA_KEYS.includes(key)) ||
+      Object.values(requestedExtras).some((value) => typeof value !== "boolean")) {
+    return json({ error: "invalid_extras" }, 400);
+  }
   if (requestedExtras.windows === true && windowsCount < 1) {
     return json({ error: "invalid_calculation_parameters" }, 400);
   }
