@@ -288,7 +288,7 @@ The live D1 quote lifecycle check completed successfully on release-candidate co
 
 The hosted Workers PBKDF2 configuration was also hardened: `configuredPasswordIterations()` now always selects 100,000 iterations and ignores `PASSWORD_HASH_ITERATIONS=600000`, because the deployed Workers runtime rejects the higher work factor and would otherwise break registration, password reset and login hash upgrades. Regression tests cover the override. This is a runtime-compatibility safeguard, not a final security posture: 100,000 remains below the desired OWASP password-storage baseline. No 600,000-iteration setting or secret was changed in Cloudflare, and no new 600,000-iteration hashes should be created for hosted Workers until a compatible KDF is benchmarked and deployed.
 
-Remaining release gates: select and benchmark an approved Workers-compatible Argon2id implementation (or approved separate hashing service), confirm end-to-end email delivery using an authorized test mailbox, complete authenticated registration/verification/invitation/recovery and multi-company/all-role Preview testing, and perform an isolated D1 backup/restore rehearsal with documented RPO/RTO. PR #17 remains draft; no merge to `main`, Production D1 operation, secret change, billing change or Production deployment was performed.
+Remaining release gates: select and benchmark an approved Workers-compatible Argon2id implementation (or approved separate hashing service), confirm end-to-end email delivery using an authorized test mailbox, complete authenticated registration/verification/invitation/recovery and multi-company/all-role Preview testing, and document RPO/RTO plus the operational backup/recovery runbook; the isolated D1 export/restore rehearsal has now passed. PR #17 remains draft; no merge to `main`, Production D1 operation, secret change, billing change or Production deployment was performed.
 
 
 ## Expanded live Preview authentication and all-role quote authorization — 2026-12-14
@@ -314,4 +314,22 @@ These jobs seed verification/reset/invitation tokens directly into isolated test
 
 On release-candidate commit `7f498f4911dc2d5d58940101aa9904e70dc954e1`, all seven checks completed successfully: Cloudflare Pages, preview-health, checks, validate, browser-e2e, live-preview-auth-lifecycle and live-preview-quote-lifecycle. The JavaScript syntax workflow also checks operational `.mjs` scripts and inline scripts in `index.html`, `auth.html` and `quote.html`.
 
-Still open before Production: an approved Workers-compatible password KDF that meets the desired security baseline; controlled end-to-end Resend delivery to an authorized mailbox; registration, resend and invitation creation/email flows through the real provider; broader API-wide tenant/role testing; and an isolated D1 backup/restore rehearsal with documented RPO/RTO. PBKDF2 100,000 is a hosted-runtime compatibility workaround, not a final password-storage setting. PR #17 remains draft and no Production resources were changed.
+Still open before Production: an approved Workers-compatible password KDF that meets the desired security baseline; controlled end-to-end Resend delivery to an authorized mailbox; registration, resend and invitation creation/email flows through the real provider; broader API-wide tenant/role testing; and a documented RPO/RTO and operational recovery runbook following the successful isolated D1 export/restore rehearsal. PBKDF2 100,000 is a hosted-runtime compatibility workaround, not a final password-storage setting. PR #17 remains draft and no Production resources were changed.
+
+## Isolated D1 export/restore rehearsal and Time Travel metadata — 2026-12-14
+
+The release-candidate CI completed an isolated D1 backup/restore rehearsal successfully. It created two temporary D1 databases in the Western Europe region, applied all 13 project migrations to the source, inserted synthetic records for two tenants and their users, memberships, settings, customers, calculations, orders, events, payments, reversals, public quote links and authentication records, then exported schema and data separately and imported both into the second database.
+
+The restore was checked against the source using an exact data snapshot and schema comparison:
+- 2 synthetic tenants and all expected authentication, customer, calculation, order, payment, reversal and quote rows were preserved.
+- 48 schema objects matched between source and restored databases.
+- All six immutable-ledger and calculation-snapshot triggers survived.
+- SQLite foreign-key check returned zero violations.
+- Both temporary D1 databases were deleted by the job cleanup.
+
+Schema and data are exported separately so the referenced unique indexes are created before rows that rely on composite foreign keys are imported. The rehearsal uses synthetic data and temporary databases; it validates the export/import process and schema integrity but is not a restore of Production data.
+
+The Preview D1 read-only recovery check also completed successfully and returned a current Cloudflare Time Travel bookmark. No in-place Time Travel restore was run against the existing Preview database, because that operation overwrites the selected database state.
+
+Remaining operational work is to document target RPO/RTO, define the retention/export cadence and owner, and write the incident restore runbook. No Production database, bindings, secrets or deployments were changed.
+
