@@ -155,17 +155,16 @@ test("malformed password hash encodings are rejected safely", async () => {
 });
 
 
-test("successful verified login upgrades a legacy hash only when the stronger factor is enabled", async () => {
+test("verified login ignores an unsupported 600,000-iteration override and keeps the compatible hash", async () => {
   const password = "a-secure-test-password-2026";
   const legacyHash = await hashPassword(password);
   const db = makeDb({ user: { id: "user-1", password_hash: legacyHash, email_verified_at: 1700000000 } });
   const response = await login({ request: request({ password }), env: { DB: db, PASSWORD_HASH_ITERATIONS: "600000" } });
   assert.equal(response.status, 200);
-  const upgrade = db.writes.find((write) => write.sql.includes("UPDATE users SET password_hash"));
-  assert.ok(upgrade, "legacy password hash should be upgraded");
-  assert.match(upgrade.values[0], /^pbkdf2-sha256\$600000\$/);
-  assert.equal(upgrade.values[1], "user-1");
-  assert.equal(upgrade.values[2], legacyHash);
+  assert.equal(db.writes.some((write) => write.sql.includes("UPDATE users SET password_hash")), false);
+  const session = db.writes.find((write) => write.sql.includes("INSERT INTO sessions"));
+  assert.ok(session);
+  assert.equal(session.values[3], legacyHash);
 });
 
 test("legacy password hash is not upgraded while the stronger factor is disabled", async () => {
@@ -192,25 +191,6 @@ test("unverified account does not trigger a password hash upgrade", async () => 
 });
 
 
-test("concurrent password reset winning the hash upgrade prevents stale-password session creation", async () => {
-  const password = "a-secure-test-password-2026";
-  const legacyHash = await hashPassword(password);
-  const resetHash = await hashPassword("a-different-password-after-reset");
-  const db = makeDb({
-    user: { id: "user-1", password_hash: legacyHash, email_verified_at: 1700000000 },
-    upgradeChanges: 0,
-    currentPasswordHash: resetHash,
-  });
-  const response = await login({
-    request: request({ password }),
-    env: { DB: db, PASSWORD_HASH_ITERATIONS: "600000" },
-  });
-
-  assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { error: "invalid_credentials" });
-  assert.equal(response.headers.get("set-cookie"), null);
-  assert.equal(db.writes.filter((write) => write.sql.includes("INSERT INTO sessions")).length, 0);
-});
 
 
 test("password reset immediately before conditional session insert prevents stale login", async () => {
