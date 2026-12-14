@@ -16,7 +16,7 @@ test("marketing landing page is responsive and opens registration", async ({ pag
   expect(hasHorizontalOverflow).toBe(false);
 
   await page.locator("#heroRegister").click();
-  await expect(page).toHaveURL(/\/auth\.html\?mode=register$/);
+  await expect(page).toHaveURL(/\/auth\?mode=register$/);
   await expect(page.locator("#registerForm")).toBeVisible();
   await expect(page.locator("#registerTab")).toHaveClass(/active/);
 });
