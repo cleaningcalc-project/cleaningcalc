@@ -17,6 +17,9 @@ const REQUIRED_TABLES = [
   "order_payments",
   "order_payment_reversals",
   "public_quote_links",
+  "subscription_plans",
+  "company_subscriptions",
+  "subscription_events",
 ];
 
 export async function onRequestGet({ env }) {
