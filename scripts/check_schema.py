@@ -555,6 +555,32 @@ reset_state = connection.execute(
 if reset_state != (new_hash, 2, 2):
     raise SystemExit(f"Password reset did not change password, revoke sessions and consume tokens: {reset_state}")
 
+# An expired token must not update a password, revoke sessions or consume unrelated tokens.
+connection.execute(
+    "INSERT INTO users (id, email, password_hash, full_name, email_verified_at) VALUES ('expired-reset-user', 'expired-reset@example.test', 'expired-old-hash', 'Expired Reset', unixepoch())"
+)
+connection.execute(
+    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('expired-reset-session', 'expired-reset-user', unixepoch() + 86400)"
+)
+connection.execute(
+    "INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES ('expired-reset-token', 'expired-reset-user', unixepoch() - 1)"
+)
+expired_hash = "must-not-be-applied"
+for statement, values in reset_statements:
+    expired_values = list(values)
+    expired_values[1] = "expired-reset-token"
+    if len(expired_values) > 2:
+        expired_values[-1] = expired_hash
+    connection.execute(statement, tuple(expired_values))
+expired_state = connection.execute(
+    """SELECT u.password_hash,
+              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NOT NULL),
+              (SELECT used_at FROM password_reset_tokens t WHERE t.user_id = u.id)
+         FROM users u WHERE u.id = 'expired-reset-user'"""
+).fetchone()
+if expired_state != ("expired-old-hash", 0, None):
+    raise SystemExit(f"Expired reset token changed account state: {expired_state}")
+
 # A consumed token must not permit another password change or session revocation.
 replay = connection.execute(
     reset_statements[0][0],
