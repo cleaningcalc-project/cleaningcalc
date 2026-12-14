@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -121,22 +121,6 @@ async function createDatabase(name) {
   return result.uuid;
 }
 
-const companyA = "backup-company-a";
-const companyB = "backup-company-b";
-const ownerA = "backup-owner-a";
-const ownerB = "backup-owner-b";
-const managerA = "backup-manager-a";
-const staffA = "backup-staff-a";
-const customerA = "backup-customer-a";
-const customerB = "backup-customer-b";
-const calculationA = "backup-calc-a";
-const calculationB = "backup-calc-b";
-const orderA = "backup-order-a";
-const orderB = "backup-order-b";
-const paymentA = "backup-payment-a";
-const paymentB = "backup-payment-b";
-const invitationId = "backup-invitation-a";
-
 const seedSql = [
   "INSERT INTO companies (id, name, city, phone) VALUES ('backup-company-a', 'Backup Fixture A', 'City A', '+79990000001')",
   "INSERT INTO companies (id, name, city, phone) VALUES ('backup-company-b', 'Backup Fixture B', 'City B', '+79990000002')",
@@ -195,6 +179,7 @@ const expected = {
 };
 
 try {
+  mkdirSync(workDir, { recursive: true });
   const source = await createDatabase(sourceName);
   sourceId = source;
   const restore = await createDatabase(restoreName);
@@ -206,7 +191,7 @@ try {
   wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", sourceConfigPath, "--command", seedSql]);
 
   wrangler(["d1", "export", "DB", "--remote", "--skip-confirmation", "--config", sourceConfigPath, "--output", dumpPath]);
-  const dumpSize = (await import("node:fs")).statSync(dumpPath).size;
+  const dumpSize = statSync(dumpPath).size;
   assert.ok(dumpSize > 0, "D1 export file must not be empty");
 
   wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", restoreConfigPath, "--file", dumpPath]);
@@ -239,13 +224,17 @@ try {
   }
   try { rmSync(workDir, { recursive: true, force: true }); } catch {}
 
+  const cleanupErrors = [];
   for (const [name, id] of [[sourceName, sourceId], [restoreName, restoreId]]) {
     if (!id) continue;
     try {
       await cloudflareRequest("DELETE", `/accounts/${ACCOUNT_ID}/d1/database/${id}`);
     } catch (cleanupError) {
-      if (!primaryError) throw cleanupError;
+      cleanupErrors.push(cleanupError);
       console.error(`Temporary D1 cleanup failed for ${name} (${id}); remove this isolated test database manually.`);
     }
+  }
+  if (!primaryError && cleanupErrors.length) {
+    throw new AggregateError(cleanupErrors, "One or more temporary D1 databases could not be deleted");
   }
 }
