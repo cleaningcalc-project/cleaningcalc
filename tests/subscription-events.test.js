@@ -14,7 +14,7 @@ const EVENT = {
   payloadHash: "a".repeat(64),
 };
 
-function makeDb({ subscription = { companyId: COMPANY, updatedAt: 1_800_000_000 }, insertChanges = 1, updateChanges = 1 } = {}) {
+function makeDb({ subscription = { companyId: COMPANY, providerEventAt: 1_800_000_000 }, insertChanges = 1, updateChanges = 1 } = {}) {
   const calls = [];
   const db = {
     calls,
@@ -64,7 +64,7 @@ test("unknown provider subscription is rejected without inserting an event", asy
 });
 
 test("stale event is stored as ignored and cannot overwrite newer subscription state", async () => {
-  const db = makeDb({ subscription: { companyId: COMPANY, updatedAt: EVENT.occurredAt + 1 } });
+  const db = makeDb({ subscription: { companyId: COMPANY, providerEventAt: EVENT.occurredAt + 1 } });
   const result = await applyVerifiedSubscriptionEvent(db, EVENT);
   assert.deepEqual(result, { ok: true, duplicate: false, applied: false, ignored: true });
   const batch = db.calls.find(x => x.type === "batch");
@@ -93,5 +93,5 @@ test("failed payment transitions to past_due without changing billing period", a
   assert.equal(result.applied, true);
   const batch = db.calls.find(x => x.type === "batch");
   assert.match(batch.statements[1].sql, /SET status = \?/);
-  assert.deepEqual(batch.statements[1].values.slice(0, 2), ["past_due", 0]);
+  assert.deepEqual(batch.statements[1].values.slice(0, 3), ["past_due", EVENT.occurredAt, 0]);
 });
