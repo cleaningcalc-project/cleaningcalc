@@ -1,6 +1,6 @@
 # SaaS Subscription and Billing Architecture — КлинингКальк 2.0
 
-**Status:** schema foundation added in migration `0014_saas_subscriptions.sql`. The plan catalog is empty; no prices are approved, no subscription is assigned automatically, and no payment-provider credentials, checkout flow, webhook handler or recurring charges have been implemented.
+**Status:** SaaS subscription schema, server-side order/seat entitlements, read-only subscription and active-plan APIs, and an owner-facing billing overview/catalog are implemented on the integration branch. The plan catalog remains empty by default; no prices are approved, no subscription is assigned automatically, and no payment-provider credentials, checkout flow, signed webhook handler or recurring charges have been implemented.
 
 ## Product segments and tariff hypothesis
 
@@ -23,9 +23,7 @@ Do not advertise features that are not implemented. In particular, branch manage
 
 ## Important distinction: operational payments vs SaaS billing
 
-The current payments API and ledger record money a cleaning company receives from its own customers for cleaning orders. They are not subscription payments to КлинингКальк.
-
-The repository currently has no company subscription table, SaaS plan catalog, checkout flow, recurring-payment integration, provider webhook or subscription entitlement enforcement. This is a commercial release gap.
+The current payments API and ledger record money a cleaning company receives from its own customers for cleaning orders. They are not subscription payments to КлинингКальк. SaaS subscriptions use separate tables and must remain a separate ledger. The repository has no provider checkout, recurring-payment integration or signed provider webhook yet; these remain commercial release gaps.
 
 ## Proposed data model
 
@@ -111,7 +109,8 @@ Do not integrate a provider or create a merchant account based only on technical
 - Runtime server-side order entitlement enforcement is implemented: active/trialing subscriptions are checked before order creation, order quotas are counted on the server, and expired/ineligible subscriptions cannot create orders through direct API calls. Companies without a subscription remain temporarily grandfathered during rollout.
 - Employee seat limits are enforced when invitations are created and accepted. Unexpired pending invitations reserve seats, and the invitation INSERT rechecks the cap atomically to prevent concurrent overbooking.
 - A read-only subscription overview API is available to owners/administrators and reports plan, status and usage; executors are denied access.
-- Checkout, signed webhooks, invoices and automated plan changes are not implemented. The cabinet currently provides read-only subscription and plan information.
+- An authenticated plan catalog API exposes active plans only to owners/administrators. The owner cabinet displays subscription usage and the published catalog in read-only mode.
+- Checkout, signed webhooks, invoices, cancellation controls and automated plan changes are not implemented.
 
 ## Current decision
 
