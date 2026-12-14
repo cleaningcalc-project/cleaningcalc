@@ -102,5 +102,5 @@ test("a distinct event with an already-applied provider timestamp is ignored", a
   assert.deepEqual(result, { ok: true, duplicate: false, applied: false, ignored: true });
   const batch = db.calls.find(x => x.type === "batch");
   assert.equal(batch.statements.length, 2);
-  assert.match(batch.statements[0].sql, /'ignored'/);
+  assert.equal(batch.statements[0].values[6], "ignored");
 });
