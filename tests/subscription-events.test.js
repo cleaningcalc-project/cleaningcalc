@@ -95,3 +95,12 @@ test("failed payment transitions to past_due without changing billing period", a
   assert.match(batch.statements[1].sql, /SET status = \?/);
   assert.deepEqual(batch.statements[1].values.slice(0, 3), ["past_due", EVENT.occurredAt, 0]);
 });
+
+test("a distinct event with an already-applied provider timestamp is ignored", async () => {
+  const db = makeDb({ subscription: { companyId: COMPANY, providerEventAt: EVENT.occurredAt } });
+  const result = await applyVerifiedSubscriptionEvent(db, { ...EVENT, providerEventId: "evt-same-time" });
+  assert.deepEqual(result, { ok: true, duplicate: false, applied: false, ignored: true });
+  const batch = db.calls.find(x => x.type === "batch");
+  assert.equal(batch.statements.length, 2);
+  assert.match(batch.statements[0].sql, /'ignored'/);
+});
