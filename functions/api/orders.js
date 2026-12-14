@@ -1,4 +1,5 @@
 import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
+import { checkOrderCreationEntitlement } from "./_lib/entitlements.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
@@ -102,6 +103,11 @@ export async function onRequestPost({ request, env }) {
   if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
   if (!(await rateLimit(env.DB, request, "orders-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
     return json({ error: "too_many_requests" }, 429);
+  }
+  const entitlement = await checkOrderCreationEntitlement(env.DB, companyId);
+  if (!entitlement.allowed) {
+    const status = entitlement.reason === "order_limit_reached" ? 409 : 403;
+    return json({ error: entitlement.reason, ...(entitlement.limit === undefined ? {} : { limit: entitlement.limit }) }, status);
   }
   const address = cleanText(body.address, MAX_ADDRESS);
   const notes = cleanText(body.notes, MAX_NOTES);
