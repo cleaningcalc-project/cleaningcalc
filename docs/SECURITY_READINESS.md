@@ -227,3 +227,12 @@ The following release gates remain open and must not be described as completed:
 
 Workflow scope note: PR validation checks and Preview deployment are distinct from the historical branch-push migration workflow. Do not infer that a migration or deployment ran merely because a PR check passed; inspect the specific run and its target. The current candidate remains a draft. No merge to `main`, Production deployment, Production D1 migration, billing change, secret change or real-customer-data operation is authorized by these checks.
 
+
+
+## Quote lifecycle SQL coverage and current CI — 2026-12-14
+
+The release-candidate schema check now executes the public quote retrieval SELECT against a freshly migrated SQLite database using isolated fixtures. It verifies that an active, unexpired token resolves; expired and revoked token hashes do not resolve; and the public projection does not include the customer's phone number. The same schema check executes the quote share and revoke SQL predicates against the migrated schema, including the manager-role removal case. This is stronger than a mocked D1 unit test, but it is still a local SQLite migration/SQL integration check—not a live Cloudflare D1 endpoint test and not proof of deployed API behavior.
+
+On release-candidate commit `60754e3094e80e4959f371e746b9cfcd6c85b86a`, all five PR #17 checks completed successfully: Cloudflare Pages, validate, preview-health, checks and browser-e2e. The Preview health and browser jobs target the current release-candidate alias `https://integration-saas-release-can.cleaningcalc.pages.dev`. Browser quote rendering still stubs the API response. The live Preview D1 quote create/open/expire/revoke journey remains a release gate.
+
+The candidate remains draft PR #17. This validation did not merge to `main`, change Production bindings or D1, alter secrets, incur billing, or touch real customer data. Other release gates remain open: OWASP-strength password KDF selection and deployed-runtime benchmark, controlled end-to-end email delivery, authenticated account lifecycle and multi-tenant/all-role testing, and isolated D1 backup/restore rehearsal.
