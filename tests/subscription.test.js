@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { onRequestGet as getSubscription } from "../functions/api/subscription.js";
+
+const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
+
+function makeDb({ role = "owner", subscription = null, usage = { activeSeats: 1, ordersInPeriod: 3 } } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      let values = [];
+      const stmt = {
+        sql,
+        bind(...args) { values = args; return stmt; },
+        async first() {
+          calls.push({ sql, values });
+          if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM company_memberships")) return { role };
+          if (sql.includes("FROM company_subscriptions s")) return subscription;
+          if (sql.includes("AS activeSeats")) return usage;
+          return null;
+        },
+      };
+      return stmt;
+    },
+  };
+}
+
+function request(companyId = "company-a") {
+  return new Request(`https://preview.example.test/api/subscription?companyId=${companyId}`, {
+    headers: { Cookie: "__Host-ck_session=session" },
+  });
+}
+
+test("subscription overview is available to the company owner", async () => {
+  const db = makeDb({
+    subscription: {
+      status: "active",
+      planCode: "pro",
+      planName: "Pro",
+      priceMonthlyRub: null,
+      priceYearlyRub: null,
+      currency: "RUB",
+      maxActiveSeats: 5,
+      maxOrdersPerPeriod: 100,
+      featuresJson: '{"orders":true}',
+      periodStartedAt: 1800000000,
+      periodEndsAt: 1900000000,
+      trialStartedAt: null,
+      trialEndsAt: null,
+      cancelAtPeriodEnd: 0,
+      createdAt: 1800000000,
+    },
+  });
+  const response = await getSubscription({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.subscription.planCode, "pro");
+  assert.deepEqual(body.subscription.features, { orders: true });
+  assert.equal(body.subscription.featuresJson, undefined);
+  assert.deepEqual(body.usage, { activeSeats: 1, ordersInPeriod: 3 });
+});
+
+test("executors cannot access company billing information", async () => {
+  const db = makeDb({ role: "executor" });
+  const response = await getSubscription({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "forbidden" });
+});
+
+test("companies without a subscription are reported as legacy without fabricated plan or price", async () => {
+  const db = makeDb({ subscription: null });
+  const response = await getSubscription({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    subscription: null,
+    legacy: true,
+    usage: { activeSeats: 1, ordersInPeriod: 3 },
+  });
+});
+
+test("subscription overview requires an authenticated session", async () => {
+  const db = {
+    prepare(sql) {
+      return { bind() { return this; }, async first() { return null; } };
+    },
+  };
+  const response = await getSubscription({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 401);
+});
