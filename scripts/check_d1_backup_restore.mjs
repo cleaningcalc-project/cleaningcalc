@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -21,6 +21,7 @@ const dataPath = join(workDir, "preview-fixture-data.sql");
 const sourceConfigPath = resolve(`.wrangler-backup-source-${suffix}.jsonc`);
 const restoreConfigPath = resolve(`.wrangler-backup-restore-${suffix}.jsonc`);
 const migrationsDir = resolve("migrations");
+const expectedMigrationCount = readdirSync(migrationsDir).filter((name) => /^\d+.*\.sql$/i.test(name)).length;
 const sqlLiteral = (value) => "'" + String(value).replace(/'/g, "''") + "'";
 
 let sourceId;
@@ -173,7 +174,7 @@ const expected = {
   verification_tokens: 1,
   password_reset_tokens: 1,
   auth_rate_limits: 1,
-  migrations: 13,
+  migrations: expectedMigrationCount,
   payment_total: 7500,
   reversal_reason: "Synthetic duplicate payment",
   snapshot_phone: "+79990000003",
