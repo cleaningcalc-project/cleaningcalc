@@ -1,10 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
 import { createAppServer } from "../server/http-server.js";
 import { openSqliteD1Database } from "../server/d1-adapter.js";
 
 async function withServer(run) {
   const db = openSqliteD1Database();
+  const migrationDir = resolve(process.cwd(), "migrations");
+  const migrations = (await readdir(migrationDir)).filter(name => name.endsWith(".sql")).sort();
+  for (const migration of migrations) db.exec(await readFile(resolve(migrationDir, migration), "utf8"));
   const server = createAppServer({ db, env: {} });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
