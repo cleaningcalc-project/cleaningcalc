@@ -939,6 +939,12 @@ button:disabled,.btn:disabled{
 <button class="btn" id="sendInvite">Отправить приглашение</button>
 <p id="inviteStatus" class="success" aria-live="polite"></p>
 </div>
+<div class="card" id="billingCard" style="display:none">
+<h2>Тариф и использование</h2>
+<p class="sub">Состояние подписки, лимиты компании и использование ресурсов.</p>
+<div id="billingOverview" class="list" aria-live="polite"><div class="empty">Загрузка информации о тарифе...</div></div>
+<p id="billingStatus" class="success" aria-live="polite"></p>
+</div>
 
 </section>
 
@@ -1534,6 +1540,57 @@ async function createCloudOrder(){
 function roleLabel(role){
  return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
 }
+function subscriptionStatusLabel(status){
+ return ({trialing:'Пробный период',active:'Активна',past_due:'Ожидает оплаты',canceled:'Отмена в конце периода',expired:'Истекла'})[status]||status||'Неизвестно';
+}
+function subscriptionDate(value){
+ if(value===null||value===undefined)return 'Без ограничения';
+ const date=new Date(Number(value)*1000);
+ return Number.isNaN(date.getTime())?'—':date.toLocaleDateString('ru-RU');
+}
+async function loadCloudSubscription(){
+ const card=$('billingCard'),box=$('billingOverview');
+ if(!card||!box)return;
+ if(!cloudMode||!['owner','administrator'].includes(currentRole)){card.style.display='none';return;}
+ card.style.display='block';
+ box.innerHTML='<div class="empty">Загружаем тариф и использование...</div>';
+ try{
+  const data=await apiRequest('/api/subscription?companyId='+encodeURIComponent(currentCompanyId));
+  box.replaceChildren();
+  const addMetric=(title,value,detail)=>{
+   const row=document.createElement('div');row.className='record';
+   const label=document.createElement('div'),strong=document.createElement('strong'),small=document.createElement('small');
+   strong.textContent=title;small.textContent=detail||'';
+   label.append(strong,small);
+   const amount=document.createElement('strong');amount.textContent=value;
+   row.append(label,amount);box.append(row);
+  };
+  if(data.legacy){
+   addMetric('Текущий статус','Действует без тарифа','Компания создана до подключения системы подписок. Доступ сохранён на переходный период.');
+   addMetric('Сотрудники',String(data.usage.seatsReserved),'Активные участники и ожидающие приглашения');
+   addMetric('Заказы',String(data.usage.ordersInPeriod),'Создано за текущий расчётный период');
+   const note=document.createElement('div');note.className='notice';note.textContent='Тариф и стоимость пока не назначены. Существующая работа компании не ограничивается.';box.append(note);
+   return;
+  }
+  const plan=data.subscription,usage=data.usage;
+  const seatLimit=plan.maxActiveSeats==null?'Без лимита':String(plan.maxActiveSeats);
+  const orderLimit=plan.maxOrdersPerPeriod==null?'Без лимита':String(plan.maxOrdersPerPeriod);
+  addMetric('Тариф',plan.planName||plan.planCode,'Код тарифа: '+plan.planCode);
+  addMetric('Статус подписки',subscriptionStatusLabel(plan.status),'Период до '+subscriptionDate(plan.periodEndsAt??plan.trialEndsAt));
+  addMetric('Сотрудники',usage.seatsReserved+' / '+seatLimit,'Занято мест: '+usage.activeSeats+' активных, '+usage.pendingInvitations+' приглашений');
+  addMetric('Заказы',usage.ordersInPeriod+' / '+orderLimit,'Заказы за расчётный период');
+  const price=plan.priceMonthlyRub==null?'Стоимость уточняется':Number(plan.priceMonthlyRub).toLocaleString('ru-RU')+' ₽ / месяц';
+  addMetric('Стоимость',price,plan.priceYearlyRub==null?'Годовая цена не назначена':Number(plan.priceYearlyRub).toLocaleString('ru-RU')+' ₽ / год');
+  if(plan.cancelAtPeriodEnd){
+   const note=document.createElement('div');note.className='notice';note.textContent='Подписка отменена и останется доступной до окончания оплаченного периода.';box.append(note);
+  }
+ }catch(error){
+  box.innerHTML='';
+  const note=document.createElement('div');note.className='notice';
+  note.textContent='Не удалось загрузить информацию о подписке. Обновите страницу или попробуйте позже. ('+error.message+')';
+  box.append(note);
+ }
+}
 let teamLoadRequest=0;
 async function loadCloudTeam(){
  const requestId=++teamLoadRequest;
@@ -1668,7 +1725,7 @@ if(currentRole!=='executor'&&!companySettingsLoaded){
  $('save').disabled=true;
  if($('calculator').classList.contains('active'))showPage('orders');
 }
-if(['owner','administrator'].includes(currentRole)) await loadCloudTeam();
+if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription()]); }
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
