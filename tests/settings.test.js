@@ -170,3 +170,19 @@ test("settings writes reject requests without a same-origin header", async () =>
   assert.equal(response.status, 403);
   assert.equal(db.batches.length, 0);
 });
+
+
+test("partial company profile updates can change city or phone without resending the company name", async () => {
+  const db = makeDb();
+  const response = await onRequestPut({
+    request: putRequest({ ...VALID_SETTINGS, company: { city: "Пушкин" } }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 2);
+  const companyUpdate = db.batches[0][1];
+  assert.match(companyUpdate.sql, /SET city = CASE WHEN \? = 1 THEN \? ELSE city END/);
+  assert.match(companyUpdate.sql, /phone = CASE WHEN \? = 1 THEN \? ELSE phone END/);
+  assert.deepEqual(companyUpdate.values, [1, "Пушкин", 0, null, COMPANY]);
+});
