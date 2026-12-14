@@ -38,6 +38,15 @@ test("Node HTTP adapter dispatches allowlisted API routes to Pages handlers", as
   });
 });
 
+test("Node HTTP adapter serves API HEAD requests through GET handlers without a body", async () => {
+  await withServer(async base => {
+    const response = await fetch(`${base}/api/health`, { method: "HEAD" });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "application/json");
+    assert.equal(await response.text(), "");
+  });
+});
+
 test("Node HTTP adapter does not expose internal modules or arbitrary files", async () => {
   await withServer(async base => {
     const internal = await fetch(`${base}/api/_lib/auth`);
