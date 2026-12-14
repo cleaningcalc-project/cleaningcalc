@@ -53,14 +53,6 @@ class PreparedStatement {
     return { success: true, meta: resultMeta(result) };
   }
 
-  raw(options = {}) {
-    const statement = this.database._prepare(this.sql);
-    const columnNames = options?.columnNames === true
-      ? statement.columns().map((column) => column.name)
-      : null;
-    const rows = statement.raw(true).all(...this.values);
-    return columnNames ? [columnNames, ...rows] : rows;
-  }
 }
 
 export class SqliteD1Database {
