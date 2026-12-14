@@ -91,6 +91,12 @@ The integration branch includes `functions/api/_lib/billing-webhook.js`, a fail-
 
 This helper implements the canonical signing input `<timestamp>.<rawBody>` with a `t=...,v1=...` header. It is not a universal payment-provider protocol. A provider adapter must first confirm the provider's exact signing specification and only call this helper when the canonical payload and header format match. Provider-specific signature formats require a dedicated verifier; never weaken verification to accept unsigned JSON. The helper is not yet wired to a public webhook endpoint, and no provider has been selected.
 
+## Verified subscription event processing
+
+A provider-neutral internal processor is available at `functions/api/_lib/subscription-events.js`. It accepts only a normalized event after an adapter has verified the provider signature and payload. It resolves the company by the stored provider/subscription identifier (never by a company ID supplied in the event), records provider event IDs idempotently, applies only an allowlisted set of subscription transitions, rejects malformed billing periods, and ignores events older than the subscription's last update. The D1 batch keeps event insertion, subscription update and event finalization together.
+
+Supported normalized event types are activation, renewal, payment failure, cancellation and expiry. Unknown event types are recorded as ignored. This is an internal building block, not a public webhook endpoint: no provider-specific adapter, endpoint, checkout or live payment is enabled. Provider adapters must map their documented event semantics to these normalized types and verify signatures before invoking the processor. The processor's timestamp ordering uses the subscription `updated_at` value; provider-specific event ordering and delayed-delivery behavior must be validated before production use.
+
 ## Payment-provider decision
 
 No provider has been selected. Provider selection depends on the seller's legal status, merchant eligibility, recurring-payment terms, payout account, refund/dispute handling and supported Russian payment methods.
