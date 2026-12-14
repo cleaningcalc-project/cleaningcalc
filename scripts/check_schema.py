@@ -566,12 +566,9 @@ connection.execute(
     "INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES ('expired-reset-token', 'expired-reset-user', unixepoch() - 1)"
 )
 expired_hash = "must-not-be-applied"
-for statement, values in reset_statements:
-    expired_values = list(values)
-    expired_values[1] = "expired-reset-token"
-    if len(expired_values) > 2:
-        expired_values[-1] = expired_hash
-    connection.execute(statement, tuple(expired_values))
+for index, (statement, _values) in enumerate(reset_statements):
+    expired_values = (expired_hash, "expired-reset-token") if index == 0 else ("expired-reset-token", expired_hash)
+    connection.execute(statement, expired_values)
 expired_state = connection.execute(
     """SELECT u.password_hash,
               (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NOT NULL),
