@@ -45,7 +45,7 @@ test("verified renewal resolves company from provider subscription and updates p
   assert.deepEqual(result, { ok: true, duplicate: false, applied: true, ignored: false });
   const batch = db.calls.find(x => x.type === "batch");
   assert.match(batch.statements[0].sql, /ON CONFLICT\(provider, provider_event_id\) DO NOTHING/);
-  assert.match(batch.statements[1].sql, /COALESCE\(provider_event_at, 0\) <= \?/);
+  assert.match(batch.statements[1].sql, /COALESCE\(provider_event_at, 0\) < \?/);
   assert.match(batch.statements[1].sql, /processing_status = 'received'/);
   assert.deepEqual(batch.statements[0].values.slice(1, 4), ["testpay", "evt-100", COMPANY]);
 });
