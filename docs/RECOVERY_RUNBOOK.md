@@ -48,7 +48,7 @@ npx wrangler d1 info cleaningcalc-main-db-2026 --env production
 npx wrangler d1 time-travel info cleaningcalc-main-db-2026 --env production
 ~~~
 
-These commands are read-only. The Production bookmark has not been retrieved by this project workflow.
+These commands are read-only. Inspect the info output's storage version: Time Travel is supported only when the database reports version: production; a legacy version: alpha database uses the older snapshot backup API. Also verify the actual account plan and retention window before relying on any bookmark. The Production version and bookmark have not been retrieved by this project workflow.
 
 ### 2. Select a recovery point
 
