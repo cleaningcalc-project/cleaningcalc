@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { applyVerifiedSubscriptionEvent } from "../functions/api/_lib/subscription-events.js";
+
+const COMPANY = "company-test";
+const EVENT = {
+  provider: "testpay",
+  providerEventId: "evt-100",
+  providerSubscriptionId: "sub-100",
+  type: "subscription.renewed",
+  occurredAt: 1_800_000_100,
+  periodStartedAt: 1_800_000_000,
+  periodEndsAt: 1_802_592_000,
+  payloadHash: "a".repeat(64),
+};
+
+function makeDb({ subscription = { companyId: COMPANY, updatedAt: 1_800_000_000 }, insertChanges = 1, updateChanges = 1 } = {}) {
+  const calls = [];
+  const db = {
+    calls,
+    prepare(sql) {
+      const statement = {
+        sql, values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() { calls.push({ type: "first", sql, values: this.values }); return subscription; },
+      };
+      calls.push({ type: "prepare", sql });
+      return statement;
+    },
+    async batch(statements) {
+      calls.push({ type: "batch", statements: statements.map(x => ({ sql: x.sql, values: x.values })) });
+      return [
+        { meta: { changes: insertChanges } },
+        { meta: { changes: updateChanges } },
+        { meta: { changes: 1 } },
+      ];
+    },
+  };
+  return db;
+}
+
+test("verified renewal resolves company from provider subscription and updates period", async () => {
+  const db = makeDb();
+  const result = await applyVerifiedSubscriptionEvent(db, EVENT);
+  assert.deepEqual(result, { ok: true, duplicate: false, applied: true, ignored: false });
+  const batch = db.calls.find(x => x.type === "batch");
+  assert.match(batch.statements[0].sql, /ON CONFLICT\(provider, provider_event_id\) DO NOTHING/);
+  assert.match(batch.statements[1].sql, /updated_at <= \?/);
+  assert.match(batch.statements[1].sql, /processing_status = 'received'/);
+  assert.deepEqual(batch.statements[0].values.slice(1, 4), ["testpay", "evt-100", COMPANY]);
+});
+
+test("duplicate provider event is acknowledged without applying a second update", async () => {
+  const db = makeDb({ insertChanges: 0 });
+  const result = await applyVerifiedSubscriptionEvent(db, EVENT);
+  assert.deepEqual(result, { ok: true, duplicate: true, applied: false });
+});
+
+test("unknown provider subscription is rejected without inserting an event", async () => {
+  const db = makeDb({ subscription: null });
+  const result = await applyVerifiedSubscriptionEvent(db, EVENT);
+  assert.deepEqual(result, { ok: false, error: "subscription_not_found" });
+  assert.equal(db.calls.some(x => x.type === "batch"), false);
+});
+
+test("stale event is stored as ignored and cannot overwrite newer subscription state", async () => {
+  const db = makeDb({ subscription: { companyId: COMPANY, updatedAt: EVENT.occurredAt + 1 } });
+  const result = await applyVerifiedSubscriptionEvent(db, EVENT);
+  assert.deepEqual(result, { ok: true, duplicate: false, applied: false, ignored: true });
+  const batch = db.calls.find(x => x.type === "batch");
+  assert.equal(batch.statements.length, 2);
+  assert.match(batch.statements[1].sql, /processing_status = 'received'/);
+});
+
+test("malformed period, hash and event identifiers are rejected before database access", async () => {
+  const db = makeDb();
+  for (const invalid of [
+    { ...EVENT, periodEndsAt: EVENT.periodStartedAt },
+    { ...EVENT, payloadHash: "not-a-hash" },
+    { ...EVENT, providerEventId: "" },
+  ]) {
+    assert.deepEqual(await applyVerifiedSubscriptionEvent(db, invalid), { ok: false, error: invalid.periodEndsAt === EVENT.periodStartedAt ? "invalid_billing_period" : invalid.payloadHash === "not-a-hash" ? "invalid_event" : "invalid_event" });
+  }
+  assert.equal(db.calls.length, 0);
+});
+
+test("failed payment transitions to past_due without changing billing period", async () => {
+  const db = makeDb();
+  const result = await applyVerifiedSubscriptionEvent(db, {
+    ...EVENT, type: "subscription.payment_failed",
+    periodStartedAt: undefined, periodEndsAt: undefined,
+  });
+  assert.equal(result.applied, true);
+  const batch = db.calls.find(x => x.type === "batch");
+  assert.match(batch.statements[1].sql, /SET status = \?/);
+  assert.deepEqual(batch.statements[1].values.slice(0, 2), ["past_due", 0]);
+});
