@@ -7,6 +7,10 @@ import { DatabaseSync } from "node:sqlite";
  * Pages Functions: prepare/bind/first/all/run, batch and exec.
  * Keep this adapter behind the Node runtime; Cloudflare continues using D1.
  */
+function plainRow(row) {
+  return row == null ? null : Object.fromEntries(Object.entries(row));
+}
+
 function resultMeta(statementResult = {}) {
   return {
     changes: Number(statementResult.changes ?? 0),
@@ -35,12 +39,13 @@ class PreparedStatement {
   first(columnName) {
     const row = this.database._prepare(this.sql).get(...this.values);
     if (row === undefined) return null;
-    return columnName === undefined ? row : (row[columnName] ?? null);
+    const plain = plainRow(row);
+    return columnName === undefined ? plain : (plain[columnName] ?? null);
   }
 
   all() {
     const statement = this.database._prepare(this.sql);
-    const results = statement.all(...this.values);
+    const results = statement.all(...this.values).map(plainRow);
     return {
       success: true,
       results,
@@ -93,7 +98,7 @@ export class SqliteD1Database {
         const prepared = this._prepare(statement.sql);
         const columns = prepared.columns();
         if (columns.length > 0) {
-          const rows = prepared.all(...statement.values);
+          const rows = prepared.all(...statement.values).map(plainRow);
           return {
             success: true,
             results: rows,
