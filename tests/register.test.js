@@ -97,7 +97,7 @@ test("owner registration atomically creates user, company, owner membership, set
     assert.match(batch[2].sql, /'owner'/);
     assert.match(batch[3].sql, /INSERT INTO company_settings/);
     assert.match(batch[4].sql, /INSERT INTO email_verification_tokens/);
-    assert.equal(batch[4].values[3], null);
+    assert.equal(batch[4].values.length, 3, "owner verification token has no invitation binding");
     assert.deepEqual(sent.to, ["owner@example.test"]);
     assert.match(sent.html, /Clean &lt;Team&gt; &quot;A&quot;/);
     assert.match(sent.html, /verify_email=/);
