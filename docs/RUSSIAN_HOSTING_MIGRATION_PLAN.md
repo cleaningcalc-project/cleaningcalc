@@ -6,7 +6,7 @@
 
 For a Russian-market launch, the current Cloudflare D1 stack should remain a development/Preview environment only until the personal-data localization assessment is closed. The likely migration target is one Linux VPS in a verified Russian data centre, with the primary database and API processing in that same Russian environment.
 
-The first implementation should preserve the current SQLite-compatible schema and SQL rather than immediately rewriting every query for PostgreSQL. A small Node.js 22 service can host the existing static frontend and adapt the current Pages Functions handlers to a compatible request/environment interface. A SQLite database on the same host is the lowest-refactor first step for a small pilot. An isolated Node built-in SQLite adapter prototype now implements the currently identified D1 surface (prepare, bind, first, all, run, batch and exec), enables foreign keys, and wraps batch statements in an atomic transaction. It is not yet connected to an HTTP server or application routes, and its migration-chain and behavioral tests have been added but still require a successful CI run on Node 22 before it can be treated as verified.
+The first implementation should preserve the current SQLite-compatible schema and SQL rather than immediately rewriting every query for PostgreSQL. A small Node.js 22 service can host the existing static frontend and adapt the current Pages Functions handlers to a compatible request/environment interface. The release-candidate branch now includes an isolated Node HTTP runtime, an allowlisted API router, a SQLite-backed D1 compatibility adapter, and an ordered migration runner. A SQLite database on the same host is the lowest-refactor first step for a small pilot. The runtime remains a prototype until the complete CI suite and deployment/security gates pass.
 
 Before real customer data is accepted, Russian counsel must confirm the operator/processor roles and actual 152-FZ obligations. The technical hosting location alone does not settle legal compliance.
 
@@ -42,8 +42,8 @@ If these confirmations are not satisfactory, compare the FirstVDS NVMe tariff an
 
 The release-candidate branch now contains:
 - `server/d1-adapter.js`: isolated Node built-in SQLite implementation of the D1 methods used by the current handlers, including transactional `batch()`.
-- `server/http-server.js`: Node HTTP adapter with an explicit allowlist of public API routes, static-file allowlisting, a 1 MiB request-body cap, and a loopback-only default bind address.
-- `scripts/migrate-sqlite.mjs`: ordered, per-file transactional migrations tracked in `_schema_migrations`; reruns skip already applied files.
+- `server/http-server.js`: Node HTTP adapter with an explicit allowlist of public API routes, static-file allowlisting, a 1 MiB request-body cap, malformed-path rejection, and a loopback-only default bind address.
+- `scripts/migrate-sqlite.mjs`: ordered, per-file transactional migrations tracked in `_schema_migrations`; reruns skip already applied files.\n- `scripts/backup-sqlite.mjs`: consistent SQLite snapshot via `VACUUM INTO`, refuses overwrite, restricts permissions to 0600, and verifies integrity/schema before reporting success.\n- `scripts/verify-sqlite-backup.mjs`: read-only integrity, foreign-key and required-schema verification; it does not restore or modify the source file.\n- `npm run db:backup` creates a backup (optional destination path can be passed to the script directly); `npm run db:verify-backup -- <file>` verifies a backup.
 - `npm start`: applies migrations and starts the server. Configure `SQLITE_PATH`, `HOST`, `PORT`, and `PUBLIC_ORIGIN` for the target environment. The default host is `127.0.0.1`; a reverse proxy deployment must set `HOST=0.0.0.0` deliberately and configure `PUBLIC_ORIGIN` to the canonical HTTPS origin.
 - `tests/d1-adapter.test.js` and `tests/http-server.test.js`: adapter semantics, full migration chain, API dispatch, static path allowlist and request-size guard.
 
@@ -85,7 +85,7 @@ Backup storage pricing and the provider's actual retention/restore guarantees mu
 1. **Legal and provider gate:** counsel review, seller/operator roles, data-centre verification, processing terms, backups and cost confirmation.
 2. **Runtime adapter:** create a separate server/ Node runtime without changing Cloudflare Pages behavior. Implement and unit-test D1-compatible database methods and transactional batches.
 3. **Route parity:** map all existing API endpoints to their existing handlers. Add integration tests for auth, registration, password reset, invitations, customers, calculations, settings, orders, payments, quote lifecycle, role checks and tenant boundaries.
-4. **SQLite compatibility:** apply all migrations to a fresh local SQLite file, compare schema objects/triggers, and run the complete test suite against the adapter.
+4. **SQLite compatibility:** apply all migrations to a fresh local SQLite file, compare schema objects/triggers, run the complete test suite against the adapter, create a synthetic database backup, and verify it read-only.
 5. **Preview deployment:** deploy only synthetic fixtures to a temporary Russian-region test server. Confirm public health, HTTPS, logs, backups and restore.
 6. **Security:** add firewall rules, SSH key-only access, automatic security updates, least-privilege service account, secret rotation, rate limiting and alerting. Review email, analytics, monitoring and CDN data flows for cross-border exposure.
 7. **Data migration rehearsal:** export synthetic Preview data, transform/import it into a fresh isolated target, compare row counts, tenant isolation, financial totals, tokens, indexes, triggers and foreign keys, then rehearse rollback.
