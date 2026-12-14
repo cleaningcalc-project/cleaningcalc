@@ -448,6 +448,55 @@ allowed_revoke = connection.execute(revoke_sql, ("quote-link-sql-test", "company
 if allowed_revoke.rowcount != 1:
     raise SystemExit("Authorized manager could not revoke a public quote link")
 
+
+# Exercise public quote retrieval against the migrated SQLite schema.
+# Only active, unexpired, non-revoked token hashes may resolve to a quote.
+now = int(connection.execute("SELECT unixepoch()").fetchone()[0])
+connection.execute(
+    """INSERT INTO public_quote_links
+       (id, company_id, calculation_id, token_hash, expires_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?)""",
+    ("quote-live-test", "company-a", "good-calculation", "quote-live-token-hash", now + 86400, "user-a"),
+)
+connection.execute(
+    """INSERT INTO public_quote_links
+       (id, company_id, calculation_id, token_hash, expires_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?)""",
+    ("quote-expired-test", "company-a", "good-calculation", "quote-expired-token-hash", now - 1, "user-a"),
+)
+connection.execute(
+    """INSERT INTO public_quote_links
+       (id, company_id, calculation_id, token_hash, expires_at, revoked_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+    ("quote-revoked-test", "company-a", "good-calculation", "quote-revoked-token-hash", now + 86400, now, "user-a"),
+)
+public_quote_sql = """
+SELECT c.id, c.cleaning_type AS cleaningType, c.area, c.rooms, c.bathrooms,
+       c.windows_count AS windowsCount, c.base_amount AS baseAmount,
+       c.extras_amount AS extrasAmount, c.adjustment_amount AS adjustmentAmount,
+       c.total_amount AS totalAmount, c.details_json AS details,
+       c.created_at AS createdAt, c.client_name_snapshot AS clientName,
+       c.client_city_snapshot AS clientCity,
+       co.name AS companyName, co.city AS companyCity, co.phone AS companyPhone,
+       q.expires_at AS expiresAt
+  FROM public_quote_links q
+  JOIN calculations c ON c.id = q.calculation_id AND c.company_id = q.company_id
+  JOIN companies co ON co.id = q.company_id
+ WHERE q.token_hash = ? AND q.revoked_at IS NULL AND q.expires_at > unixepoch()
+ LIMIT 1
+"""
+live_quote = connection.execute(public_quote_sql, ("quote-live-token-hash",)).fetchone()
+if live_quote is None:
+    raise SystemExit("A valid active public quote token did not resolve")
+if connection.execute(public_quote_sql, ("quote-expired-token-hash",)).fetchone() is not None:
+    raise SystemExit("An expired public quote token resolved")
+if connection.execute(public_quote_sql, ("quote-revoked-token-hash",)).fetchone() is not None:
+    raise SystemExit("A revoked public quote token resolved")
+if "clientPhone" in [column[0] for column in connection.execute(public_quote_sql, ("quote-live-token-hash",)).description]:
+    raise SystemExit("Public quote SQL exposes the customer's phone number")
+connection.execute("DELETE FROM public_quote_links WHERE id IN (?, ?, ?)",
+                   ("quote-live-test", "quote-expired-test", "quote-revoked-test"))
+
 # Exercise the exact invited-user email-verification SQL sequence against SQLite.
 connection.execute(
     "INSERT INTO users (id, email, password_hash, full_name) VALUES ('invite-user', 'invitee@example.test', 'test-hash', 'Invitee')"
