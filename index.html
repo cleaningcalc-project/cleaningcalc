@@ -1762,7 +1762,7 @@ if(currentRole!=='executor'&&!companySettingsLoaded){
  $('save').disabled=true;
  if($('calculator').classList.contains('active'))showPage('orders');
 }
-if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription(),loadCloudPlanCatalog()]); }
+if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription()]); await loadCloudPlanCatalog(); }
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
