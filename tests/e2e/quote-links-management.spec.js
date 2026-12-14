@@ -78,6 +78,7 @@ test("manager can review and revoke a customer quote link from company history",
 
   console.log("history class:", await page.locator("#history").getAttribute("class"));
   console.log("quote card html:", await page.locator("#quoteLinksCard").evaluate((element) => element.outerHTML));
+  console.log("quote title style:", await page.locator("#quoteLinksCard strong").evaluate((element) => { const style = getComputedStyle(element); const rect = element.getBoundingClientRect(); return { display: style.display, visibility: style.visibility, opacity: style.opacity, rect: { width: rect.width, height: rect.height }, parentDisplay: getComputedStyle(element.parentElement).display, cardDisplay: getComputedStyle(document.querySelector("#quoteLinksCard")).display }; }));
   console.log("visibility trace:", await page.locator("#quoteLinksList strong").evaluate((element) => { const result=[]; let node=element; while(node){ const style=getComputedStyle(node); const rect=node.getBoundingClientRect(); result.push({tag:node.tagName,id:node.id,className:node.className,display:style.display,visibility:style.visibility,opacity:style.opacity,width:rect.width,height:rect.height}); node=node.parentElement; } return result; }));
   await expect(page.getByText("Клиент тест")).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать ссылку" })).toBeVisible();
