@@ -21,9 +21,17 @@ export async function onRequestPost({ request, env }) {
   if (!(await rateLimit(env.DB, request, "quote-revoke", 30, 900, `company:${companyId}:user:${user.id}`))) {
     return json({ error: "too_many_requests" }, 429);
   }
+  // Keep the permission check inside the mutation to avoid a deactivation race.
   const result = await env.DB.prepare(
-    "UPDATE public_quote_links SET revoked_at = unixepoch() WHERE id = ? AND company_id = ? AND revoked_at IS NULL"
-  ).bind(linkId, companyId).run();
+    `UPDATE public_quote_links SET revoked_at = unixepoch()
+      WHERE id = ? AND company_id = ? AND revoked_at IS NULL
+        AND EXISTS (
+          SELECT 1 FROM company_memberships m
+           WHERE m.company_id = public_quote_links.company_id
+             AND m.user_id = ? AND m.is_active = 1
+             AND m.role IN ('owner', 'administrator', 'manager')
+        )`
+  ).bind(linkId, companyId, user.id).run();
   if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "quote_link_not_found" }, 404);
   return json({ ok: true, revoked: true });
 }
