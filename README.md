@@ -35,7 +35,7 @@ SaaS-платформа для клининговых компаний: расч
 3. Запускать локально: `npm run check`.
 4. Для PR #17 дождаться успешных GitHub Actions: `validate`, `checks`, `browser-e2e`, `Cloudflare Pages`, `preview-health`, `live-preview-auth-lifecycle`, `live-preview-quote-lifecycle` и `d1-backup-restore-rehearsal`.
 5. Browser E2E проверяет гостевой калькулятор и безопасное отображение публичной сметы; отдельные live Preview jobs проверяют реальный D1 lifecycle смет, auth/reset/invitation verification и часть tenant/role boundaries. Эти проверки не заменяют полный тест всех API и реальную доставку email.
-6. Документы: [Cloudflare setup](docs/CLOUDFLARE_SETUP.md), [security readiness](docs/SECURITY_READINESS.md), [D1 recovery runbook](docs/RECOVERY_RUNBOOK.md), [SaaS billing architecture](docs/BILLING_ARCHITECTURE.md), [Russian personal-data localization gate](docs/RUSSIAN_PERSONAL_DATA_COMPLIANCE.md).
+6. Документы: [Cloudflare setup](docs/CLOUDFLARE_SETUP.md), [security readiness](docs/SECURITY_READINESS.md), [D1 recovery runbook](docs/RECOVERY_RUNBOOK.md), [SaaS billing architecture](docs/BILLING_ARCHITECTURE.md), [Russian personal-data localization gate](docs/RUSSIAN_PERSONAL_DATA_COMPLIANCE.md), [Russian hosting migration plan](docs/RUSSIAN_HOSTING_MIGRATION_PLAN.md).
 
 ## Критические ограничения
 
