@@ -149,8 +149,8 @@ jobs:
           fi
       - name: Install pinned Wrangler
         run: npm install --no-save --no-package-lock wrangler@4.173.1
-      - name: Export Preview D1 and restore into a temporary isolated D1 database
-        run: node scripts/check_preview_backup_restore.mjs
+      - name: Build a synthetic D1 source, export it and restore into a separate EU test database
+        run: node scripts/check_d1_backup_restore.mjs
 
   live-preview-quote-lifecycle:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/saas-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository
