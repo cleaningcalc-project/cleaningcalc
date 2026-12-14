@@ -331,5 +331,5 @@ Schema and data are exported separately so the referenced unique indexes are cre
 
 The Preview D1 read-only recovery check also completed successfully and returned a current Cloudflare Time Travel bookmark. No in-place Time Travel restore was run against the existing Preview database, because that operation overwrites the selected database state.
 
-Remaining operational work is to document target RPO/RTO, define the retention/export cadence and owner, and write the incident restore runbook. No Production database, bindings, secrets or deployments were changed.
+An operational draft now exists at docs/RECOVERY_RUNBOOK.md. It proposes RPO 1 minute and RTO 4 hours, explicitly pending owner approval; actual Production database version, plan retention and bookmark have not been inspected. Remaining decisions are approval of the targets, confirmation of Production Time Travel eligibility, and whether to fund/configure an independent export archive with a defined cadence, retention and owner. No Production database, bindings, secrets or deployments were changed.
 
