@@ -474,6 +474,10 @@ if (resetToken) {
   showMessage("Введите новый пароль. Ссылка действует 30 минут.");
 }
 const hasVerificationToken = new URLSearchParams(location.search).has("verify_email");
+const requestedMode = new URLSearchParams(location.search).get("mode");
+if (requestedMode === "register" && !invitationToken && !resetToken && !hasVerificationToken) {
+  showTab("register");
+}
 if (resetToken) {
   $("authControls").classList.remove("hidden");
 } else if (hasVerificationToken) {
