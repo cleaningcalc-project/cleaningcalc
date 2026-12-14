@@ -4,7 +4,7 @@ import { onRequestGet as getSubscription } from "../functions/api/subscription.j
 
 const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
 
-function makeDb({ role = "owner", subscription = null, usage = { activeSeats: 1, ordersInPeriod: 3 } } = {}) {
+function makeDb({ role = "owner", subscription = null, usage = { activeSeats: 1, pendingInvitations: 2, ordersInPeriod: 3 } } = {}) {
   const calls = [];
   return {
     calls,
@@ -59,7 +59,7 @@ test("subscription overview is available to the company owner", async () => {
   assert.equal(body.subscription.planCode, "pro");
   assert.deepEqual(body.subscription.features, { orders: true });
   assert.equal(body.subscription.featuresJson, undefined);
-  assert.deepEqual(body.usage, { activeSeats: 1, ordersInPeriod: 3 });
+  assert.deepEqual(body.usage, { activeSeats: 1, pendingInvitations: 2, seatsReserved: 3, ordersInPeriod: 3 });
 });
 
 test("executors cannot access company billing information", async () => {
@@ -76,7 +76,7 @@ test("companies without a subscription are reported as legacy without fabricated
   assert.deepEqual(await response.json(), {
     subscription: null,
     legacy: true,
-    usage: { activeSeats: 1, ordersInPeriod: 3 },
+    usage: { activeSeats: 1, pendingInvitations: 2, seatsReserved: 3, ordersInPeriod: 3 },
   });
 });
 
