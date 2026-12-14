@@ -36,6 +36,9 @@ required = {
     "order_payments",
     "order_payment_reversals",
     "public_quote_links",
+    "subscription_plans",
+    "company_subscriptions",
+    "subscription_events",
 }
 missing = required - tables
 if missing:
@@ -697,5 +700,78 @@ replay = connection.execute(
 )
 if replay.rowcount != 0:
     raise SystemExit("A consumed password-reset token was accepted on replay")
+
+
+# SaaS subscription schema: plans are server-owned, company-scoped and unpriced
+# until commercial terms and a payment provider are approved.
+connection.execute(
+    "INSERT INTO subscription_plans (id, code, display_name) VALUES ('plan-draft', 'draft', 'Draft plan')"
+)
+if connection.execute(
+    "SELECT price_monthly_rub, price_yearly_rub, is_active FROM subscription_plans WHERE id = 'plan-draft'"
+).fetchone() != (None, None, 0):
+    raise SystemExit("Draft SaaS plans must remain unpriced and inactive by default")
+
+connection.execute(
+    "INSERT INTO company_subscriptions (id, company_id, plan_id, status) VALUES ('subscription-a', 'company-a', 'plan-draft', 'trialing')"
+)
+try:
+    connection.execute(
+        "INSERT INTO company_subscriptions (id, company_id, plan_id, status) VALUES ('subscription-a-duplicate', 'company-a', 'plan-draft', 'active')"
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("A company was incorrectly allowed to have multiple current subscriptions")
+
+try:
+    connection.execute(
+        "INSERT INTO company_subscriptions (id, company_id, plan_id, status) VALUES ('subscription-invalid', 'company-b', 'plan-draft', 'unknown')"
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("An unsupported SaaS subscription status was accepted")
+
+try:
+    connection.execute(
+        "INSERT INTO company_subscriptions (id, company_id, plan_id, status) VALUES ('subscription-cross-plan', 'company-b', 'missing-plan', 'trialing')"
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("A subscription referencing a nonexistent platform plan was accepted")
+
+connection.execute(
+    """INSERT INTO subscription_events
+       (id, provider, provider_event_id, company_id, event_type, payload_hash)
+       VALUES ('event-sub-a', 'test-provider', 'evt-unique-1', 'company-a', 'subscription.created', 'hash-a')"""
+)
+try:
+    connection.execute(
+        """INSERT INTO subscription_events
+           (id, provider, provider_event_id, company_id, event_type, payload_hash)
+           VALUES ('event-sub-duplicate', 'test-provider', 'evt-unique-1', 'company-b', 'subscription.created', 'hash-b')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Duplicate provider webhook event was incorrectly accepted")
+
+try:
+    connection.execute(
+        """INSERT INTO subscription_events
+           (id, provider, provider_event_id, company_id, event_type, payload_hash)
+           VALUES ('event-sub-cross-tenant', 'test-provider', 'evt-unique-2', 'missing-company', 'subscription.created', 'hash-c')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("A subscription event was allowed to reference a nonexistent tenant")
+
+if connection.execute(
+    "SELECT COUNT(*) FROM subscription_events WHERE provider_event_id = 'evt-unique-1'"
+).fetchone() != (1,):
+    raise SystemExit("Subscription webhook idempotency constraint failed")
 
 print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger, calculation contact snapshots, order integrity and rate-limit cleanup index passed.")
