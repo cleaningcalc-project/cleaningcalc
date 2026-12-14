@@ -476,4 +476,91 @@ invite_state = connection.execute(
 if invite_state != (1, 1, 1, 1):
     raise SystemExit(f"Invitation verification did not reach the expected final state: {invite_state}")
 
+# Exercise the exact password-reset transaction SQL against SQLite.
+connection.execute(
+    "INSERT INTO users (id, email, password_hash, full_name, email_verified_at) VALUES ('reset-user', 'reset@example.test', 'old-hash', 'Reset User', unixepoch())"
+)
+connection.execute(
+    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('reset-session-1', 'reset-user', unixepoch() + 86400)"
+)
+connection.execute(
+    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('reset-session-2', 'reset-user', unixepoch() + 86400)"
+)
+connection.execute(
+    "INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES ('reset-token-active', 'reset-user', unixepoch() + 1800)"
+)
+connection.execute(
+    "INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES ('reset-token-other', 'reset-user', unixepoch() + 1800)"
+)
+new_hash = "new-password-hash"
+reset_statements = [
+    (
+        """UPDATE users SET password_hash = ?, updated_at = unixepoch()
+            WHERE id = (
+              SELECT user_id FROM password_reset_tokens
+               WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch()
+               LIMIT 1
+            )""",
+        (new_hash, "reset-token-active"),
+    ),
+    (
+        """UPDATE password_reset_tokens SET used_at = unixepoch()
+            WHERE token_hash = ? AND used_at IS NULL AND expires_at > unixepoch()
+              AND EXISTS (
+                SELECT 1 FROM users
+                 WHERE users.id = password_reset_tokens.user_id
+                   AND users.password_hash = ?
+              )""",
+        ("reset-token-active", new_hash),
+    ),
+    (
+        """UPDATE sessions SET revoked_at = unixepoch()
+            WHERE user_id = (
+              SELECT user_id FROM password_reset_tokens
+               WHERE token_hash = ? AND used_at IS NOT NULL
+                 AND expires_at > unixepoch()
+               LIMIT 1
+            ) AND revoked_at IS NULL
+              AND EXISTS (
+                SELECT 1 FROM users
+                 WHERE users.id = sessions.user_id
+                   AND users.password_hash = ?
+              )""",
+        ("reset-token-active", new_hash),
+    ),
+    (
+        """UPDATE password_reset_tokens SET used_at = unixepoch()
+            WHERE user_id = (
+              SELECT user_id FROM password_reset_tokens
+               WHERE token_hash = ? AND used_at IS NOT NULL
+                 AND expires_at > unixepoch()
+               LIMIT 1
+            ) AND used_at IS NULL
+              AND EXISTS (
+                SELECT 1 FROM users
+                 WHERE users.id = password_reset_tokens.user_id
+                   AND users.password_hash = ?
+              )""",
+        ("reset-token-active", new_hash),
+    ),
+]
+for statement, values in reset_statements:
+    connection.execute(statement, values)
+reset_state = connection.execute(
+    """SELECT u.password_hash,
+              (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NOT NULL),
+              (SELECT COUNT(*) FROM password_reset_tokens t WHERE t.user_id = u.id AND t.used_at IS NOT NULL)
+         FROM users u WHERE u.id = 'reset-user'"""
+).fetchone()
+if reset_state != (new_hash, 2, 2):
+    raise SystemExit(f"Password reset did not change password, revoke sessions and consume tokens: {reset_state}")
+
+# A consumed token must not permit another password change or session revocation.
+replay = connection.execute(
+    reset_statements[0][0],
+    ("replayed-password-hash", "reset-token-active"),
+)
+if replay.rowcount != 0:
+    raise SystemExit("A consumed password-reset token was accepted on replay")
+
 print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger, calculation contact snapshots, order integrity and rate-limit cleanup index passed.")
