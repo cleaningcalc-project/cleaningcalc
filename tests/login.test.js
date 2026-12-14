@@ -167,6 +167,22 @@ test("verified login ignores an unsupported 600,000-iteration override and keeps
   assert.equal(session.values[3], legacyHash);
 });
 
+test("Node runtime upgrades a verified legacy password hash before issuing a session", async () => {
+  const password = "a-secure-test-password-2026";
+  const legacyHash = await hashPassword(password, 100000);
+  const db = makeDb({ user: { id: "user-1", password_hash: legacyHash, email_verified_at: 1700000000 } });
+  const response = await login({ request: request({ password }), env: { DB: db, NODE_RUNTIME: "1" } });
+
+  assert.equal(response.status, 200);
+  const upgrade = db.writes.find(write => write.sql.includes("UPDATE users SET password_hash"));
+  assert.ok(upgrade, "legacy hash must be upgraded on successful Node login");
+  assert.equal(upgrade.values[0].split("$")[1], "600000");
+  assert.equal(upgrade.values[2], legacyHash, "upgrade must compare-and-swap the old hash");
+  const session = db.writes.find(write => write.sql.includes("INSERT INTO sessions"));
+  assert.ok(session);
+  assert.equal(session.values[3], upgrade.values[0], "session must bind to the upgraded hash");
+});
+
 test("legacy password hash is not upgraded while the stronger factor is disabled", async () => {
   const password = "a-secure-test-password-2026";
   const db = makeDb({ user: { id: "user-1", password_hash: await hashPassword(password), email_verified_at: 1700000000 } });
