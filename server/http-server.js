@@ -104,7 +104,9 @@ async function serveStatic(pathname, res, method) {
 export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
   const database = db || openSqliteD1Database(env.SQLITE_PATH || "./data/cleaningcalc.sqlite");
   const ownsDatabase = !db;
-  const runtimeEnv = { ...env, DB: database };
+  // This marker is set by the trusted adapter, never accepted from process.env.
+  // It enables the stronger Node-only password KDF without breaking Workers.
+  const runtimeEnv = { ...env, DB: database, NODE_RUNTIME: "1" };
   const origin = publicOrigin || env.PUBLIC_ORIGIN || null;
 
   const server = createServer(async (req, res) => {
