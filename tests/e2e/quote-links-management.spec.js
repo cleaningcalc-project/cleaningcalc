@@ -76,7 +76,7 @@ test("manager can review and revoke a customer quote link from company history",
   await expect(page.locator("#ordersTab")).toBeVisible();
   await expect(page.locator("#quoteLinksCard")).toBeVisible();
 
-  await expect(page.getByText("Клиент тест")).toBeVisible();
+  await expect(page.locator("#quoteLinksCard").getByText("Клиент тест")).toBeVisible();
   await expect(page.getByRole("button", { name: "Отозвать ссылку" })).toBeVisible();
   await page.getByRole("button", { name: "Отозвать ссылку" }).click();
 
