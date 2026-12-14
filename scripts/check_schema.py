@@ -335,4 +335,54 @@ rate_limit_indexes = {
 if "idx_auth_rate_limits_window_started" not in rate_limit_indexes:
     raise SystemExit("Missing auth rate-limit cleanup index")
 
+# Execute the exact quote-share and quote-revoke SQL predicates against SQLite.
+# This verifies SQL syntax and that a manager role revoked before mutation is rejected.
+share_sql = """
+INSERT INTO public_quote_links (id, company_id, calculation_id, token_hash, expires_at, created_by)
+SELECT ?, c.company_id, c.id, ?, ?, ?
+  FROM calculations c
+  JOIN company_memberships m ON m.company_id = c.company_id
+ WHERE c.id = ? AND c.company_id = ? AND m.user_id = ? AND m.is_active = 1
+   AND m.role IN ('owner', 'administrator', 'manager')
+"""
+share_values = (
+    "quote-link-sql-test", "token-hash-sql-test", int(connection.execute("SELECT unixepoch()").fetchone()[0]) + 86400,
+    "user-a", "good-calculation", "company-a", "user-a",
+)
+share_cursor = connection.execute(share_sql, share_values)
+if share_cursor.rowcount != 1:
+    raise SystemExit("Authorized manager could not create a public quote link")
+
+connection.execute(
+    "UPDATE company_memberships SET role = 'executor' WHERE company_id = 'company-a' AND user_id = 'user-a'"
+)
+denied_share = connection.execute(
+    share_sql,
+    ("quote-link-denied", "token-hash-denied", int(connection.execute("SELECT unixepoch()").fetchone()[0]) + 86400,
+     "user-a", "good-calculation", "company-a", "user-a"),
+)
+if denied_share.rowcount != 0:
+    raise SystemExit("Quote creation SQL accepted a member after manager role was revoked")
+
+revoke_sql = """
+UPDATE public_quote_links SET revoked_at = unixepoch()
+ WHERE id = ? AND company_id = ? AND revoked_at IS NULL
+   AND EXISTS (
+     SELECT 1 FROM company_memberships m
+      WHERE m.company_id = public_quote_links.company_id
+        AND m.user_id = ? AND m.is_active = 1
+        AND m.role IN ('owner', 'administrator', 'manager')
+   )
+"""
+denied_revoke = connection.execute(revoke_sql, ("quote-link-sql-test", "company-a", "user-a"))
+if denied_revoke.rowcount != 0:
+    raise SystemExit("Quote revocation SQL accepted a member after manager role was revoked")
+
+connection.execute(
+    "UPDATE company_memberships SET role = 'manager' WHERE company_id = 'company-a' AND user_id = 'user-a'"
+)
+allowed_revoke = connection.execute(revoke_sql, ("quote-link-sql-test", "company-a", "user-a"))
+if allowed_revoke.rowcount != 1:
+    raise SystemExit("Authorized manager could not revoke a public quote link")
+
 print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger, calculation contact snapshots, order integrity and rate-limit cleanup index passed.")
