@@ -385,4 +385,95 @@ allowed_revoke = connection.execute(revoke_sql, ("quote-link-sql-test", "company
 if allowed_revoke.rowcount != 1:
     raise SystemExit("Authorized manager could not revoke a public quote link")
 
+# Exercise the exact invited-user email-verification SQL sequence against SQLite.
+connection.execute(
+    "INSERT INTO users (id, email, password_hash, full_name) VALUES ('invite-user', 'invitee@example.test', 'test-hash', 'Invitee')"
+)
+connection.execute(
+    """INSERT INTO invitations
+       (id, company_id, email, role, token_hash, invited_by, expires_at)
+       VALUES ('invite-flow', 'company-b', 'invitee@example.test', 'executor',
+               'invite-flow-token-hash', 'user-b', unixepoch() + 1800)"""
+)
+connection.execute(
+    """INSERT INTO company_memberships (company_id, user_id, role, is_active)
+       VALUES ('company-b', 'invite-user', 'executor', 0)"""
+)
+connection.execute(
+    """INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, invitation_id)
+       VALUES ('invite-flow-verification-hash', 'invite-user', unixepoch() + 1800, 'invite-flow')"""
+)
+verify_user = connection.execute(
+    """UPDATE users
+          SET email_verified_at = unixepoch(), updated_at = unixepoch()
+        WHERE id = ? AND email_verified_at IS NULL
+          AND (
+            ? IS NULL OR EXISTS (
+              SELECT 1
+                FROM invitations i
+                JOIN company_memberships m
+                  ON m.company_id = i.company_id AND m.user_id = users.id
+               WHERE i.id = ? AND i.accepted_at IS NULL
+                 AND i.expires_at > unixepoch() AND m.is_active = 0
+            )
+          )""",
+    ("invite-user", "invite-flow", "invite-flow"),
+)
+if verify_user.rowcount != 1:
+    raise SystemExit("Valid invitation email verification did not activate the user account")
+activate_membership = connection.execute(
+    """UPDATE company_memberships
+          SET is_active = 1
+        WHERE user_id = ? AND is_active = 0
+          AND company_id = (
+            SELECT company_id FROM invitations
+             WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+          )
+          AND EXISTS (
+            SELECT 1 FROM users
+             WHERE id = ? AND email_verified_at IS NOT NULL
+          )""",
+    ("invite-user", "invite-flow", "invite-user"),
+)
+if activate_membership.rowcount != 1:
+    raise SystemExit("Email verification did not activate the invited company membership")
+accept_invitation = connection.execute(
+    """UPDATE invitations
+          SET accepted_at = unixepoch()
+        WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+          AND EXISTS (
+            SELECT 1 FROM company_memberships
+             WHERE user_id = ? AND company_id = invitations.company_id AND is_active = 1
+          )""",
+    ("invite-flow", "invite-user"),
+)
+if accept_invitation.rowcount != 1:
+    raise SystemExit("Verified invited membership did not consume its invitation")
+consume_verification = connection.execute(
+    """UPDATE email_verification_tokens SET used_at = unixepoch()
+        WHERE token_hash = ? AND used_at IS NULL
+          AND EXISTS (
+            SELECT 1 FROM invitations
+             WHERE id = ? AND accepted_at IS NOT NULL
+          )""",
+    ("invite-flow-verification-hash", "invite-flow"),
+)
+if consume_verification.rowcount != 1:
+    raise SystemExit("Successful invitation verification did not consume its token")
+connection.execute(
+    "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL",
+    ("invite-user",),
+)
+invite_state = connection.execute(
+    """SELECT u.email_verified_at IS NOT NULL, m.is_active, i.accepted_at IS NOT NULL,
+              t.used_at IS NOT NULL
+         FROM users u
+         JOIN company_memberships m ON m.user_id = u.id AND m.company_id = 'company-b'
+         JOIN invitations i ON i.id = 'invite-flow'
+         JOIN email_verification_tokens t ON t.user_id = u.id AND t.invitation_id = i.id
+        WHERE u.id = 'invite-user'"""
+).fetchone()
+if invite_state != (1, 1, 1, 1):
+    raise SystemExit(f"Invitation verification did not reach the expected final state: {invite_state}")
+
 print(f"Schema OK: {len(MIGRATIONS)} migrations applied; tenant isolation, invitation binding, immutable payment ledger, calculation contact snapshots, order integrity and rate-limit cleanup index passed.")
