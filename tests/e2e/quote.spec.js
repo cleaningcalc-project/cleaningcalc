@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-const previewUrl = process.env.PREVIEW_URL || "https://integration-saas-order-harde.cleaningcalc.pages.dev";
+const previewUrl = process.env.PREVIEW_URL || "https://integration-saas-release-can.cleaningcalc.pages.dev";
 
 test("public quote renders customer data as text and exposes only company contact", async ({ page }) => {
   await page.route("**/api/quotes/public?*", async (route) => {
