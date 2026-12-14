@@ -195,3 +195,17 @@ Quote creation now repeats the active company membership and manager-role predic
 A backup branch, `backup/pre-quote-permission-race-2026-12-14`, was created before these changes. The current release-candidate code head is `f5c1b45e01f1e6cf84af77dba92395557eb55fa9`. All five GitHub checks on that exact head completed successfully: Cloudflare Pages Preview deploy, `validate`, `browser-e2e`, `preview-health` and `checks`. The browser suite passed; note that public quote browser rendering still uses a stubbed API response, while quote route unit tests use a mocked D1 interface. Neither is a live D1 end-to-end proof of the complete quote lifecycle.
 
 No Production resources were changed. PR #17 remains draft. Remaining release gates are unchanged: real email delivery confirmation, authenticated account/invitation lifecycle on Preview D1, two-company/all-role tenant-isolation exercise, Workers-compatible password KDF benchmark and selection, and isolated D1 backup/restore rehearsal.
+
+## Release candidate verification — 2026-12-14
+
+The release candidate branch is `integration/saas-release-candidate`; PR #17 targets `main` and remains Draft. On commit `d359859efb6b6246792c37fa20d436016f140da1`, all five PR checks completed successfully:
+
+- Cloudflare Pages
+- validate
+- browser-e2e
+- checks
+- preview-health
+
+The Preview health workflow now targets the release-candidate Preview alias `https://integration-saas-release-can.cleaningcalc.pages.dev`, rather than the obsolete `feature-saas-foundation` alias. This check confirms the expected Preview health response, authentication page and calculator route. Browser E2E covers guest calculator pricing/window quantity and public quote rendering/expired-link UI; the quote API in browser E2E is stubbed, so this is not a full live-D1 quote lifecycle test.
+
+The checks above are commit-specific automated evidence. They do not prove live email delivery, a successful backup restore, Production readiness, or sufficient password-hash work factor. The release gates in this document remain open. No Production merge, deployment, binding change or Production data operation was performed.
