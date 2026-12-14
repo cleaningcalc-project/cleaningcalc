@@ -53,6 +53,7 @@ test("executor order list is restricted to their own assignment", async () => {
   const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.assigned_to = \?/);
+  assert.match(db.calls[0].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
   assert.deepEqual(db.calls[0].values, [1, 1, 1, 1, COMPANY, COMPANY, "", "", 1, USER.id, 50]);
 });
 
