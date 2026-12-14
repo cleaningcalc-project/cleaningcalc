@@ -1126,40 +1126,69 @@ let quoteLinksRequest=0;
 async function loadCloudQuoteLinks(){
  const box=$('quoteLinksList');
  if(!box)return;
+ // Invalidate every older request before checking the current company and role.
+ // A response started under a previous company/role must never repaint this list.
+ const requestId=++quoteLinksRequest;
+ box.replaceChildren();
  if(!cloudMode||!currentCompanyId||!['owner','administrator','manager'].includes(currentRole)){
-  box.innerHTML='<div class="empty">Управление ссылками доступно владельцу, администратору и менеджеру в облачном кабинете.</div>';
+  const notice=document.createElement('div');
+  notice.className='empty';
+  notice.textContent='Управление ссылками доступно владельцу, администратору и менеджеру в облачном кабинете.';
+  box.append(notice);
   return;
  }
- const requestId=++quoteLinksRequest;
- box.innerHTML='<div class="empty">Загружаем ссылки…</div>';
- const data=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId));
- if(requestId!==quoteLinksRequest)return;
- box.replaceChildren();
- const links=data.links||[];
- if(!links.length){box.append(Object.assign(document.createElement('div'),{className:'empty',textContent:'Пока нет отправленных ссылок на сметы.'}));return;}
- links.forEach(link=>{
-  const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
-  const details=document.createElement('div');
-  const title=document.createElement('strong');title.textContent=link.clientName||'Смета без имени клиента';
-  const meta=document.createElement('small');
-  const status=link.revokedAt?'Отозвана':(Number(link.expiresAt)<=Math.floor(Date.now()/1000)?'Срок истёк':'Действует');
-  meta.textContent=[rub(link.totalAmount),'Создана '+new Date(link.createdAt*1000).toLocaleString('ru-RU'),'До '+new Date(link.expiresAt*1000).toLocaleDateString('ru-RU'),status].join(' · ');
-  details.append(title,meta);row.append(details);
-  if(!link.revokedAt&&Number(link.expiresAt)>Math.floor(Date.now()/1000)){
-   const revoke=document.createElement('button');revoke.type='button';revoke.className='btn ghost';revoke.textContent='Отозвать ссылку';
-   revoke.addEventListener('click',async()=>{
-    if(!confirm('Сделать эту ссылку недействительной? Клиент больше не сможет открыть смету.'))return;
-    revoke.disabled=true;
-    try{
-     await apiRequest('/api/quotes/revoke',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,linkId:link.id})});
-     toast('Доступ по ссылке отозван');
-     await loadCloudQuoteLinks();
-    }catch(error){toast('Не удалось отозвать ссылку: '+error.message);revoke.disabled=false;}
-   });
-   row.append(revoke);
+ const loading=document.createElement('div');
+ loading.className='empty';
+ loading.textContent='Загружаем ссылки…';
+ box.append(loading);
+ try{
+  const data=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId));
+  if(requestId!==quoteLinksRequest)return;
+  box.replaceChildren();
+  const links=data.links||[];
+  if(!links.length){
+   const empty=document.createElement('div');
+   empty.className='empty';
+   empty.textContent='Пока нет отправленных ссылок на сметы.';
+   box.append(empty);
+   return;
   }
-  box.append(row);
- });
+  links.forEach(link=>{
+   const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
+   const details=document.createElement('div');
+   const title=document.createElement('strong');title.textContent=link.clientName||'Смета без имени клиента';
+   const meta=document.createElement('small');
+   const status=link.revokedAt?'Отозвана':(Number(link.expiresAt)<=Math.floor(Date.now()/1000)?'Срок истёк':'Действует');
+   meta.textContent=[rub(link.totalAmount),'Создана '+new Date(link.createdAt*1000).toLocaleString('ru-RU'),'До '+new Date(link.expiresAt*1000).toLocaleDateString('ru-RU'),status].join(' · ');
+   details.append(title,meta);row.append(details);
+   if(!link.revokedAt&&Number(link.expiresAt)>Math.floor(Date.now()/1000)){
+    const revoke=document.createElement('button');revoke.type='button';revoke.className='btn ghost';revoke.textContent='Отозвать ссылку';
+    revoke.addEventListener('click',async()=>{
+     if(!confirm('Сделать эту ссылку недействительной? Клиент больше не сможет открыть смету.'))return;
+     revoke.disabled=true;
+     try{
+      await apiRequest('/api/quotes/revoke',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,linkId:link.id})});
+      toast('Доступ по ссылке отозван');
+      await loadCloudQuoteLinks();
+     }catch(error){toast('Не удалось отозвать ссылку: '+error.message);revoke.disabled=false;}
+    });
+    row.append(revoke);
+   }
+   box.append(row);
+  });
+ }catch(error){
+  if(requestId!==quoteLinksRequest)return;
+  box.replaceChildren();
+  const message=document.createElement('div');
+  message.className='empty';
+  message.textContent='Не удалось загрузить ссылки на сметы. Проверьте соединение и повторите попытку.';
+  const retry=document.createElement('button');
+  retry.type='button';
+  retry.className='btn ghost';
+  retry.textContent='Повторить';
+  retry.addEventListener('click',()=>loadCloudQuoteLinks());
+  box.append(message,retry);
+ }
 }
 async function loadCloudHistory(){
  const data=await apiRequest('/api/calculations?companyId='+encodeURIComponent(currentCompanyId));
