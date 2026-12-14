@@ -16,9 +16,9 @@ function makeDb({ role = "owner", subscription = null, usage = { activeSeats: 1,
         async first() {
           calls.push({ sql, values });
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) return { role };
-          if (sql.includes("FROM company_subscriptions s")) return subscription;
           if (sql.includes("AS activeSeats")) return usage;
+          if (sql.includes("FROM company_subscriptions s")) return subscription;
+          if (sql.includes("FROM company_memberships")) return { role };
           return null;
         },
       };
