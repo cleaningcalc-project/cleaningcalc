@@ -17,7 +17,7 @@ This is an engineering checklist for the current Preview branch. It is not a sec
 
 ## Production blocker: password hashing work factor
 
-The current Preview implementation uses PBKDF2-HMAC-SHA-256 with 100,000 iterations because Cloudflare's deployed Workers runtime hard-rejects any value above 100,000. A higher-cost hash can pass Node and local workerd tests but fail in the hosted runtime. The application therefore ignores `PASSWORD_HASH_ITERATIONS=600000` and pins new password hashes to the supported 100,000 ceiling until a different reviewed implementation is deployed. The runtime error is:
+The Cloudflare Pages/Workers runtime uses PBKDF2-HMAC-SHA-256 with 100,000 iterations because the deployed Workers runtime hard-rejects any value above 100,000. The standalone Node.js pilot runtime now sets a trusted internal runtime marker and uses 600,000 iterations for new registrations and password resets; a successful login upgrades a legacy 100,000-iteration hash using compare-and-swap before issuing the session. The marker is set by the server adapter, not accepted from process environment. This improves the planned Russian-hosting pilot without changing Cloudflare Workers behavior or making existing hashes unverifiable. The Workers runtime still requires a reviewed Argon2id-compatible solution before Production. The runtime error on Workers is:
 
 NotSupportedError: Pbkdf2 failed: iteration counts above 100000 are not supported
 
@@ -44,6 +44,14 @@ References:
 - Cloudflare Pages Functions pricing — https://developers.cloudflare.com/pages/functions/pricing/
 - Cloudflare Workers CPU limits — https://developers.cloudflare.com/workers/platform/limits/
 - Argon2w candidate and Cloudflare module import guidance — https://github.com/orgShtora/argon2w
+
+### Node.js pilot password-hash transition
+
+- Cloudflare Workers: PBKDF2-HMAC-SHA-256, 100,000 iterations (compatibility ceiling).
+- Standalone Node.js runtime: PBKDF2-HMAC-SHA-256, 600,000 iterations for new passwords.
+- Existing 100,000-iteration hashes remain verifiable. On a successful Node.js login, the hash is upgraded to 600,000 with a conditional update that prevents a concurrent password reset from being overwritten; the session insert is bound to the exact verified/upgraded hash.
+- The runtime marker is injected internally by `server/http-server.js`; it is not read from user-controlled request data or arbitrary environment configuration.
+- This is a staged compatibility improvement, not a final cryptographic approval. Argon2id remains the preferred Production target after a reviewed Workers-compatible implementation is benchmarked and validated.
 
 ## Production blocker: end-to-end email verification
 
