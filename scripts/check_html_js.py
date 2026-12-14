@@ -8,7 +8,7 @@ HTML_FILES = [ROOT / "index.html", ROOT / "auth.html"]
 
 for html_file in HTML_FILES:
     source = html_file.read_text(encoding="utf-8")
-    scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", source, flags=re.DOTALL | re.IGNORECASE)
+    scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", source, flags=re.DOTALL | re.IGNORECASE)
     if not scripts:
         raise SystemExit(f"No inline JavaScript found in {html_file.name}")
     for index, script in enumerate(scripts, start=1):
