@@ -1,0 +1,184 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { openSqliteD1Database } from "./d1-adapter.js";
+
+const ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
+const MAX_BODY_BYTES = 1024 * 1024;
+const STATIC_FILES = new Set(["index.html", "landing.html", "auth.html", "quote.html"]);
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+const API_ROUTES = new Map([
+  ["/api/auth/login", "../functions/api/auth/login.js"],
+  ["/api/auth/logout", "../functions/api/auth/logout.js"],
+  ["/api/auth/me", "../functions/api/auth/me.js"],
+  ["/api/auth/register", "../functions/api/auth/register.js"],
+  ["/api/auth/request-password-reset", "../functions/api/auth/request-password-reset.js"],
+  ["/api/auth/resend-verification", "../functions/api/auth/resend-verification.js"],
+  ["/api/auth/reset-password", "../functions/api/auth/reset-password.js"],
+  ["/api/auth/verify", "../functions/api/auth/verify.js"],
+  ["/api/calculations", "../functions/api/calculations.js"],
+  ["/api/customers", "../functions/api/customers.js"],
+  ["/api/health", "../functions/api/health.js"],
+  ["/api/orders", "../functions/api/orders.js"],
+  ["/api/orders/assignees", "../functions/api/orders/assignees.js"],
+  ["/api/orders/events", "../functions/api/orders/events.js"],
+  ["/api/payments", "../functions/api/payments.js"],
+  ["/api/payments/reverse", "../functions/api/payments/reverse.js"],
+  ["/api/quotes", "../functions/api/quotes/index.js"],
+  ["/api/quotes/public", "../functions/api/quotes/public.js"],
+  ["/api/quotes/revoke", "../functions/api/quotes/revoke.js"],
+  ["/api/quotes/share", "../functions/api/quotes/share.js"],
+  ["/api/settings", "../functions/api/settings.js"],
+  ["/api/subscription", "../functions/api/subscription.js"],
+  ["/api/subscription/events", "../functions/api/subscription/events.js"],
+  ["/api/subscription/plans", "../functions/api/subscription/plans.js"],
+  ["/api/subscription/quote", "../functions/api/subscription/quote.js"],
+  ["/api/team/accept", "../functions/api/team/accept.js"],
+  ["/api/team/invitations", "../functions/api/team/invitations.js"],
+  ["/api/team/manage", "../functions/api/team/manage.js"],
+  ["/api/team/members", "../functions/api/team/members.js"],
+]);
+
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { "cache-control": "no-store", ...headers });
+  res.end(body);
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      const error = new Error("request_body_too_large");
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function serveStatic(pathname, res, method) {
+  let relative = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  if (!relative || relative.includes("\\") || relative.split("/").some(part => part.startsWith("."))) {
+    send(res, 404, "Not found");
+    return;
+  }
+  if (!STATIC_FILES.has(relative) && !relative.startsWith("assets/")) {
+    send(res, 404, "Not found");
+    return;
+  }
+  const filePath = resolve(ROOT, relative);
+  if (!filePath.startsWith(ROOT + sep)) {
+    send(res, 404, "Not found");
+    return;
+  }
+  try {
+    const data = await readFile(filePath);
+    send(res, 200, method === "HEAD" ? "" : data, {
+      "content-type": MIME_TYPES[extname(filePath).toLowerCase()] || "application/octet-stream",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "strict-origin-when-cross-origin",
+    });
+  } catch (error) {
+    send(res, error.code === "ENOENT" ? 404 : 500, "Not found");
+  }
+}
+
+export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
+  const database = db || openSqliteD1Database(env.SQLITE_PATH || "./data/cleaningcalc.sqlite");
+  const ownsDatabase = !db;
+  const runtimeEnv = { ...env, DB: database };
+  const origin = publicOrigin || env.PUBLIC_ORIGIN || null;
+
+  const server = createServer(async (req, res) => {
+    try {
+      const method = (req.method || "GET").toUpperCase();
+      const requestUrl = new URL(req.url || "/", origin || `http://${req.headers.host || "localhost"}`);
+      const pathname = requestUrl.pathname.replace(/\/$/, "") || "/";
+      if (pathname.startsWith("/api/")) {
+        const modulePath = API_ROUTES.get(pathname);
+        if (!modulePath) {
+          send(res, 404, JSON.stringify({ error: "not_found" }), { "content-type": "application/json; charset=utf-8" });
+          return;
+        }
+        const moduleUrl = new URL(modulePath, import.meta.url);
+        const handlerModule = await import(pathToFileURL(fileURLToPath(moduleUrl)).href);
+        const handler = handlerModule[`onRequest${method[0]}${method.slice(1).toLowerCase()}`];
+        if (typeof handler !== "function") {
+          send(res, 405, JSON.stringify({ error: "method_not_allowed" }), {
+            "content-type": "application/json; charset=utf-8",
+            allow: ["GET", "POST", "PUT", "PATCH", "DELETE"].filter(m => typeof handlerModule[`onRequest${m[0]}${m.slice(1).toLowerCase()}`] === "function").join(", "),
+          });
+          return;
+        }
+        const body = ["GET", "HEAD"].includes(method) ? undefined : await readBody(req);
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(req.headers)) {
+          if (Array.isArray(value)) headers.set(key, value.join(", "));
+          else if (value !== undefined) headers.set(key, value);
+        }
+        const request = new Request(requestUrl, {
+          method,
+          headers,
+          body,
+          ...(body ? { duplex: "half" } : {}),
+        });
+        const context = {
+          request,
+          env: runtimeEnv,
+          params: {},
+          waitUntil(promise) { Promise.resolve(promise).catch(error => console.error("waitUntil task failed", error)); },
+          passThroughOnException() {},
+        };
+        const response = await handler(context);
+        const responseHeaders = Object.fromEntries(response.headers.entries());
+        res.writeHead(response.status, responseHeaders);
+        if (method === "HEAD" || response.body === null) res.end();
+        else res.end(Buffer.from(await response.arrayBuffer()));
+        return;
+      }
+      if (!["GET", "HEAD"].includes(method)) {
+        send(res, 405, "Method not allowed", { allow: "GET, HEAD" });
+        return;
+      }
+      await serveStatic(pathname, res, method);
+    } catch (error) {
+      const status = Number.isInteger(error.status) ? error.status : 500;
+      if (status >= 500) console.error("HTTP handler failed", error);
+      if (!res.headersSent) send(res, status, JSON.stringify({ error: status === 413 ? "request_body_too_large" : "internal_error" }), { "content-type": "application/json; charset=utf-8" });
+      else res.destroy();
+    }
+  });
+
+  if (ownsDatabase) server.once("close", () => database.close());
+  return server;
+}
+
+export function startServer(options = {}) {
+  const env = options.env || process.env;
+  const host = options.host || env.HOST || "127.0.0.1";
+  const port = Number(options.port || env.PORT || 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be between 1 and 65535");
+  const server = createAppServer({ ...options, env });
+  server.listen(port, host, () => console.log(`КлинингКальк listening on http://${host}:${port}`));
+  return server;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  startServer();
+}
