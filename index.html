@@ -1648,6 +1648,28 @@ async function loadCloudPlanCatalog(){
   box.append(note);
  }
 }
+async function loadCloudSubscriptionEvents(){
+ const box=$('billingOverview');
+ if(!box||!cloudMode||!['owner','administrator'].includes(currentRole))return;
+ try{
+  const data=await apiRequest('/api/subscription/events?companyId='+encodeURIComponent(currentCompanyId));
+  const heading=document.createElement('h3');heading.textContent='История подписки';heading.style.margin='18px 0 4px';box.append(heading);
+  if(!data.events?.length){
+   const empty=document.createElement('div');empty.className='empty';empty.textContent='Событий подписки пока нет.';box.append(empty);return;
+  }
+  const eventNames={'subscription.activated':'Подписка активирована','subscription.renewed':'Подписка продлена','subscription.payment_failed':'Не прошёл платёж','subscription.canceled':'Отмена подписки','subscription.expired':'Подписка завершена'};
+  const statusNames={received:'Получено',processed:'Обработано',ignored:'Пропущено',failed:'Ошибка'};
+  data.events.forEach(event=>{
+   const row=document.createElement('div');row.className='record';
+   const details=document.createElement('div');details.style.minWidth='0';
+   const title=document.createElement('strong');title.textContent=eventNames[event.eventType]||event.eventType;
+   const meta=document.createElement('small');meta.textContent=new Date(Number(event.receivedAt)*1000).toLocaleString('ru-RU')+' · '+(statusNames[event.processingStatus]||event.processingStatus);
+   details.append(title,meta);row.append(details);box.append(row);
+  });
+ }catch(error){
+  const note=document.createElement('div');note.className='notice';note.textContent='Не удалось загрузить историю подписки: '+error.message;box.append(note);
+ }
+}
 let teamLoadRequest=0;
 async function loadCloudTeam(){
  const requestId=++teamLoadRequest;
@@ -1782,7 +1804,7 @@ if(currentRole!=='executor'&&!companySettingsLoaded){
  $('save').disabled=true;
  if($('calculator').classList.contains('active'))showPage('orders');
 }
-if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription()]); await loadCloudPlanCatalog(); }
+if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription(),loadCloudPlanCatalog(),loadCloudSubscriptionEvents()]); }
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
