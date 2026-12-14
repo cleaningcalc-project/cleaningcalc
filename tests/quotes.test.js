@@ -75,10 +75,14 @@ test("sharing creates an unguessable customer URL and stores only its token hash
   assert.equal(body.validDays, 7);
   const insert = db.writes.find((item) => item.sql.includes("INSERT INTO public_quote_links"));
   assert.ok(insert);
-  assert.equal(insert.values[1], COMPANY);
-  assert.equal(insert.values[2], CALCULATION);
-  assert.notEqual(insert.values[3], new URL(body.url).searchParams.get("t"));
-  assert.equal(insert.values[4], body.expiresAt);
+  assert.equal(insert.values[4], CALCULATION);
+  assert.equal(insert.values[5], COMPANY);
+  assert.equal(insert.values[6], USER.id);
+  assert.notEqual(insert.values[1], new URL(body.url).searchParams.get("t"));
+  assert.equal(insert.values[2], body.expiresAt);
+  assert.match(insert.sql, /JOIN company_memberships/);
+  assert.match(insert.sql, /m\.is_active = 1/);
+  assert.match(insert.sql, /m\.role IN \('owner', 'administrator', 'manager'\)/);
 });
 
 test("only owner, administrator and manager roles can create public quote links", async () => {
@@ -172,7 +176,10 @@ test("quote link revocation is company-scoped and manager-only", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, revoked: true });
   const update = db.writes.find((item) => item.sql.includes("UPDATE public_quote_links"));
-  assert.deepEqual(update.values, ["link-1", COMPANY]);
+  assert.deepEqual(update.values, ["link-1", COMPANY, USER.id]);
+  assert.match(update.sql, /EXISTS/);
+  assert.match(update.sql, /m\.is_active = 1/);
+  assert.match(update.sql, /m\.role IN \('owner', 'administrator', 'manager'\)/);
 });
 
 test("revoking a link that is missing or belongs to another company is not reported as success", async () => {
