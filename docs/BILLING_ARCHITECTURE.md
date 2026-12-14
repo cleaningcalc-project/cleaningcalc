@@ -111,7 +111,7 @@ Do not integrate a provider or create a merchant account based only on technical
 - Runtime server-side order entitlement enforcement is implemented: active/trialing subscriptions are checked before order creation, order quotas are counted on the server, and expired/ineligible subscriptions cannot create orders through direct API calls. Companies without a subscription remain temporarily grandfathered during rollout.
 - Employee seat limits are enforced when invitations are created and accepted. Unexpired pending invitations reserve seats, and the invitation INSERT rechecks the cap atomically to prevent concurrent overbooking.
 - A read-only subscription overview API is available to owners/administrators and reports plan, status and usage; executors are denied access.
-- Checkout, signed webhooks, invoices and a customer-facing billing UI are not implemented.
+- Checkout, signed webhooks, invoices and automated plan changes are not implemented. The cabinet currently provides read-only subscription and plan information.
 
 ## Current decision
 
