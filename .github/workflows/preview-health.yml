@@ -1,9 +1,6 @@
 name: Preview D1 smoke test
 
 on:
-  push:
-    branches:
-      - feature/saas-foundation
   pull_request:
     branches:
       - main
@@ -20,9 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Wait for Cloudflare Pages Preview and verify D1
+      - name: Wait for release candidate Preview and verify D1
         env:
-          PREVIEW_URL: https://feature-saas-foundation.cleaningcalc.pages.dev
+          PREVIEW_URL: https://integration-saas-release-can.cleaningcalc.pages.dev
         run: |
           for attempt in $(seq 1 60); do
             http_code=$(curl --silent --show-error --max-time 10 \
@@ -33,12 +30,12 @@ jobs:
             if [ "$http_code" = "200" ] &&
                printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' &&
                printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
-              echo "Preview D1 schema health check passed: $body"
+              echo "Release candidate Preview D1 health check passed: $body"
               break
             fi
 
             if [ "$attempt" = "60" ]; then
-              echo "Preview D1 did not become healthy within 10 minutes."
+              echo "Release candidate Preview D1 did not become healthy within 10 minutes."
               exit 1
             fi
             echo "Attempt $attempt/60: HTTP $http_code; response: $body"
@@ -47,7 +44,7 @@ jobs:
 
       - name: Verify authentication page and API routing
         env:
-          PREVIEW_URL: https://feature-saas-foundation.cleaningcalc.pages.dev
+          PREVIEW_URL: https://integration-saas-release-can.cleaningcalc.pages.dev
         run: |
           page_code=$(curl --location --silent --show-error --max-time 15 \
             --output /tmp/auth.html --write-out '%{http_code}' \
@@ -85,4 +82,4 @@ jobs:
             exit 1
           fi
 
-          echo "Auth page and unauthenticated API routing passed."
+          echo "Release candidate Preview auth and calculator smoke checks passed."
