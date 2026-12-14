@@ -34,7 +34,7 @@ SaaS-платформа для клининговых компаний: расч
 3. Запускать локально: `npm run check`.
 4. Для PR #17 дождаться успешных GitHub Actions: `validate`, `checks`, `browser-e2e`, `Cloudflare Pages`, `preview-health`, `live-preview-auth-lifecycle`, `live-preview-quote-lifecycle` и `d1-backup-restore-rehearsal`.
 5. Browser E2E проверяет гостевой калькулятор и безопасное отображение публичной сметы; отдельные live Preview jobs проверяют реальный D1 lifecycle смет, auth/reset/invitation verification и часть tenant/role boundaries. Эти проверки не заменяют полный тест всех API и реальную доставку email.
-6. Документы: [Cloudflare setup](docs/CLOUDFLARE_SETUP.md), [security readiness](docs/SECURITY_READINESS.md), [D1 recovery runbook](docs/RECOVERY_RUNBOOK.md).
+6. Документы: [Cloudflare setup](docs/CLOUDFLARE_SETUP.md), [security readiness](docs/SECURITY_READINESS.md), [D1 recovery runbook](docs/RECOVERY_RUNBOOK.md), [SaaS billing architecture](docs/BILLING_ARCHITECTURE.md).
 
 ## Критические ограничения
 
@@ -51,6 +51,7 @@ SaaS-платформа для клининговых компаний: расч
 3. Утвердить RPO/RTO, подтвердить Time Travel eligibility/retention Production D1 и решить вопрос о независимом export archive. Синтетическая D1 export/restore репетиция уже прошла; runbook подготовлен, Production restore не выполнялся.
 4. Завершить end-to-end проверку реальной регистрации, доставки писем, resend и приглашений через Resend, а также более широкой матрицы API для нескольких компаний, заказов и платежей. Live Preview уже покрывает проверку токенов, reset/login/logout, приглашённого manager и quote permissions.
 5. Утвердить совместимый с Workers KDF на приемлемых параметрах: PBKDF2 100 000 остаётся временным компромиссом ниже рекомендуемого OWASP уровня.
-6. Проверить права, конфигурацию и готовность Production отдельно от Preview.
+6. Утвердить тарифы, лимиты и платёжного провайдера; SaaS-подписки и рекуррентные платежи пока не реализованы. См. [docs/BILLING_ARCHITECTURE.md](docs/BILLING_ARCHITECTURE.md).
+7. Проверить права, конфигурацию и готовность Production отдельно от Preview.
 
 Успешные автоматические проверки не снимают эти ограничения автоматически.
