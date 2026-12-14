@@ -344,3 +344,16 @@ Cloudflare's current D1 data-location documentation lists EU, US and FedRAMP as 
 Until this gate is closed, treat the current Cloudflare D1 stack as Preview/development infrastructure only for the Russian market. Do not onboard real Russian customer personal data into it. The likely technical direction is to move the primary database and PII-processing API to a verified Russian data center, then review any CDN, edge, email, logging, analytics and backup data flows. This is not an approved migration; no paid hosting resource or Production change has been made.
 
 Technical/legal assessment: see [docs/RUSSIAN_PERSONAL_DATA_COMPLIANCE.md](RUSSIAN_PERSONAL_DATA_COMPLIANCE.md). References: [152-FZ Article 18](https://www.consultant.ru/document/Cons_doc_LAW_61801/cbf4e15b7c330f9372e876cdf2bc928bad7950ef/), [Cloudflare D1 data location](https://developers.cloudflare.com/d1/configuration/data-location/), [Cloudflare Workers Regional Services](https://developers.cloudflare.com/data-localization/how-to/workers/).
+
+
+## Russian hosting migration and product launch gates — 2026-12-15
+
+A preliminary Russian hosting shortlist and migration architecture are documented in [docs/RUSSIAN_HOSTING_MIGRATION_PLAN.md](RUSSIAN_HOSTING_MIGRATION_PLAN.md). No provider has been selected, no hosting account/server has been purchased, and no data has been migrated. The shortlist is indicative only; the physical location of primary storage, backups, logs and support records must be confirmed in writing before any provider is approved. The current budget target is 1,500 ₽/month including hosting; independent backup storage must not be silently omitted if it exceeds the budget.
+
+The initial migration proposal preserves SQLite-compatible SQL and the existing Pages Functions handler logic behind a Node.js 22 runtime and a D1-compatible adapter. This is a proposed low-refactor pilot architecture, not implemented code. Adapter correctness must specifically preserve D1 atomic batch behavior, changes() semantics, foreign keys, unique indexes and immutable ledger/snapshot triggers. PostgreSQL remains a later scale option requiring a deliberate SQL/data-access migration.
+
+A Russian-market marketing page is now available at /landing.html, with a registration CTA that resolves to the canonical Pages /auth?mode=register route. Browser E2E validates the 390px mobile layout and registration-tab behavior; the latest commit's CI result must be checked before treating the test as green.
+
+SaaS subscription billing is not implemented. Existing order payments are a separate operational ledger for cleaning companies, not subscription payments to this SaaS. Plan prices, entitlements, seller legal status and payment provider remain unapproved; see [docs/BILLING_ARCHITECTURE.md](BILLING_ARCHITECTURE.md).
+
+The localization gate remains open: do not onboard real Russian customer personal data into the current Cloudflare D1 environment. The Russian-hosted target, provider terms, legal review, real email delivery, stronger password KDF and wider API role matrix remain release blockers. PR #17 stays draft; no Production resources, DNS, secrets or billing have been changed.
