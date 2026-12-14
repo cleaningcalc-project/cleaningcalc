@@ -16,7 +16,8 @@ const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
 const sourceName = `cc-backup-src-${suffix}`;
 const restoreName = `cc-backup-restore-${suffix}`;
 const workDir = join(tmpdir(), `cleaningcalc-d1-restore-${suffix}`);
-const dumpPath = join(workDir, "preview-fixture-backup.sql");
+const schemaPath = join(workDir, "preview-fixture-schema.sql");
+const dataPath = join(workDir, "preview-fixture-data.sql");
 const sourceConfigPath = resolve(`.wrangler-backup-source-${suffix}.jsonc`);
 const restoreConfigPath = resolve(`.wrangler-backup-restore-${suffix}.jsonc`);
 const migrationsDir = resolve("migrations");
@@ -190,11 +191,16 @@ try {
   wrangler(["d1", "migrations", "apply", "DB", "--remote", "--force", "--config", sourceConfigPath]);
   wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", sourceConfigPath, "--command", seedSql]);
 
-  wrangler(["d1", "export", "DB", "--remote", "--skip-confirmation", "--config", sourceConfigPath, "--output", dumpPath]);
-  const dumpSize = statSync(dumpPath).size;
-  assert.ok(dumpSize > 0, "D1 export file must not be empty");
+  // Export schema and data separately so all referenced unique indexes exist
+  // before D1 imports rows into tables with composite foreign keys.
+  wrangler(["d1", "export", "DB", "--remote", "--skip-confirmation", "--no-data", "--config", sourceConfigPath, "--output", schemaPath]);
+  wrangler(["d1", "export", "DB", "--remote", "--skip-confirmation", "--no-schema", "--config", sourceConfigPath, "--output", dataPath]);
+  const dumpSize = statSync(schemaPath).size + statSync(dataPath).size;
+  assert.ok(statSync(schemaPath).size > 0, "D1 schema export must not be empty");
+  assert.ok(statSync(dataPath).size > 0, "D1 data export must not be empty");
 
-  wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", restoreConfigPath, "--file", dumpPath]);
+  wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", restoreConfigPath, "--file", schemaPath]);
+  wrangler(["d1", "execute", "DB", "--remote", "--yes", "--config", restoreConfigPath, "--file", dataPath]);
 
   const sourceSnapshot = dataSnapshot(sourceConfigPath);
   const restoredSnapshot = dataSnapshot(restoreConfigPath);
