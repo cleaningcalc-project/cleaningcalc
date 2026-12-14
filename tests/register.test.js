@@ -154,14 +154,12 @@ test("invalid invitation never creates an account or sends email", async () => {
   globalThis.fetch = async () => { sent = true; throw new Error("unexpected mail"); };
   try {
     const response = await register({
-      request: {
-        ...request({
-          email: "worker@example.test",
-          fullName: "Worker Example",
-          password: "another-long-password",
-          invitationToken: "i".repeat(40),
-        }),
-      },
+      request: request({
+        email: "worker@example.test",
+        fullName: "Worker Example",
+        password: "another-long-password",
+        invitationToken: "i".repeat(40),
+      }),
       env: { ...env, DB: db },
     });
     assert.equal(response.status, 400);
