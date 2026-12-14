@@ -1591,6 +1591,43 @@ async function loadCloudSubscription(){
   box.append(note);
  }
 }
+async function loadCloudPlanCatalog(){
+ const box=$('billingOverview');
+ if(!box||!cloudMode||!['owner','administrator'].includes(currentRole))return;
+ try{
+  const data=await apiRequest('/api/subscription/plans?companyId='+encodeURIComponent(currentCompanyId));
+  const heading=document.createElement('h3');heading.textContent='Доступные тарифы';heading.style.margin='18px 0 4px';
+  box.append(heading);
+  if(!data.plans?.length){
+   const empty=document.createElement('div');empty.className='empty';
+   empty.textContent='Тарифные планы пока не опубликованы. Действующий доступ компании не меняется.';
+   box.append(empty);return;
+  }
+  const featureNames={quotes:'Публичные ссылки на сметы',team:'Командная работа',finance:'Финансовая аналитика',calendar:'Календарь заказов',exports:'Экспорт данных',priority_support:'Приоритетная поддержка'};
+  data.plans.forEach(plan=>{
+   const row=document.createElement('div');row.className='record';row.style.alignItems='flex-start';
+   const details=document.createElement('div');details.style.minWidth='0';
+   const title=document.createElement('strong');title.textContent=plan.displayName||plan.code;
+   const limits=document.createElement('small');
+   limits.textContent='Сотрудники: '+(plan.maxActiveSeats==null?'без лимита':plan.maxActiveSeats)+' · Заказы: '+(plan.maxOrdersPerPeriod==null?'без лимита':plan.maxOrdersPerPeriod)+' за период';
+   const features=document.createElement('small');
+   const enabled=Object.keys(plan.features||{}).filter(key=>plan.features[key]===true).map(key=>featureNames[key]||key);
+   features.textContent=enabled.length?enabled.join(' · '):'Базовые возможности';
+   details.append(title,limits,features);
+   const price=document.createElement('strong');
+   price.style.textAlign='right';price.style.whiteSpace='nowrap';
+   price.textContent=plan.priceMonthlyRub==null?'Цена уточняется':Number(plan.priceMonthlyRub).toLocaleString('ru-RU')+' ₽ / мес.';
+   row.append(details,price);box.append(row);
+  });
+  const note=document.createElement('div');note.className='notice';
+  note.textContent='Каталог тарифов доступен для ознакомления. Подключение тарифа и онлайн-оплата будут добавлены после интеграции платёжного провайдера.';
+  box.append(note);
+ }catch(error){
+  const note=document.createElement('div');note.className='notice';
+  note.textContent='Не удалось загрузить каталог тарифов: '+error.message;
+  box.append(note);
+ }
+}
 let teamLoadRequest=0;
 async function loadCloudTeam(){
  const requestId=++teamLoadRequest;
@@ -1725,7 +1762,7 @@ if(currentRole!=='executor'&&!companySettingsLoaded){
  $('save').disabled=true;
  if($('calculator').classList.contains('active'))showPage('orders');
 }
-if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription()]); }
+if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription(),loadCloudPlanCatalog()]); }
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
