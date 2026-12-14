@@ -7,8 +7,11 @@ const SESSION_SECONDS = 60 * 60 * 24 * 30;
 export const LEGACY_PASSWORD_ITERATIONS = 100000;
 export const STRONG_PASSWORD_ITERATIONS = 600000;
 
-export function configuredPasswordIterations(_env) {
-  return LEGACY_PASSWORD_ITERATIONS;
+export function configuredPasswordIterations(env) {
+  // The standalone Node.js runtime is not subject to Cloudflare Workers' PBKDF2
+  // ceiling. Use the stronger factor there while preserving the deployed Workers
+  // format until those accounts migrate through a successful password reset/login.
+  return env?.NODE_RUNTIME === "1" ? STRONG_PASSWORD_ITERATIONS : LEGACY_PASSWORD_ITERATIONS;
 }
 
 export function json(data, status = 200, extraHeaders = {}) {
