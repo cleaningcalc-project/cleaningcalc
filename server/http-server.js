@@ -75,7 +75,7 @@ async function readBody(req) {
 async function serveStatic(pathname, res, method) {
   // The dispatcher already decoded and validated the pathname. Decoding again would turn
   // double-encoded traversal sequences into path segments.
-  let relative = pathname === "/" ? "index.html" : pathname.replace(/^\\/+/, "");
+    let relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
   if (!relative || relative.includes("\\") || relative.split("/").some(part => part.startsWith("."))) {
     send(res, 404, "Not found");
     return;
