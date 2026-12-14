@@ -33,10 +33,10 @@ test("600,000-iteration hashes verify while legacy 100,000-iteration hashes rema
   assert.equal(await verifyPassword("wrong-password", strong), false);
 });
 
-test("strong work factor is opt-in and accepts only the approved value", () => {
+test("hosted Workers always use the supported PBKDF2 ceiling even if a stronger env value is set", () => {
   assert.equal(configuredPasswordIterations({}), 100000);
   assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "100000" }), 100000);
-  assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "600000" }), 600000);
+  assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "600000" }), 100000);
   assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "999999" }), 100000);
 });
 
