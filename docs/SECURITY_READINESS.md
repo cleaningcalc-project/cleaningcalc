@@ -209,3 +209,21 @@ The release candidate branch is `integration/saas-release-candidate`; PR #17 tar
 The Preview health workflow now targets the release-candidate Preview alias `https://integration-saas-release-can.cleaningcalc.pages.dev`, rather than the obsolete `feature-saas-foundation` alias. This check confirms the expected Preview health response, authentication page and calculator route. Browser E2E covers guest calculator pricing/window quantity and public quote rendering/expired-link UI; the quote API in browser E2E is stubbed, so this is not a full live-D1 quote lifecycle test.
 
 The checks above are commit-specific automated evidence. They do not prove live email delivery, a successful backup restore, Production readiness, or sufficient password-hash work factor. The release gates in this document remain open. No Production merge, deployment, binding change or Production data operation was performed.
+
+## Current release-candidate status — 2026-12-14
+
+The active release candidate is PR #17, branch `integration/saas-release-candidate`. The current head after the Preview URL alignment is `c21bbd203ccdcd519fb1f2c34573f8d1f0cfdceb`. All five required checks on this exact commit completed successfully: Cloudflare Pages, validate, browser-e2e, preview-health and checks. The browser suite passes against the current release-candidate Preview alias:
+
+`https://integration-saas-release-can.cleaningcalc.pages.dev`
+
+The quote browser tests still stub the public quote API response. They verify safe rendering and the unavailable-link UI, but do not exercise live quote creation, D1 token lookup, expiry or revocation end to end. The SQL schema tests and API unit tests provide additional coverage, not a substitute for that live Preview flow.
+
+The following release gates remain open and must not be described as completed:
+- Password KDF: current PBKDF2-HMAC-SHA-256 work factor is 100,000, below the desired OWASP baseline. No approved Workers-compatible Argon2id implementation has yet passed the required deployed-runtime benchmark.
+- Email: repository records conflict about the sender's verification/testing status. A controlled end-to-end verification email has not been evidenced in this release record.
+- Recovery: no isolated D1 backup restore rehearsal or documented RPO/RTO evidence is recorded.
+- Account lifecycle and tenant isolation: full authenticated Preview testing across registration, verification, invitations, recovery, multiple companies and all roles remains outstanding.
+- Quote lifecycle: real Preview D1 creation, public retrieval, expiry and revoke test remains outstanding.
+
+Workflow scope note: PR validation checks and Preview deployment are distinct from the historical branch-push migration workflow. Do not infer that a migration or deployment ran merely because a PR check passed; inspect the specific run and its target. The current candidate remains a draft. No merge to `main`, Production deployment, Production D1 migration, billing change, secret change or real-customer-data operation is authorized by these checks.
+
