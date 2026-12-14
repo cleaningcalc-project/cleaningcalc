@@ -1,4 +1,5 @@
 import { json, sameOrigin, readJson, getSession, sha256, rateLimit } from "../_lib/auth.js";
+import { checkInvitationAcceptanceEntitlement } from "../_lib/entitlements.js";
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
@@ -29,6 +30,12 @@ export async function onRequestPost({ request, env }) {
   ).bind(tokenHash, user.email).first();
 
   if (!invitation) return json({ error: "invitation_invalid_or_expired" }, 400);
+
+  const seatEntitlement = await checkInvitationAcceptanceEntitlement(env.DB, invitation.company_id);
+  if (!seatEntitlement.allowed) {
+    const status = seatEntitlement.reason === "seat_limit_reached" ? 409 : 403;
+    return json({ error: seatEntitlement.reason, ...(seatEntitlement.limit === undefined ? {} : { limit: seatEntitlement.limit }) }, status);
+  }
 
   const results = await env.DB.batch([
     env.DB.prepare(
