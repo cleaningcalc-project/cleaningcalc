@@ -38,6 +38,9 @@ test("hosted Workers always use the supported PBKDF2 ceiling even if a stronger 
   assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "100000" }), 100000);
   assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "600000" }), 100000);
   assert.equal(configuredPasswordIterations({ PASSWORD_HASH_ITERATIONS: "999999" }), 100000);
+  assert.equal(configuredPasswordIterations({ NODE_RUNTIME: "1" }), 600000);
+  assert.equal(configuredPasswordIterations({ NODE_RUNTIME: "1", PASSWORD_HASH_ITERATIONS: "100000" }), 600000);
+  assert.equal(configuredPasswordIterations({ NODE_RUNTIME: "true" }), 100000);
 });
 
 test("password verification rejects non-canonical base64url pad bits", async () => {
