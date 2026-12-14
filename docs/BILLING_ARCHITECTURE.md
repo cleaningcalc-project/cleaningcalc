@@ -99,7 +99,7 @@ Supported normalized event types are activation, renewal, payment failure, cance
 
 ## Server-priced plan quote
 
-The authenticated endpoint `POST /api/subscription/quote` returns an informational monthly or yearly quote for an active plan. It checks owner/administrator membership, reads the price from the server-owned plan catalog, ignores any client-supplied amount, and refuses inactive plans, missing prices or non-RUB currency. It does not create a checkout session, lock a price, start a subscription or initiate a payment. The eventual provider checkout must independently re-read and validate the plan price immediately before creating a provider session.
+The authenticated endpoint `POST /api/subscription/quote` returns an informational monthly or yearly quote for an active plan. The owner cabinet now exposes monthly/yearly quote actions for published prices and clearly labels the result as informational only. It checks owner/administrator membership, reads the price from the server-owned plan catalog, ignores any client-supplied amount, and refuses inactive plans, missing prices or non-RUB currency. It does not create a checkout session, lock a price, start a subscription or initiate a payment. The eventual provider checkout must independently re-read and validate the plan price immediately before creating a provider session.
 
 ## Payment-provider decision
 
