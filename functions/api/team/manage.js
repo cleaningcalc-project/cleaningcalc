@@ -86,7 +86,9 @@ export async function onRequestPost({ request, env }) {
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                              AND actor_m.is_active = 1
                              AND (actor_m.role = 'owner' OR
-                                  (actor_m.role = 'administrator' AND ? != 'administrator'))
+                                  (actor_m.role = 'administrator'
+                                   AND company_memberships.role IN ('manager', 'executor')
+                                   AND ? != 'administrator'))
           )`
       ).bind(role, companyId, targetUserId, target.role, companyId, user.id, role));
       const results = await env.DB.batch(statements);
