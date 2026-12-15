@@ -251,7 +251,7 @@ test("a calculation can link an existing customer in the same company without cr
   assert.match(db.batches[0][0].sql, /INSERT INTO calculations/);
   assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);
   assert.deepEqual(db.batches[0][0].values.slice(-5), [COMPANY, USER.id, customer.id, customer.id, COMPANY]);
-  assert.match(db.batches[0][0].sql, /linked_customer\\.company_id = \\?/);
+  assert.match(db.batches[0][0].sql, /linked_customer\.company_id = \?/);
   assert.equal(db.batches[0][0].values[3], customer.id);
   assert.deepEqual(db.batches[0][0].values.slice(14, 17), [
     customer.name, customer.phone, customer.city,
@@ -348,7 +348,7 @@ test("calculation INSERT revalidates existing customer ownership in the same SQL
   });
   assert.equal(response.status, 201);
   const insert = db.batches[0][0];
-  assert.match(insert.sql, /linked_customer\\.id = \\?/);
-  assert.match(insert.sql, /linked_customer\\.company_id = \\?/);
+  assert.match(insert.sql, /linked_customer\.id = \?/);
+  assert.match(insert.sql, /linked_customer\.company_id = \?/);
   assert.deepEqual(insert.values.slice(-5), [COMPANY, USER.id, customer.id, customer.id, COMPANY]);
 });
