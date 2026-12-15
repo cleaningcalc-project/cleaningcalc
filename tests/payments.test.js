@@ -49,7 +49,7 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(body.summary.grossReceivedAmount, 15000);
   assert.equal(body.summary.reversedAmount, 2500);
   assert.equal(body.summary.reversalCount, 1);
-  assert.equal(body.summary.netCashFlowAmount, 12500);
+  assert.equal(body.summary.netReceiptsAfterReversals, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
   assert.equal(db.batches.length, 1);
@@ -69,7 +69,7 @@ test("monthly cash flow dates reversals by reversal time, not original payment t
   const body = await response.json();
   assert.equal(body.summary.grossReceivedAmount, 15000);
   assert.equal(body.summary.reversedAmount, 2500);
-  assert.equal(body.summary.netCashFlowAmount, 12500);
+  assert.equal(body.summary.netReceiptsAfterReversals, 12500);
   const reversalQuery = db.batches[0][5];
   assert.match(reversalQuery.sql, /r\.reversed_at >= \? AND r\.reversed_at < \?/);
   assert.deepEqual(reversalQuery.boundValues(), [COMPANY, 1796083200, 1798761600]);
