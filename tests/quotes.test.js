@@ -201,7 +201,7 @@ test("quote link listing revalidates the active manager role inside the read que
     env: { DB: db },
   });
   assert.equal(response.status, 200);
-  assert.match(db.reads[0].sql, /EXISTS \(SELECT 1 FROM company_memberships actor_membership/);
+  assert.match(db.reads[0].sql, /EXISTS\s*\(\s*SELECT 1 FROM company_memberships actor_membership/);
   assert.deepEqual(db.reads[0].values, [COMPANY, USER.id, "administrator"]);
 });
 
