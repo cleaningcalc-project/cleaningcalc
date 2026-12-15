@@ -240,7 +240,7 @@ test("listing quote links rechecks active manager membership in the data query",
   assert.equal(response.status, 200);
   const query = db.reads.find(item => item.sql.includes("FROM public_quote_links q"));
   assert.ok(query);
-  assert.match(query.sql, /actor_m\\.is_active = 1/);
-  assert.match(query.sql, /actor_m\\.role IN \\('owner', 'administrator', 'manager'\\)/);
+  assert.match(query.sql, /actor_m\.is_active = 1/);
+  assert.match(query.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(query.values, [COMPANY, USER.id]);
 });
