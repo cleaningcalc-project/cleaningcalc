@@ -178,7 +178,7 @@ test("unknown membership roles cannot manage company team", async () => {
   assert.equal(db.calls.some(call => /^(UPDATE company_memberships|DELETE FROM invitations|DELETE FROM users)/.test(call.sql)), false);
 });
 
-test("team management is rate limited per account across different source IPs", async () => {
+test("team management enforces an independent per-account rate limit", async () => {
  const db=makeDb({rateLimitAttempts:[1,61]});
  const response=await onRequestPost({
   request:req({action:"change_role",userId:"worker-1",role:"executor"}),
