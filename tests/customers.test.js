@@ -113,7 +113,7 @@ test("customer updates are scoped by both customer and company IDs", async () =>
     env: { DB: db },
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(db.calls[0].values, ["Updated", "+79990000000", "СПб", "customer-1", COMPANY, USER.id]);
+  assert.deepEqual(db.calls[0].values, ["Updated", "+79990000000", "СПб", 0, null, 0, null, "customer-1", COMPANY, USER.id]);
   assert.match(db.calls[0].sql, /WHERE id = \? AND company_id = \?[\s\S]*actor_m\.is_active = 1/);
 });
 

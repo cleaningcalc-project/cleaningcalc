@@ -21,7 +21,7 @@ function fixture() {
 test("legacy rehearsal reconciles two tenants without persisting or logging contact fields", () => {
   const input = fixture();
   for (let i=0;i<2;i++) assert.deepEqual(rehearse(input), {
-    customers:2,quotes:1,orders:1,total:5300,staged:4,committed:false,customerProfilesNeedingArchive:1
+    customers:2,quotes:1,orders:1,total:5300,staged:4,committed:false,customerProfilesWithPrivateFields:1
   });
 });
 
