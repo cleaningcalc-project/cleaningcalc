@@ -102,7 +102,7 @@ test("manager can record a payment with an atomic outstanding-balance condition"
   assert.match(db.batches[0][0].sql, /o\.status != 'cancelled'/);
   assert.match(db.batches[0][0].sql, /LEFT JOIN order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /r\.id IS NULL/);
-  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000]);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, COMPANY, USER.id, 5000]);
 });
 
 test("a newly inserted payment is not incorrectly reported as an idempotent replay", async () => {
@@ -159,6 +159,23 @@ test("retrying the same payment key returns the original payment without a secon
   const body = await response.json();
   assert.equal(body.payment.id, "payment-original");
   assert.equal(body.replayed, true);
+});
+
+test("payment insertion rechecks active management membership in the atomic write", async () => {
+  const db = makeDb();
+  const response = await onRequestPost({
+    request: request("/api/payments", "POST", {
+      companyId: COMPANY, orderId: "order-1", amount: 5000,
+      paymentMethod: "transfer", note: "Аванс", idempotencyKey: "payment-request-123456",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  const insert = db.batches[0][0];
+  assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
+  assert.match(insert.sql, /actor_m\.is_active = 1/);
+  assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.deepEqual(insert.boundValues().slice(-3), [COMPANY, USER.id, 5000]);
 });
 
 test("retrying a payment that was subsequently reversed never reports it as active", async () => {
@@ -264,6 +281,23 @@ test("payment reversal rejects duplicate or foreign payment without modifying or
   }), env: { DB: db } });
   assert.equal(response.status, 409);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
+});
+
+test("payment reversal rechecks active management membership in its atomic insert", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb();
+  const response = await reversePayment({
+    request: request("/api/payments/reverse", "POST", {
+      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  const insert = db.batches[0][0];
+  assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
+  assert.match(insert.sql, /actor_m\.is_active = 1/);
+  assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.deepEqual(insert.boundValues().slice(-2), [COMPANY, USER.id]);
 });
 
 test("executors cannot record or reverse company payments", async () => {
