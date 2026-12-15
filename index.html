@@ -762,6 +762,10 @@ button:disabled,.btn:disabled{
 #customers .customer-edit-form label{color:#294369;font-size:14px}
 #customers textarea:focus-visible{outline:3px solid #b5d5ff;border-color:#1766dc}
 @media(max-width:800px){#customers textarea,#customers .customer-edit-form input{font-size:16px}}
+#useCustomerAddress{justify-self:start;align-self:flex-start;border:1px solid #c0d8fb;background:#edf5ff;color:#154f9f;font:inherit;font-weight:650;font-size:14px;border-radius:12px;padding:10px 14px;min-height:44px;cursor:pointer}
+#useCustomerAddress[hidden],#addressStatus:empty{display:none}
+#useCustomerAddress:disabled{opacity:.7;cursor:wait}
+#addressStatus{color:#405779;font-size:13px;line-height:1.45}
 </style>
 </head>
 <body>
@@ -981,7 +985,9 @@ button:disabled,.btn:disabled{
 <div class="card" id="orderCreateCard">
 <h2>Новый заказ</h2><p class="sub">Создайте заказ из выбранного клиента и текущего расчёта.</p>
 <div class="grid2">
-<div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения"></div>
+<div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения" autocomplete="off">
+<button type="button" id="useCustomerAddress" hidden>Подставить адрес клиента</button>
+<small id="addressStatus" role="status"></small></div>
 <div class="field"><label for="orderNotes">Комментарий для исполнителя</label><input id="orderNotes" maxlength="2000" placeholder="Детали и пожелания"></div>
 <div class="field"><label for="orderScheduledAt">Дата и время выполнения</label><input id="orderScheduledAt" type="datetime-local"></div>
 </div>
@@ -1592,8 +1598,64 @@ function renderOrders(orders){
  });
  filterOrderCards();
 }
+// Keep unsent order fields separate when switching clients within this page.
+const orderDrafts=new Map();
+let displayedCustomer=null,addressRequest=0,addressLoading=false;
+function orderFields(){
+ return {address:$('orderAddress').value,notes:$('orderNotes').value,scheduledAt:$('orderScheduledAt').value};
+}
+function writeOrderFields(draft={}){
+ $('orderAddress').value=draft.address||'';
+ $('orderNotes').value=draft.notes||'';
+ $('orderScheduledAt').value=draft.scheduledAt||'';
+}
+function syncAddressButton(){
+ addressLoading=false;
+ const button=$('useCustomerAddress');
+ button.hidden=!cloudMode||!selectedCustomerId||currentRole==='executor'||Boolean($('orderAddress').value.trim());
+ button.disabled=$('createOrder').disabled;
+}
+function syncOrderCustomer(){
+ addressRequest++;
+ if(displayedCustomer!==selectedCustomerId){
+  orderDrafts.set(displayedCustomer,orderFields());
+  displayedCustomer=selectedCustomerId;
+  writeOrderFields(orderDrafts.get(displayedCustomer));
+  $('orderCreateStatus').textContent='';
+ }
+ const customer=cloudCustomers.find(x=>x.id===selectedCustomerId);
+ $('orderCustomerLabel').textContent=selectedCustomerId
+  ?'Клиент: '+(customer?.name||customer?.phone||$('client').value||$('phone').value||'Без имени')
+  :'Клиент не выбран. Можно создать заказ без карточки клиента.';
+ $('addressStatus').textContent='';
+ syncAddressButton();
+}
+$('orderAddress').addEventListener('input',()=>{
+ addressRequest++;$('addressStatus').textContent='';syncAddressButton();
+});
+$('useCustomerAddress').addEventListener('click',async()=>{
+ const id=selectedCustomerId,companyId=currentCompanyId,field=$('orderAddress'),status=$('addressStatus');
+ if(!id||field.value.trim()||displayedCustomer!==id||$('createOrder').disabled)return;
+ const requestId=++addressRequest;
+ addressLoading=true;
+ $('useCustomerAddress').disabled=true;
+ status.textContent='Загружаем адрес…';
+ try{
+  const {customer}=await apiRequest('/api/customers?'+new URLSearchParams({companyId,addressFor:id}));
+  if(requestId!==addressRequest||id!==selectedCustomerId||companyId!==currentCompanyId||field.value.trim())return;
+  if(customer?.id!==id)throw new Error();
+  if(!customer.address){status.textContent='В карточке нет адреса. Введите его вручную.';return;}
+  field.value=customer.address;
+  status.textContent='Адрес из карточки добавлен. Его можно изменить для этого заказа.';
+ }catch{
+  if(requestId===addressRequest)status.textContent='Не удалось загрузить адрес. Введите его вручную или повторите попытку.';
+ }finally{if(requestId===addressRequest)syncAddressButton();}
+});
 async function createCloudOrder(){
+ if(addressLoading){toast('Дождитесь загрузки адреса или введите его вручную.');return;}
  const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Проверяем расчёт и создаём заказ...';
+ addressRequest++;$('addressStatus').textContent='';syncAddressButton();
+ const companyId=currentCompanyId,customerId=selectedCustomerId,draft=orderFields();
  const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
   const current=calc();
@@ -1606,19 +1668,21 @@ async function createCloudOrder(){
    localStorage.setItem(keyStorage,JSON.stringify(pending));
   }
   await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,customerId:selectedCustomerId||undefined,calculationId:pending.calculationId,idempotencyKey:pending.idempotencyKey,
-   address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value?Math.floor(new Date($('orderScheduledAt').value).getTime()/1000):null
+   companyId,customerId:customerId||undefined,calculationId:pending.calculationId,idempotencyKey:pending.idempotencyKey,
+   address:draft.address.trim(),notes:draft.notes.trim(),scheduledAt:draft.scheduledAt?Math.floor(new Date(draft.scheduledAt).getTime()/1000):null
   })});
   localStorage.removeItem(keyStorage);
-  $('orderCreateStatus').textContent='Заказ создан.';
-  $('orderAddress').value='';$('orderNotes').value='';$('orderScheduledAt').value='';
+  if(displayedCustomer===customerId){
+   $('orderCreateStatus').textContent='Заказ создан.';
+   if(JSON.stringify(orderFields())===JSON.stringify(draft))writeOrderFields();
+  }else if(JSON.stringify(orderDrafts.get(customerId))===JSON.stringify(draft))orderDrafts.delete(customerId);
   try{await loadCloudOrders();toast('Заказ создан');}
-  catch(refreshError){$('orderCreateStatus').textContent='Заказ создан. Не удалось обновить список: '+refreshError.message;}
+  catch(refreshError){if(displayedCustomer===customerId)$('orderCreateStatus').textContent='Заказ создан. Не удалось обновить список: '+refreshError.message;}
  }catch(error){
   if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage);
-  $('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;
+  if(displayedCustomer===customerId)$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;
  }
- finally{button.disabled=false;}
+ finally{button.disabled=false;syncAddressButton();}
 }
 function roleLabel(role){
  return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
@@ -2139,7 +2203,7 @@ if(name==='history')loadCloudQuoteLinks().catch(error=>toast('Ошибка за�
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
 if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
  if(name==='finance'&&cloudMode)loadFinance().catch(error=>toast('Ошибка финансового отчёта: '+error.message));
-if(name==='orders'&&selectedCustomerId){const customer=cloudCustomers.find(x=>x.id===selectedCustomerId);$('orderCustomerLabel').textContent=customer?'Клиент: '+(customer.name||customer.phone||'Без имени'):'Выбранная карточка клиента';}
+if(name==='orders')syncOrderCustomer();
 window.scrollTo({top:0,behavior:'smooth'});
 }
 
