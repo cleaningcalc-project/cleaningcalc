@@ -26,6 +26,19 @@ function cleanText(value, max) {
 function validId(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 64;
 }
+function actorMembershipGuard(role) {
+  if (role === "executor") {
+    return {
+      sql: " AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role = 'executor')",
+      values: (companyId, userId) => [userId],
+    };
+  }
+  return {
+    sql: " AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))",
+    values: (companyId, userId) => [userId],
+  };
+}
+
 function event(db, companyId, orderId, actorId, type, oldValue, newValue) {
   // The preceding conditional UPDATE is the source of truth. changes() prevents
   // a stale concurrent request from appending an event when its UPDATE lost the race.
@@ -257,8 +270,8 @@ export async function onRequestPatch({ request, env }) {
     const nextStatus = assignedTo ? "assigned" : "new";
     stateChangeIndex = statements.length;
     statements.push(env.DB.prepare(
-      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? AND (? IS NULL OR EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = orders.company_id AND m.user_id = ? AND m.is_active = 1 AND m.role = 'executor'))"
-    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo, assignedTo, assignedTo));
+      "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? AND (? IS NULL OR EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = orders.company_id AND m.user_id = ? AND m.is_active = 1 AND m.role = 'executor')) AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))"
+    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo, assignedTo, assignedTo, auth.user.id));
     writeStatus = nextStatus;
     writeAssignedTo = assignedTo;
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, assignedTo));
@@ -287,8 +300,8 @@ export async function onRequestPatch({ request, env }) {
       // Reopening an order into the unassigned queue must not leave a stale executor link.
       stateChangeIndex = statements.length;
       statements.push(env.DB.prepare(
-        "UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
-      ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
+        `UPDATE orders SET status = ?, assigned_to = NULL, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?${actorMembershipGuard(auth.role).sql}${statements.length ? " AND changes() = 1" : ""}`
+      ).bind(body.status, orderId, companyId, current.status, current.assignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id)));
       writeStatus = body.status;
       writeAssignedTo = null;
       statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, null));
@@ -298,8 +311,8 @@ export async function onRequestPatch({ request, env }) {
         ? " AND NOT EXISTS (SELECT 1 FROM order_payments p LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id WHERE p.company_id = orders.company_id AND p.order_id = orders.id AND r.id IS NULL)"
         : "";
       statements.push(env.DB.prepare(
-        `UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? ${paymentGuard}`
-      ).bind(body.status, orderId, companyId, current.status, current.assignedTo));
+        `UPDATE orders SET status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? ${paymentGuard}${actorMembershipGuard(auth.role).sql}${statements.length ? " AND changes() = 1" : ""}`
+      ).bind(body.status, orderId, companyId, current.status, current.assignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id)));
       writeStatus = body.status;
     }
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "status_changed", current.status, body.status));
@@ -310,8 +323,8 @@ export async function onRequestPatch({ request, env }) {
     if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
     guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
-      "UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
-    ).bind(scheduledAt, orderId, companyId, writeStatus, writeAssignedTo));
+      `UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?${actorMembershipGuard(auth.role).sql}${statements.length ? " AND changes() = 1" : ""}`
+    ).bind(scheduledAt, orderId, companyId, writeStatus, writeAssignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id)));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", current.scheduledAt == null ? null : String(current.scheduledAt), scheduledAt == null ? null : String(scheduledAt)));
   }
   if (body.address !== undefined || body.notes !== undefined) {
@@ -321,8 +334,8 @@ export async function onRequestPatch({ request, env }) {
     if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
     guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
-      "UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?"
-    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId, writeStatus, writeAssignedTo));
+      `UPDATE orders SET address = CASE WHEN ? = 1 THEN ? ELSE address END, notes = CASE WHEN ? = 1 THEN ? ELSE notes END, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?${actorMembershipGuard(auth.role).sql}${statements.length ? " AND changes() = 1" : ""}`
+    ).bind(body.address === undefined ? 0 : 1, address, body.notes === undefined ? 0 : 1, notes, orderId, companyId, writeStatus, writeAssignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id)));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", null, "details"));
   }
   if (!statements.length) return json({ ok: true, unchanged: true });
