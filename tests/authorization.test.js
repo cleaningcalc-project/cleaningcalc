@@ -464,3 +464,31 @@ test("order event history is tenant-scoped and executor-scoped", async () => {
   });
   assert.equal(assignedExecutorOrder.status, 200);
 });
+
+
+import { onRequestGet as getSubscriptionEvents } from "../functions/api/subscription/events.js";
+
+test("subscription event history is restricted to owner and administrator", async () => {
+  for (const role of ["owner", "administrator"]) {
+    const response = await getSubscriptionEvents({
+      request: request(`/api/subscription/events?companyId=${COMPANY}`),
+      env: { DB: billingDb(role) },
+    });
+    assert.equal(response.status, 200, `${role} may inspect billing event history`);
+  }
+  for (const role of ["manager", "executor", "unexpected-role"]) {
+    const response = await getSubscriptionEvents({
+      request: request(`/api/subscription/events?companyId=${COMPANY}`),
+      env: { DB: billingDb(role) },
+    });
+    assert.equal(response.status, 403, `${role} must not inspect billing event history`);
+  }
+});
+
+test("subscription event history cannot cross company boundaries", async () => {
+  const response = await getSubscriptionEvents({
+    request: request("/api/subscription/events?companyId=another-company"),
+    env: { DB: billingDb("owner", COMPANY) },
+  });
+  assert.equal(response.status, 403);
+});
