@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { createAppServer } from "../server/http-server.js";
+import { createAppServer, resolveRequestUrl } from "../server/http-server.js";
 import { openSqliteD1Database } from "../server/d1-adapter.js";
 
 async function withServer(run) {
@@ -165,4 +165,22 @@ test("production server startup fails before listening without trusted canonical
   assert.throws(() => startServer({
     env: { NODE_ENV: "production", HOST: "127.0.0.1", PORT: "0" },
   }), /canonical HTTPS/);
+});
+
+test("Node runtime rejects absolute-form and network-path request targets", () => {
+  assert.equal(resolveRequestUrl("https://attacker.example/api/orders", "app.example.ru", "https://app.example.ru"), null);
+  assert.equal(resolveRequestUrl("//attacker.example/api/orders", "app.example.ru", "https://app.example.ru"), null);
+  assert.equal(resolveRequestUrl("*", "app.example.ru", "https://app.example.ru"), null);
+});
+
+test("Node runtime pins origin-form request URLs to the configured public origin", () => {
+  const url = resolveRequestUrl("/api/orders?companyId=company-1", "spoofed.example", "https://app.example.ru");
+  assert.equal(url.origin, "https://app.example.ru");
+  assert.equal(url.pathname, "/api/orders");
+  assert.equal(url.searchParams.get("companyId"), "company-1");
+});
+
+test("Node runtime uses Host only as a non-production fallback for origin-form targets", () => {
+  const url = resolveRequestUrl("/api/health", "localhost:3000");
+  assert.equal(url.origin, "http://localhost:3000");
 });
