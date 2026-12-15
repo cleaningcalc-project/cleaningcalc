@@ -53,6 +53,28 @@ export const API_ROUTES = new Map([
   ["/api/team/members", "../functions/api/team/members.js"],
 ]);
 
+
+function isCanonicalHttpsOrigin(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 2048 || value !== value.trim()) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password &&
+      url.pathname === "/" && !url.search && !url.hash && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+export function validateProductionOrigins(env = process.env) {
+  const publicOrigin = env.PUBLIC_ORIGIN;
+  const appOrigin = env.APP_ORIGIN;
+  if (!isCanonicalHttpsOrigin(publicOrigin) || !isCanonicalHttpsOrigin(appOrigin) ||
+      publicOrigin !== appOrigin) {
+    throw new Error("Production requires matching canonical HTTPS PUBLIC_ORIGIN and APP_ORIGIN values");
+  }
+  return publicOrigin;
+}
+
 function trustedClientIp(req) {
   const peer = req.socket.remoteAddress || "unknown";
   const normalizedPeer = peer.startsWith("::ffff:") ? peer.slice(7) : peer;
@@ -204,6 +226,7 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
 export function startServer(options = {}) {
   const env = options.env || process.env;
   const host = options.host || env.HOST || "127.0.0.1";
+  if (env.NODE_ENV === "production") validateProductionOrigins(env);
   const port = Number(options.port || env.PORT || 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be between 1 and 65535");
   const server = createAppServer({ ...options, env });
