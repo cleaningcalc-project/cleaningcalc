@@ -56,7 +56,7 @@ function fakeDb(role, companyId = COMPANY) {
     },
     async batch(statements) {
       batches.push(statements);
-      return [];
+      return statements.map(() => ({ success: true, meta: { changes: 1 } }));
     },
   };
 }
