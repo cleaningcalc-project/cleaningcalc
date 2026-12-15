@@ -117,6 +117,25 @@ test("retrying the same payment key returns the original payment without a secon
   assert.equal(body.replayed, true);
 });
 
+test("retrying a payment that was subsequently reversed never reports it as active", async () => {
+  const db = makeDb({ changes: 0, existingPayment: {
+    id: "payment-reversed", orderId: "order-1", amount: 5000,
+    paymentMethod: "transfer", note: "Аванс", receivedBy: USER.id,
+    reversedAt: 2000000000, reversalReason: "Duplicate payment",
+  } });
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    note: "Аванс", idempotencyKey: "payment-request-reversed-123",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "payment_already_reversed",
+    paymentId: "payment-reversed",
+    reversalReason: "Duplicate payment",
+  });
+  assert.match(db.batches[0][1].sql, /LEFT JOIN order_payment_reversals/);
+});
+
 test("reusing a payment idempotency key with different details is rejected", async () => {
   const db = makeDb({ changes: 0, existingPayment: {
     id: "payment-original", orderId: "order-1", amount: 5000, paymentMethod: "transfer",
