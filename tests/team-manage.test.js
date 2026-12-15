@@ -187,7 +187,7 @@ test("role grant SQL preserves owner-only administrator assignment after actor d
   const update = db.calls.find(call => call.sql.includes("UPDATE company_memberships SET role"));
   assert.ok(update);
   assert.match(update.sql, /actor_m\.role = 'owner'/);
-  assert.match(update.sql, /actor_m\.role = 'administrator' AND \? != 'administrator'/);
+  assert.match(update.sql, /actor_m\.role = 'administrator'[\s\S]*AND \? != 'administrator'/);
   assert.equal(update.values.at(-1), "administrator");
 });
 
@@ -217,4 +217,18 @@ test("administrator invitation cancellation rechecks invitation privilege in the
   assert.ok(cleanup);
   assert.match(cleanup.sql, /allowed_i\.role != 'administrator'/);
   assert.equal(cleanup.values.at(-3), "invite-1");
+});
+
+
+test("administrator role update atomically rechecks the target's current role", async () => {
+  const db = makeDb({ actorRole: "administrator", targetRole: "manager" });
+  const response = await onRequestPost({
+    request: req({ action: "change_role", userId: "worker-1", role: "executor" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const update = db.calls.find(call => call.sql.includes("UPDATE company_memberships SET role"));
+  assert.ok(update);
+  assert.match(update.sql, /company_memberships\.role IN \('manager', 'executor'\)/);
+  assert.match(update.sql, /actor_m\.role = 'administrator'/);
 });
