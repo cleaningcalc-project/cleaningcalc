@@ -124,3 +124,71 @@ test("invitation acceptance is blocked if reserved and active seats exceed the c
   assert.equal(db.batched.length, 0, "membership must not be written when plan seats are exceeded");
 });
 
+test("invitation acceptance rejects cross-origin requests before touching the database", async () => {
+  let touched = false;
+  const db = { prepare() { touched = true; throw new Error("database must not be queried"); } };
+  const crossOrigin = new Request("https://preview.example.test/api/team/accept", {
+    method: "POST",
+    headers: {
+      Origin: "https://attacker.example",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ token: "i".repeat(40) }),
+  });
+  const response = await acceptInvitation({ request: crossOrigin, env: { DB: db } });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "invalid_origin" });
+  assert.equal(touched, false);
+});
+
+test("invitation acceptance rejects requests without an authenticated session", async () => {
+  const db = {
+    prepare(sql) {
+      const statement = {
+        bind() { return statement; },
+        async first() {
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
+          if (sql.includes("FROM sessions s")) return null;
+          return null;
+        },
+      };
+      return statement;
+    },
+  };
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 401);
+});
+
+test("invitation acceptance rejects malformed tokens without querying invitations or writing memberships", async () => {
+  let invitationLookup = false;
+  const db = {
+    prepare(sql) {
+      let values = [];
+      const statement = {
+        bind(...args) { values = args; return statement; },
+        async first() {
+          if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
+          if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM invitations")) invitationLookup = true;
+          return null;
+        },
+      };
+      return statement;
+    },
+    async batch() { assert.fail("malformed invitation must not write memberships"); },
+  };
+  const malformed = new Request("https://preview.example.test/api/team/accept", {
+    method: "POST",
+    headers: {
+      Cookie: "__Host-ck_session=test-session",
+      Origin: "https://preview.example.test",
+      "CF-Connecting-IP": "192.0.2.90",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ token: "short" }),
+  });
+  const response = await acceptInvitation({ request: malformed, env: { DB: db } });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
+  assert.equal(invitationLookup, false);
+});
