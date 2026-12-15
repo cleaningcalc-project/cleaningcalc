@@ -10,7 +10,7 @@ The company finance dashboard is an operational ledger view. It is not a statuto
 - **Receipts after annulments**: gross receipts for the selected month minus annulments recorded in the selected month. This is a period-activity indicator; it can include annulments of payments received in earlier months and can therefore be negative.
 - **Outstanding balances**: order balances calculated from payment entries that have no annulment record. These are current operational balances, not a month-end historical snapshot.
 
-The legacy `summary.receivedAmount` field remains the sum of currently active (not annulled) payment entries by their original `paid_at` month for API compatibility. The dashboard uses the explicit gross, annulment, and period-adjusted fields instead.
+The legacy `summary.receivedAmount` field remains the sum of currently active (not annulled) payment entries by their original `paid_at` month for API compatibility. The dashboard uses the explicit gross, annulment, and period-adjusted fields instead. The employee report also reflects currently active payments by original receipt date, so a later annulment changes that employee's historical active-payment total. The order balances and order report are current operational balances at report time, not historical month-end snapshots.
 
 ## Annulment is not a refund
 
