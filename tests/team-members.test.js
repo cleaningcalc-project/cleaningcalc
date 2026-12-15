@@ -2,11 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { onRequestGet } from "../functions/api/team/members.js";
 const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
-function makeDb(role = "owner") {
- return { prepare(sql) {
+function makeDb(role = "owner", rateLimitAttempts = [1, 1]) {
+ const rateLimitBuckets=[];
+ let rateLimitReads=0;
+ return { rateLimitBuckets, prepare(sql) {
   let values=[];
   const stmt={bind(...args){values=args;return stmt;},
-   async first(){if(sql.includes("FROM sessions s"))return USER;if(sql.includes("FROM company_memberships")&&sql.includes("LIMIT 1"))return values[0]==="company-1"?{role}:null;return null;},
+   async first(){
+    if(sql.includes("FROM sessions s"))return USER;
+    if(sql.includes("SELECT attempts FROM auth_rate_limits")){rateLimitBuckets.push(values[0]);return {attempts:rateLimitAttempts[rateLimitReads++] ?? 1};}
+    if(sql.includes("FROM company_memberships")&&sql.includes("LIMIT 1"))return values[0]==="company-1"?{role}:null;
+    return null;
+   },
+   async run(){return {success:true,meta:{changes:1}};},
    async all(){if(sql.includes("JOIN users"))return {results:[{userId:"owner-1",email:"owner@example.test",role:"owner",joinedAt:1}]};if(sql.includes("FROM invitations"))return {results:[{id:"invite-1",email:"staff@example.test",role:"manager",invitedAt:2,expiresAt:9999999999}]};return {results:[]};}
   };return stmt;
  }};
@@ -31,4 +39,13 @@ test("team roster rejects missing company membership before querying members", a
  const database=makeDb();
  const response=await onRequestGet({request:req("other-company"),env:{DB:database}});
  assert.equal(response.status,403);
+});
+
+test("team roster enforces an independent per-account rate limit", async () => {
+ const db=makeDb("owner",[1,61]);
+ const response=await onRequestGet({request:req(),env:{DB:db}});
+ assert.equal(response.status,429);
+ assert.deepEqual(await response.json(),{error:"too_many_requests"});
+ assert.equal(db.rateLimitBuckets.length,2,"IP and account buckets must both be checked");
+ assert.notEqual(db.rateLimitBuckets[0],db.rateLimitBuckets[1],"account bucket must differ from IP bucket");
 });
