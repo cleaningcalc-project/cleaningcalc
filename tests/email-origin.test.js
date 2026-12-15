@@ -35,3 +35,7 @@ test("rejects non-HTTPS and non-canonical configured origins", () => {
 test("rejects malformed request URLs when no configured origin is available", () => {
   assert.equal(getEmailOrigin({ url: "not a URL" }), null);
 });
+
+test("rejects an oversized configured origin", () => {
+  assert.equal(getEmailOrigin(request(), { APP_ORIGIN: "https://" + "a".repeat(2050) + ".example" }), null);
+});
