@@ -143,7 +143,7 @@ export async function onRequestGet({ request, env }) {
     summary: { ...(summary || { receivedAmount: 0, paymentCount: 0 }),
       grossReceivedAmount, reversedAmount,
       reversalCount: Number(reversals.reversalCount || 0),
-      netCashFlowAmount: grossReceivedAmount - reversedAmount },
+      netReceiptsAfterReversals: grossReceivedAmount - reversedAmount },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
     payments: rows, balances, employeeReport, orderReport });
 }
