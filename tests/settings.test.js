@@ -22,7 +22,7 @@ function makeDb({ rates = '{"regular":90}', extras = '{"windows":350}', role = "
         async first() {
           calls.push({ sql, values });
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.startsWith("SELECT role FROM company_memberships")) return values[0] === COMPANY && values[1] === USER.id ? { role } : null;
+          if (sql.startsWith("SELECT role FROM company_memberships")) return values[0] === USER.id && values[1] === COMPANY ? { role } : null;
           if (sql.includes("FROM companies c")) return {
             id: COMPANY, name: "Test Cleaning", city: "СПб", phone: "+79990000000",
             rates, extras, validDays: 7,
