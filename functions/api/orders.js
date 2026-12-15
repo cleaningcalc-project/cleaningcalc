@@ -135,15 +135,58 @@ export async function onRequestPost({ request, env }) {
   const id = crypto.randomUUID();
   const priceAmount = Number(calculation.total_amount || 0);
   const statements = [
-    env.DB.prepare("INSERT INTO orders (id, company_id, customer_id, calculation_id, created_by, status, scheduled_at, address, notes, price_amount, idempotency_key) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?) ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING")
-      .bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey),
+    env.DB.prepare(
+      `INSERT INTO orders
+        (id, company_id, customer_id, calculation_id, created_by, status,
+         scheduled_at, address, notes, price_amount, idempotency_key)
+       SELECT ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?
+        WHERE NOT EXISTS (
+          SELECT 1 FROM company_subscriptions WHERE company_id = ?
+        )
+        OR EXISTS (
+          SELECT 1
+            FROM company_subscriptions s
+            JOIN subscription_plans p ON p.id = s.plan_id
+           WHERE s.company_id = ? AND p.is_active = 1
+             AND (
+               (s.status = 'trialing' AND s.trial_ends_at > unixepoch())
+               OR (s.status = 'active' AND
+                   (s.current_period_ends_at IS NULL OR s.current_period_ends_at > unixepoch()))
+               OR (s.status = 'past_due' AND s.current_period_ends_at > unixepoch())
+               OR (s.status = 'canceled' AND s.cancel_at_period_end = 1
+                   AND s.current_period_ends_at > unixepoch())
+             )
+             AND (
+               p.max_orders_per_period IS NULL
+               OR (
+                 SELECT COUNT(*) FROM orders existing
+                  WHERE existing.company_id = s.company_id
+                    AND existing.created_at >= COALESCE(
+                      s.current_period_started_at, s.trial_started_at, unixepoch()
+                    )
+                    AND existing.status != 'cancelled'
+               ) < p.max_orders_per_period
+             )
+        )
+       ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
     env.DB.prepare("SELECT id, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1")
       .bind(companyId, idempotencyKey),
   ];
   const results = await env.DB.batch(statements);
   const existing = results?.[2]?.results?.[0] || null;
-  if (!existing) return json({ error: "order_creation_failed" }, 500);
+  if (!existing) {
+    // Re-evaluate after the atomic INSERT guard so concurrent order creation
+    // cannot overshoot the plan limit or hide a subscription state transition.
+    const latestEntitlement = await checkOrderCreationEntitlement(env.DB, companyId);
+    if (!latestEntitlement.allowed) {
+      const status = latestEntitlement.reason === "order_limit_reached" ? 409 : 403;
+      return json({ error: latestEntitlement.reason,
+        ...(latestEntitlement.limit === undefined ? {} : { limit: latestEntitlement.limit }) }, status);
+    }
+    return json({ error: "order_creation_failed" }, 500);
+  }
   const sameRequest = existing.customerId === customerId &&
     existing.calculationId === calculationId && existing.createdBy === auth.user.id &&
     existing.scheduledAt === scheduledAt && existing.address === address &&
