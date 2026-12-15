@@ -257,7 +257,7 @@ test("payment reversal rejects duplicate or foreign payment without modifying or
     companyId: COMPANY, paymentId: "missing", reason: "Wrong amount", idempotencyKey: "reversal-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 409);
-  assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
+  assert.match(db.batches[0][0].sql, /INSERT OR IGNORE INTO order_payment_reversals/);
 });
 
 test("executors cannot record or reverse company payments", async () => {
