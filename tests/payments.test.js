@@ -28,7 +28,7 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); if (statements.length === 6) return [{ results: [{ receivedAmount: 12500, paymentCount: 2 }] }, { results: [{ outstandingAmount: 7000, outstandingOrders: 1 }] }, { results: [{ id: "payment-1", amount: 5000 }] }, { results: [{ orderId: "order-1", balanceAmount: 7000 }] }, { results: [{ employeeName: "Owner", receivedAmount: 5000 }] }, { results: [{ orderId: "order-1", paidAmount: 5000 }] }]; return [{ meta: { changes } }, { results: existingPayment ? [existingPayment] : [] }]; },
+    async batch(statements) { batches.push(statements); if (statements.length === 7) return [{ results: [{ grossReceivedAmount: 15000, receivedAmount: 12500, paymentCount: 2 }] }, { results: [{ outstandingAmount: 7000, outstandingOrders: 1 }] }, { results: [{ id: "payment-1", amount: 5000 }] }, { results: [{ orderId: "order-1", balanceAmount: 7000 }] }, { results: [{ employeeName: "Owner", receivedAmount: 5000 }] }, { results: [{ reversedAmount: 2500, reversalCount: 1 }] }, { results: [{ orderId: "order-1", paidAmount: 5000 }] }]; return [{ meta: { changes } }, { results: existingPayment ? [existingPayment] : [] }]; },
   };
 }
 function request(path, method = "GET", body) {
@@ -46,13 +46,33 @@ test("finance summary is scoped to company and selected calendar month", async (
   const body = await response.json();
   assert.equal(body.month, "2026-12");
   assert.equal(body.summary.receivedAmount, 12500);
+  assert.equal(body.summary.grossReceivedAmount, 15000);
+  assert.equal(body.summary.reversedAmount, 2500);
+  assert.equal(body.summary.reversalCount, 1);
+  assert.equal(body.summary.netReceiptsAfterReversals, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 6);
+  assert.equal(db.batches[0].length, 7);
   assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600]);
   assert.ok(db.batches[0][1].sql.includes("WHERE p.company_id = ? AND r.id IS NULL GROUP BY"));
   assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY]);
+});
+
+test("monthly cash flow dates reversals by reversal time, not original payment time", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({
+    request: request("/api/payments?companyId=company-1&month=2026-12"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.summary.grossReceivedAmount, 15000);
+  assert.equal(body.summary.reversedAmount, 2500);
+  assert.equal(body.summary.netReceiptsAfterReversals, 12500);
+  const reversalQuery = db.batches[0][5];
+  assert.match(reversalQuery.sql, /r\.reversed_at >= \? AND r\.reversed_at < \?/);
+  assert.deepEqual(reversalQuery.boundValues(), [COMPANY, 1796083200, 1798761600]);
 });
 
 test("finance summary rejects invalid month", async () => {
@@ -421,12 +441,14 @@ test("all finance report queries execute in one D1 batch", async () => {
   const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-12"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 6);
+  assert.equal(db.batches[0].length, 7);
   const sql = db.batches[0].map(statement => statement.sql);
-  assert.ok(sql[0].includes("SUM(amount)"));
+  assert.ok(sql[0].includes("SUM(p.amount)"));
+  assert.ok(sql[0].includes("grossReceivedAmount"));
   assert.ok(sql[1].includes("outstandingAmount"));
   assert.ok(sql[2].includes("reversalReason"));
   assert.ok(sql[3].includes("balanceAmount"));
   assert.ok(sql[4].includes("employeeEmail"));
-  assert.ok(sql[5].includes("executorName"));
+  assert.ok(sql[5].includes("reversed_at"));
+  assert.ok(sql[6].includes("executorName"));
 });

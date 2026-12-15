@@ -50,11 +50,12 @@ export async function onRequestGet({ request, env }) {
   // writes cannot make the summary, balances and detail reports describe different states.
   const statements = [
     env.DB.prepare(
-      `SELECT COALESCE(SUM(amount), 0) AS receivedAmount,
+      `SELECT COALESCE(SUM(p.amount), 0) AS grossReceivedAmount,
+              COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS receivedAmount,
               COUNT(*) AS paymentCount
          FROM order_payments p
         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-        WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL`
+        WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ?`
     ).bind(companyId, range.start, range.end),
     env.DB.prepare(
       `SELECT COALESCE(SUM(o.price_amount - COALESCE(p.paid, 0)), 0) AS outstandingAmount,
@@ -107,6 +108,13 @@ export async function onRequestGet({ request, env }) {
         GROUP BY p.received_by ORDER BY receivedAmount DESC LIMIT 100`
     ).bind(companyId, range.start, range.end),
     env.DB.prepare(
+      `SELECT COALESCE(SUM(p.amount), 0) AS reversedAmount,
+              COUNT(*) AS reversalCount
+         FROM order_payment_reversals r
+         JOIN order_payments p ON p.company_id = r.company_id AND p.id = r.payment_id
+        WHERE r.company_id = ? AND r.reversed_at >= ? AND r.reversed_at < ?`
+    ).bind(companyId, range.start, range.end),
+    env.DB.prepare(
       `SELECT o.id AS orderId, o.price_amount AS orderAmount,
               COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
               o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS balanceAmount,
@@ -127,9 +135,15 @@ export async function onRequestGet({ request, env }) {
   const rows = reportResults?.[2]?.results || [];
   const balances = reportResults?.[3]?.results || [];
   const employeeReport = reportResults?.[4]?.results || [];
-  const orderReport = reportResults?.[5]?.results || [];
+  const reversals = reportResults?.[5]?.results?.[0] || { reversedAmount: 0, reversalCount: 0 };
+  const orderReport = reportResults?.[6]?.results || [];
+  const grossReceivedAmount = Number(summary?.grossReceivedAmount || 0);
+  const reversedAmount = Number(reversals.reversedAmount || 0);
   return json({ month: range.month,
-    summary: summary || { receivedAmount: 0, paymentCount: 0 },
+    summary: { ...(summary || { receivedAmount: 0, paymentCount: 0 }),
+      grossReceivedAmount, reversedAmount,
+      reversalCount: Number(reversals.reversalCount || 0),
+      netReceiptsAfterReversals: grossReceivedAmount - reversedAmount },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
     payments: rows, balances, employeeReport, orderReport });
 }
