@@ -11,6 +11,20 @@ if (databasePath !== ":memory:") {
 }
 const db = new DatabaseSync(databasePath);
 db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+const migrationLedger = db.prepare(
+  "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = '_schema_migrations'"
+).get();
+if (!migrationLedger) {
+  const existingTables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  ).all().map(row => row.name);
+  if (existingTables.length) {
+    db.close();
+    throw new Error(
+      `Refusing to apply the full migration chain to a non-empty database without _schema_migrations (found: ${existingTables.join(", ")}). Create a fresh SQLite database and perform a separately reviewed data import.`
+    );
+  }
+}
 db.exec(`CREATE TABLE IF NOT EXISTS _schema_migrations (
   filename TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
