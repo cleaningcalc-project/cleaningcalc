@@ -7,7 +7,8 @@ const sourcePath = resolve(process.env.SQLITE_PATH || "./data/cleaningcalc.sqlit
 const requestedOutput = process.argv[2];
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 const suffix = randomBytes(4).toString("hex");
-const outputPath = resolve(requestedOutput || `./backups/cleaningcalc-${timestamp}-${suffix}.sqlite`);
+const backupDirectory = resolve(process.env.SQLITE_BACKUP_DIR || "./backups");
+const outputPath = resolve(requestedOutput || `${backupDirectory}/cleaningcalc-${timestamp}-${suffix}.sqlite`);
 
 if (sourcePath === outputPath) throw new Error("Backup destination must differ from the source database");
 const sourceStat = await stat(sourcePath).catch(() => null);
