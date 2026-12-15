@@ -173,11 +173,12 @@ export async function onRequestPost({ request, env }) {
       WHERE p.company_id = ? AND p.idempotency_key = ? LIMIT 1`
   ).bind(companyId, idempotencyKey);
   const results = await env.DB.batch([insert, lookup]);
-  if (!results?.[0]?.meta || !Number.isInteger(Number(results[0].meta.changes))) {
+  const changeCount = Number(results?.[0]?.meta?.changes);
+  if (!Number.isInteger(changeCount) || changeCount < 0 || changeCount > 1) {
     return json({ error: "payment_write_unconfirmed" }, 409);
   }
   const payment = results?.[1]?.results?.[0] || results?.[1]?.[0] || null;
-  const inserted = Number(results[0].meta.changes) === 1;
+  const inserted = changeCount === 1;
   if (payment) {
     const sameRequest = payment.orderId === orderId && payment.amount === amount &&
       payment.paymentMethod === method && payment.note === normalizedNote &&
