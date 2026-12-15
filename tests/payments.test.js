@@ -441,7 +441,7 @@ test("all finance report queries execute in one D1 batch", async () => {
   const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-12"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 6);
+  assert.equal(db.batches[0].length, 7);
   const sql = db.batches[0].map(statement => statement.sql);
   assert.ok(sql[0].includes("SUM(amount)"));
   assert.ok(sql[1].includes("outstandingAmount"));
