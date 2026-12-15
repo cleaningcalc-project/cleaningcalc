@@ -1329,7 +1329,7 @@ async function loadFinance(){
  $('financeReversed').textContent=rub(data.summary?.reversedAmount||0);
  $('financeNet').textContent=rub(data.summary?.netReceiptsAfterReversals||0);
  $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
- $('financeCounts').textContent='Активных платежей по датам поступления: '+(data.summary?.paymentCount||0)+' · Аннулирований за месяц: '+(data.summary?.reversalCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
+ $('financeCounts').textContent='Записей об оплате по дате поступления: '+(data.summary?.paymentCount||0)+' · Аннулирований за месяц: '+(data.summary?.reversalCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
  financeBalances=data.balances||[];
  const select=$('paymentOrder');select.innerHTML='<option value="">Выберите заказ</option>';
  financeBalances.forEach(item=>{const option=document.createElement('option');option.value=item.orderId;option.textContent=(item.customerName||'Без клиента')+' · остаток '+rub(item.balanceAmount);select.append(option);});
