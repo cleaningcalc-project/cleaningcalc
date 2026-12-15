@@ -57,6 +57,7 @@ test("owner can invite an employee and email contains a safely escaped company n
   const originalFetch = globalThis.fetch;
   let sent;
   globalThis.fetch = async (url, options) => {
+    assert.ok(options.signal instanceof AbortSignal, "invitation email delivery must have a bounded timeout");
     sent = { url: String(url), body: JSON.parse(options.body), authorization: options.headers.authorization };
     return new Response(JSON.stringify({ id: "email-id" }), { status: 200 });
   };
