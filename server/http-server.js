@@ -140,7 +140,7 @@ export function resolveRequestUrl(requestTarget, hostHeader, trustedOrigin = nul
   // Node also accepts absolute-form and network-path targets. Reject them so
   // an untrusted request target cannot replace the origin used for CSRF checks.
   if (typeof requestTarget !== "string" || !requestTarget.startsWith("/") ||
-      requestTarget.startsWith("//")) return null;
+      requestTarget.startsWith("//") || requestTarget.includes("\\")) return null;
   const base = trustedOrigin || ("http://" + (hostHeader || "localhost"));
   try { return new URL(requestTarget, base); } catch { return null; }
 }
