@@ -24,11 +24,11 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
           if (sql.includes("FROM company_subscriptions s")) return subscription;
           if (sql.includes("COUNT(*) AS orderCount")) return { orderCount };
           if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM orders o") && sql.includes("actor_m")) return order && values[0] === order.id && values[1] === COMPANY ? { activePaidAmount: 0, ...order } : null;
           if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
             if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
             return { role: "executor" };
           }
-          if (sql.includes("FROM orders o") && sql.includes("actor_m")) return order && values[0] === order.id && values[1] === COMPANY ? { activePaidAmount: 0, ...order } : null;
           if (sql.includes("FROM customers WHERE")) return customer;
           if (sql.includes("FROM calculations WHERE")) return calculation;
           return null;
