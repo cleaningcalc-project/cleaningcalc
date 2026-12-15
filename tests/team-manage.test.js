@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { onRequestPost } from "../functions/api/team/manage.js";
 
-function makeDb({ actorRole = "owner", targetRole = "manager", invitationRole = "manager" } = {}) {
+function makeDb({ actorRole = "owner", targetRole = "manager", invitationRole = "manager", rateLimitAttempts = [1, 1] } = {}) {
  const calls=[];
- return { calls, async batch(statements) { calls.push(...statements.map(stmt=>({sql:stmt.sql,values:stmt.boundValues()}))); return statements.map(()=>({meta:{changes:1}})); }, prepare(sql) {
+ const rateLimitBuckets=[];
+ let rateLimitReads=0;
+ return { calls, rateLimitBuckets, async batch(statements) { calls.push(...statements.map(stmt=>({sql:stmt.sql,values:stmt.boundValues()}))); return statements.map(()=>({meta:{changes:1}})); }, prepare(sql) {
   let values=[];
   const stmt={sql,bind(...args){values=args;return stmt;},boundValues(){return values;},
    async first(){
@@ -12,7 +14,7 @@ function makeDb({ actorRole = "owner", targetRole = "manager", invitationRole = 
     if(sql.includes("SELECT role FROM company_memberships") && values[1]==="owner-1")return {role:actorRole};
     if(sql.includes("SELECT role FROM company_memberships"))return targetRole?{role:targetRole}:null;
     if(sql.includes("SELECT role FROM invitations"))return invitationRole?{role:invitationRole}:null;
-    if(sql.includes("SELECT attempts"))return {attempts:1};
+    if(sql.includes("SELECT attempts")){rateLimitBuckets.push(values[0]);return {attempts:rateLimitAttempts[rateLimitReads++] ?? 1};}
     return null;
    },
    async run(){calls.push({sql,values});return {meta:{changes:1}};}
@@ -174,4 +176,18 @@ test("unknown membership roles cannot manage company team", async () => {
   });
   assert.equal(response.status, 403);
   assert.equal(db.calls.some(call => /^(UPDATE company_memberships|DELETE FROM invitations|DELETE FROM users)/.test(call.sql)), false);
+});
+
+test("team management is rate limited per account across different source IPs", async () => {
+ const db=makeDb({rateLimitAttempts:[1,61]});
+ const response=await onRequestPost({
+  request:req({action:"change_role",userId:"worker-1",role:"executor"}),
+  env:{DB:db}
+ });
+ assert.equal(response.status,429);
+ assert.deepEqual(await response.json(),{error:"too_many_requests"});
+ assert.equal(db.rateLimitBuckets.length,2,"both IP and account buckets must be checked");
+ assert.notEqual(db.rateLimitBuckets[0],db.rateLimitBuckets[1],"the account bucket must be distinct from the IP bucket");
+ assert.equal(db.calls.some(call=>call.sql.includes("UPDATE company_memberships SET role")),false,
+  "rate-limited account must not mutate team membership");
 });
