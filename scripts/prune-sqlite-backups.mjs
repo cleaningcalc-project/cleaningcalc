@@ -1,5 +1,5 @@
 import { readdir, stat, unlink } from "node:fs/promises";
-import { resolve, join, basename } from "node:path";
+import { resolve, join } from "node:path";
 
 const args = process.argv.slice(2);
 let directory = process.env.SQLITE_BACKUP_DIR || "./backups";
