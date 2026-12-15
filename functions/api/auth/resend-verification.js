@@ -99,6 +99,8 @@ export async function onRequestPost({ request, env }) {
       try {
         const response = await fetch("https://api.resend.com/emails", {
           method: "POST",
+      // Bound provider latency; failed/aborted delivery invalidates the one-time token.
+      signal: AbortSignal.timeout(10000),
           headers: {
             "authorization": `Bearer ${env.RESEND_API_KEY}`,
             "content-type": "application/json",
