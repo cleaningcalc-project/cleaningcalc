@@ -50,6 +50,20 @@ function request(path, method = "GET", body) {
   });
 }
 
+test("owner, administrator and manager can list all company orders", async () => {
+  for (const role of ["owner", "administrator", "manager"]) {
+    const db = makeDb({ role });
+    const response = await listOrders({
+      request: request("/api/orders?companyId=company-1"),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 200, role);
+    assert.deepEqual(await response.json(), { orders: [{ id: "order-1" }] });
+    assert.match(db.calls[0].sql, /WHERE o\.company_id = \?/);
+    assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, "", "", 0, USER.id, 50]);
+  }
+});
+
 test("executor order list is restricted to their own assignment", async () => {
   const db = makeDb({ role: "executor" });
   const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
