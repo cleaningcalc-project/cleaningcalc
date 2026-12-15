@@ -23,6 +23,8 @@ function monthRange(value) {
   }
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) return null;
   const [year, month] = value.split("-").map(Number);
+  // Date.UTC treats years 0–99 as 1900–1999; reject those ambiguous inputs.
+  if (year < 1000) return null;
   const start = Math.floor(Date.UTC(year, month - 1, 1) / 1000);
   const end = Math.floor(Date.UTC(year, month, 1) / 1000);
   return { month: value, start, end };
