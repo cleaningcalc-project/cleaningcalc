@@ -11,9 +11,10 @@ const COMPANY = "company-1";
 
 function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = null, subscription = null, orderCount = 0 } = {}) {
   const calls = [];
+  const firstCalls = [];
   const batches = [];
   return {
-    calls, batches,
+    calls, firstCalls, batches,
     prepare(sql) {
       let values = [];
       const stmt = {
@@ -21,6 +22,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
         bind(...args) { values = args; return stmt; },
         boundValues() { return values; },
         async first() {
+          firstCalls.push({ sql, values });
           if (sql.includes("FROM company_subscriptions s")) return subscription;
           if (sql.includes("COUNT(*) AS orderCount")) return { orderCount };
           if (sql.includes("FROM sessions s")) return USER;
@@ -706,7 +708,7 @@ test("order patch state read rechecks active membership and current role", async
     env: { DB: db },
   });
   assert.equal(response.status, 200);
-  const stateRead = db.calls.find(call => call.sql.includes("FROM orders o") && call.sql.includes("actor_m"));
+  const stateRead = db.firstCalls.find(call => call.sql.includes("FROM orders o") && call.sql.includes("actor_m"));
   assert.ok(stateRead, "order state must be read only while actor membership remains active");
   assert.match(stateRead.sql, /actor_m\.is_active = 1/);
   assert.match(stateRead.sql, /actor_m\.role = \?/);
