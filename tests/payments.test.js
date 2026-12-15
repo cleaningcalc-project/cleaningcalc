@@ -4,7 +4,7 @@ import { onRequestGet, onRequestPost } from "../functions/api/payments.js";
 
 const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
 const COMPANY = "company-1";
-function makeDb({ role = "manager", changes = 1, assigned = true, existingPayment = null } = {}) {
+function makeDb({ role = "manager", membership = true, changes = 1, assigned = true, existingPayment = null } = {}) {
   const calls = [], batches = [];
   return {
     calls, batches,
@@ -17,7 +17,7 @@ function makeDb({ role = "manager", changes = 1, assigned = true, existingPaymen
         async first() {
           calls.push({ sql, values });
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) return { role };
+          if (sql.includes("FROM company_memberships")) return membership ? { role } : null;
           if (sql.includes("FROM orders WHERE id = ?")) return assigned ? { id: "order-1" } : null;
           if (sql.includes("AS outstandingAmount")) return { outstandingAmount: 7000, outstandingOrders: 1 };
           if (sql.includes("AS receivedAmount")) return { receivedAmount: 12500, paymentCount: 2 };
@@ -266,4 +266,80 @@ test("only management roles may reverse a payment", async () => {
   });
   assert.equal(denied.status, 403);
   assert.equal(executorDb.batches.length, 0);
+});
+
+test("finance endpoints reject missing database and unauthenticated requests", async () => {
+  const unavailableGet = await onRequestGet({
+    request: request("/api/payments?companyId=company-1"),
+    env: {},
+  });
+  assert.equal(unavailableGet.status, 503);
+
+  const unavailablePost = await onRequestPost({
+    request: request("/api/payments", "POST", {
+      companyId: COMPANY, orderId: "order-1", amount: 100,
+      paymentMethod: "cash", idempotencyKey: "payment-request-123456",
+    }),
+    env: {},
+  });
+  assert.equal(unavailablePost.status, 503);
+
+  const unauthenticatedDb = {
+    prepare(sql) {
+      const statement = {
+        bind() { return statement; },
+        async first() { return null; },
+      };
+      return statement;
+    },
+  };
+  const get = await onRequestGet({
+    request: request("/api/payments?companyId=company-1"),
+    env: { DB: unauthenticatedDb },
+  });
+  assert.equal(get.status, 401);
+
+  const post = await onRequestPost({
+    request: request("/api/payments", "POST", {
+      companyId: COMPANY, orderId: "order-1", amount: 100,
+      paymentMethod: "cash", idempotencyKey: "payment-request-123456",
+    }),
+    env: { DB: unauthenticatedDb },
+  });
+  assert.equal(post.status, 401);
+});
+
+test("inactive or foreign company membership cannot read or write finance data", async () => {
+  const getDb = makeDb({ membership: false });
+  const get = await onRequestGet({
+    request: request("/api/payments?companyId=company-1"),
+    env: { DB: getDb },
+  });
+  assert.equal(get.status, 403);
+  assert.equal(getDb.calls.some(call => call.sql.includes("FROM order_payments p")), false);
+
+  const postDb = makeDb({ membership: false });
+  const post = await onRequestPost({
+    request: request("/api/payments", "POST", {
+      companyId: COMPANY, orderId: "order-1", amount: 100,
+      paymentMethod: "cash", idempotencyKey: "payment-request-123456",
+    }),
+    env: { DB: postDb },
+  });
+  assert.equal(post.status, 403);
+  assert.equal(postDb.batches.length, 0);
+});
+
+test("finance query rejects malformed company, order and month inputs", async () => {
+  for (const path of [
+    "/api/payments?companyId=" + "x".repeat(65),
+    "/api/payments?companyId=company-1&orderId=" + "x".repeat(65),
+    "/api/payments?companyId=company-1&month=2026-00",
+    "/api/payments?companyId=company-1&month=2026-13",
+  ]) {
+    const db = makeDb();
+    const response = await onRequestGet({ request: request(path), env: { DB: db } });
+    assert.equal(response.status, 400, path);
+    assert.equal(db.calls.some(call => call.sql.includes("FROM order_payments p")), false);
+  }
 });
