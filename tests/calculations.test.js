@@ -250,7 +250,8 @@ test("a calculation can link an existing customer in the same company without cr
   assert.equal(db.batches[0].length, 1, "only the calculation row is inserted");
   assert.match(db.batches[0][0].sql, /INSERT INTO calculations/);
   assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);
-  assert.deepEqual(db.batches[0][0].values.slice(-2), [COMPANY, USER.id]);
+  assert.deepEqual(db.batches[0][0].values.slice(-5), [COMPANY, USER.id, customer.id, customer.id, COMPANY]);
+  assert.match(db.batches[0][0].sql, /linked_customer\\.company_id = \\?/);
   assert.equal(db.batches[0][0].values[3], customer.id);
   assert.deepEqual(db.batches[0][0].values.slice(14, 17), [
     customer.name, customer.phone, customer.city,
@@ -335,4 +336,19 @@ test("omitted extras remain a valid calculation with no additional services", as
   const body = await response.json();
   assert.equal(body.calculation.extrasAmount, 0);
   assert.deepEqual(body.calculation.extras, []);
+});
+
+
+test("calculation INSERT revalidates existing customer ownership in the same SQL write", async () => {
+  const customer = { id: "customer-1", companyId: COMPANY, name: "Existing Client", phone: "+79990000000", city: "СПб" };
+  const db = makeDb({ customer });
+  const response = await createCalculation({
+    request: request(payload({ customerId: customer.id })),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  const insert = db.batches[0][0];
+  assert.match(insert.sql, /linked_customer\\.id = \\?/);
+  assert.match(insert.sql, /linked_customer\\.company_id = \\?/);
+  assert.deepEqual(insert.values.slice(-5), [COMPANY, USER.id, customer.id, customer.id, COMPANY]);
 });
