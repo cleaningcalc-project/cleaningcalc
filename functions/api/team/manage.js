@@ -109,7 +109,7 @@ export async function onRequestPost({ request, env }) {
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                             WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                               AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
-      ).bind(user.id, companyId, targetUserId));
+      ).bind(user.id, companyId, targetUserId, companyId, user.id));
       statements.push(env.DB.prepare(
         `INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value)
          SELECT lower(hex(randomblob(16))), company_id, id, ?, 'status_changed', status, 'new'
