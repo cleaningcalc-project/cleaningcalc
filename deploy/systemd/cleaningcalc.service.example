@@ -1,6 +1,8 @@
 [Unit]
 Description=КлинингКальк Node.js pilot runtime
 After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -11,6 +13,9 @@ EnvironmentFile=/etc/cleaningcalc/cleaningcalc.env
 ExecStart=/usr/bin/npm start
 Restart=on-failure
 RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=30
+KillSignal=SIGTERM
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
