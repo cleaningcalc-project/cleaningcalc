@@ -12,7 +12,7 @@ function db({role="manager",assignedTo="user-1",orderExists=true}={}){
    firstCalls.push({sql,values});
    if(sql.includes("FROM sessions s"))return USER;
    if(sql.includes("FROM company_memberships")&&sql.includes("is_active = 1"))return {role};
-   if(sql.includes("FROM orders WHERE"))return orderExists?{assignedTo}:null;
+   if(sql.includes("FROM orders o"))return orderExists?{assignedTo}:null;
    return null;
   },
   async all(){calls.push({sql,values});return {results:[{id:"event-1",eventType:"created"}]};}
