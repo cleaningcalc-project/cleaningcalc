@@ -223,6 +223,57 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
   return server;
 }
 
+/**
+ * Stop accepting new connections on SIGTERM/SIGINT and let in-flight requests
+ * finish before forcing remaining sockets closed. The timeout is kept below
+ * the example systemd TimeoutStopSec (30s).
+ */
+export function installGracefulShutdown(server, {
+  processRef = process,
+  timeoutMs = 25_000,
+} = {}) {
+  if (!server || typeof server.close !== "function") {
+    throw new TypeError("installGracefulShutdown requires an HTTP server");
+  }
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1) {
+    throw new TypeError("timeoutMs must be a positive integer");
+  }
+
+  let shuttingDown = false;
+  let forced = false;
+  let timer;
+
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    processRef.removeListener("SIGTERM", shutdown);
+    processRef.removeListener("SIGINT", shutdown);
+  };
+
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    timer = setTimeout(() => {
+      forced = true;
+      // closeAllConnections is available on supported Node.js releases and
+      // does not close upgraded sockets; this app does not expose upgrades.
+      server.closeAllConnections?.();
+    }, timeoutMs);
+    timer.unref?.();
+
+    server.close((error) => {
+      cleanup();
+      processRef.exitCode = error || forced ? 1 : 0;
+    });
+    // Stop idle keep-alive sockets immediately; active requests are allowed
+    // to finish until the bounded shutdown timer expires.
+    server.closeIdleConnections?.();
+  };
+
+  processRef.on("SIGTERM", shutdown);
+  processRef.on("SIGINT", shutdown);
+  return cleanup;
+}
+
 export function startServer(options = {}) {
   const env = options.env || process.env;
   const host = options.host || env.HOST || "127.0.0.1";
@@ -235,5 +286,6 @@ export function startServer(options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  startServer();
+  const server = startServer();
+  installGracefulShutdown(server);
 }
