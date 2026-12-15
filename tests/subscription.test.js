@@ -89,3 +89,24 @@ test("subscription overview requires an authenticated session", async () => {
   const response = await getSubscription({ request: request(), env: { DB: db } });
   assert.equal(response.status, 401);
 });
+
+test("administrator can view subscription while manager and executor are denied", async () => {
+ const administrator=await getSubscription({request:request(),env:{DB:makeDb({role:"administrator"})}});
+ assert.equal(administrator.status,200);
+ for (const role of ["manager","executor"]) {
+  const response=await getSubscription({request:request(),env:{DB:makeDb({role})}});
+  assert.equal(response.status,403,`${role} must not view company billing`);
+ }
+});
+
+test("subscription overview rejects a company without active membership", async () => {
+ const db=makeDb();
+ const original=db.prepare;
+ db.prepare=(sql)=> {
+  const stmt=original(sql);
+  if (sql.includes("FROM company_memberships")) return {bind(){return this;},async first(){return null;}};
+  return stmt;
+ };
+ const response=await getSubscription({request:request("another-company"),env:{DB:db}});
+ assert.equal(response.status,403);
+});
