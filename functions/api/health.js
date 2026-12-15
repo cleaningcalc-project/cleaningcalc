@@ -22,6 +22,14 @@ const REQUIRED_TABLES = [
   "subscription_events",
 ];
 
+const REQUIRED_COLUMNS = {
+  company_memberships: ["role", "is_active"],
+  order_payments: ["paid_at", "idempotency_key"],
+  order_payment_reversals: ["payment_id", "reversed_at"],
+  public_quote_links: ["token_hash", "expires_at", "revoked_at"],
+  company_subscriptions: ["provider_event_at", "last_provider_event_id"],
+};
+
 export async function onRequestGet({ env }) {
   const headers = {
     "content-type": "application/json; charset=utf-8",
@@ -48,7 +56,17 @@ export async function onRequestGet({ env }) {
       "SELECT name FROM sqlite_master WHERE type = 'table'"
     ).all();
     const present = new Set((schema.results || []).map((row) => row.name));
-    const schemaReady = REQUIRED_TABLES.every((name) => present.has(name));
+    let schemaReady = REQUIRED_TABLES.every((name) => present.has(name));
+    if (schemaReady) {
+      for (const [table, requiredColumns] of Object.entries(REQUIRED_COLUMNS)) {
+        const columnInfo = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+        const columns = new Set((columnInfo.results || []).map((row) => row.name));
+        if (!requiredColumns.every((column) => columns.has(column))) {
+          schemaReady = false;
+          break;
+        }
+      }
+    }
 
     return new Response(
       JSON.stringify({
