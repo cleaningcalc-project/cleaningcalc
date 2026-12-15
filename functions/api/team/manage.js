@@ -81,10 +81,10 @@ export async function onRequestPost({ request, env }) {
         ).bind(companyId, targetUserId, companyId, user.id));
       }
       statements.push(env.DB.prepare(
-        "UPDATE company_memberships SET role = ? WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
+        `UPDATE company_memberships SET role = ? WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
           AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))"
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
       ).bind(role, companyId, targetUserId, target.role, companyId, user.id));
       const results = await env.DB.batch(statements);
       const result = results?.[results.length - 1];
@@ -131,10 +131,10 @@ export async function onRequestPost({ request, env }) {
       ).bind(companyId, targetUserId, companyId, user.id));
     }
     statements.push(env.DB.prepare(
-      "UPDATE company_memberships SET is_active = 0 WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
+      `UPDATE company_memberships SET is_active = 0 WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
           AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))"
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
     ).bind(companyId, targetUserId, target.role, companyId, user.id));
     const results = await env.DB.batch(statements);
     const result = results?.[results.length - 1];
@@ -174,10 +174,10 @@ export async function onRequestPost({ request, env }) {
                              AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
       ).bind(invitationId, companyId, companyId, user.id),
       env.DB.prepare(
-        "DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL
+        `DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL
           AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))"
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
       ).bind(invitationId, companyId, companyId, user.id),
     ]);
     if (Number(results?.[1]?.meta?.changes || 0) !== 1) {
