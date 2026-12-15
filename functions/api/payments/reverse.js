@@ -30,11 +30,17 @@ export async function onRequestPost({ request, env }) {
      SELECT ?, p.company_id, p.id, ?, ?
        FROM order_payments p
       WHERE p.id = ? AND p.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
         AND NOT EXISTS (
           SELECT 1 FROM order_payment_reversals r
            WHERE r.company_id = p.company_id AND r.payment_id = p.id
         )`
-  ).bind(crypto.randomUUID(), auth.user.id, reason, paymentId, companyId)]);
+  ).bind(crypto.randomUUID(), auth.user.id, reason, paymentId, companyId, companyId, auth.user.id)]);
   if (Number(result?.[0]?.meta?.changes || 0) !== 1) return json({ error: "payment_not_found_or_already_reversed" }, 409);
   return json({ ok: true }, 201);
 }
