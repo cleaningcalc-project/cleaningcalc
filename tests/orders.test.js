@@ -164,7 +164,7 @@ test("assignment SQL rechecks executor membership atomically to prevent a deacti
   assert.match(db.batches[0][0].sql, /EXISTS \(SELECT 1 FROM company_memberships/);
   assert.match(db.batches[0][0].sql, /m\.is_active = 1 AND m\.role = 'executor'/);
   assert.deepEqual(db.batches[0][0].boundValues(), [
-    "executor-2", "assigned", "order-1", COMPANY, "new", null, "executor-2", "executor-2",
+    "executor-2", "assigned", "order-1", COMPANY, "new", null, "executor-2", "executor-2", USER.id, "manager",
   ]);
 });
 
@@ -324,7 +324,7 @@ test("manager can clear an order address and notes explicitly", async () => {
   assert.equal(db.batches.length, 1);
   const update = db.batches[0][0];
   assert.match(update.sql, /CASE WHEN \? = 1 THEN \?/);
-  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY, "assigned", USER.id]);
+  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY, "assigned", USER.id, USER.id, "manager"]);
 });
 
 
@@ -338,7 +338,7 @@ test("manager can schedule an order and the change is recorded", async () => {
   assert.equal(db.batches.length, 1);
   assert.equal(db.batches[0].length, 2);
   assert.match(db.batches[0][0].sql, /SET scheduled_at = \?/);
-  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY, "assigned", USER.id]);
+  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY, "assigned", USER.id, USER.id, "manager"]);
 });
 
 test("schedule update is conditional on the order remaining open and assigned as read", async () => {
@@ -564,3 +564,37 @@ test("expired subscriptions cannot create orders through direct API calls", asyn
   assert.equal(db.batches.length, 0);
 });
 
+
+
+test("every order update rechecks the actor active membership and exact role in the write statement", async () => {
+ for (const body of [
+  { status: "in_progress" },
+  { assignedTo: "executor-2" },
+  { scheduledAt: 1790000000 },
+  { notes: "Changed" },
+ ]) {
+  const role = body.status === "in_progress" ? "executor" : "manager";
+  const db=makeDb({role,order:{id:"order-1",status:role==="executor"?"assigned":"new",assignedTo:role==="executor"?USER.id:null}});
+  const response=await updateOrder({request:request("/api/orders","PATCH",{companyId:COMPANY,orderId:"order-1",...body}),env:{DB:db}});
+  assert.equal(response.status,200,JSON.stringify(body));
+  const writes=db.batches[0].filter(stmt=>stmt.sql.startsWith("UPDATE orders"));
+  assert.ok(writes.length>=1);
+  for(const write of writes){
+   assert.match(write.sql,/actor_membership\.company_id = orders\.company_id/);
+   assert.match(write.sql,/actor_membership\.user_id = \?/);
+   assert.match(write.sql,/actor_membership\.is_active = 1/);
+   assert.match(write.sql,/actor_membership\.role = \?/);
+   assert.deepEqual(write.boundValues().slice(-2),[USER.id,role]);
+  }
+ }
+});
+
+test("stale role or revoked membership prevents order status mutation and event write", async () => {
+ const db=makeDb({role:"manager",batchResults:[{meta:{changes:0}},{meta:{changes:0}}]});
+ const response=await updateOrder({request:request("/api/orders","PATCH",{companyId:COMPANY,orderId:"order-1",status:"in_progress"}),env:{DB:db}});
+ assert.equal(response.status,409);
+ const update=db.batches[0][0];
+ assert.match(update.sql,/actor_membership\.is_active = 1/);
+ assert.match(update.sql,/actor_membership\.role = \?/);
+ assert.deepEqual(update.boundValues().slice(-2),[USER.id,"manager"]);
+});
