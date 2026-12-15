@@ -9,7 +9,7 @@ import {
 const USER = { id: "user-1", email: "user@example.test", full_name: "Test User" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = null, subscription = null, orderCount = 0 } = {}) {
+function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = null, subscription = null, orderCount = 0, priorOrder = null } = {}) {
   const calls = [];
   const batches = [];
   return {
@@ -23,6 +23,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
         async first() {
           if (sql.includes("FROM company_subscriptions s")) return subscription;
           if (sql.includes("COUNT(*) AS orderCount")) return { orderCount };
+          if (sql.includes("FROM orders WHERE company_id = ? AND idempotency_key = ?")) return priorOrder;
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
             if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
@@ -592,6 +593,30 @@ test("manager cannot edit order details after cancellation without reopening it"
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "order_closed" });
   assert.equal(db.batches.length, 0);
+});
+
+test("idempotent order retry returns the original order after subscription expiry", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    subscription: {
+      status: "expired", periodStartedAt: 1800000000, periodEndsAt: 1800000100,
+      cancelAtPeriodEnd: 0, planActive: 1, maxOrdersPerPeriod: 10,
+    },
+    priorOrder: {
+      id: "order-original", customerId: "customer-1", calculationId: "calc-1",
+      createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500,
+    },
+  });
+  const response = await createOrder({ request: request("/api/orders", "POST", {
+    companyId: COMPANY, customerId: "customer-1", calculationId: "calc-1",
+    idempotencyKey: "order-request-replay-123", address: "СПб",
+  }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true, order: { id: "order-original", status: "new" }, replayed: true,
+  });
+  assert.equal(db.batches.length, 0, "a replay must not attempt a second insert");
 });
 
 test("order creation is blocked server-side when the subscription order limit is reached", async () => {
