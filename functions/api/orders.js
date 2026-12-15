@@ -158,39 +158,49 @@ export async function onRequestPost({ request, env }) {
         (id, company_id, customer_id, calculation_id, created_by, status,
          scheduled_at, address, notes, price_amount, idempotency_key)
        SELECT ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?
-        WHERE NOT EXISTS (
-          SELECT 1 FROM company_subscriptions WHERE company_id = ?
+        WHERE (
+          NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = ?)
+          OR EXISTS (
+            SELECT 1
+              FROM company_subscriptions s
+              JOIN subscription_plans p ON p.id = s.plan_id
+             WHERE s.company_id = ? AND p.is_active = 1
+               AND (
+                 (s.status = 'trialing' AND s.trial_ends_at > unixepoch())
+                 OR (s.status = 'active' AND (s.current_period_ends_at IS NULL OR s.current_period_ends_at > unixepoch()))
+                 OR (s.status = 'past_due' AND s.current_period_ends_at > unixepoch())
+                 OR (s.status = 'canceled' AND s.cancel_at_period_end = 1 AND s.current_period_ends_at > unixepoch())
+               )
+               AND (
+                 p.max_orders_per_period IS NULL
+                 OR (
+                   SELECT COUNT(*) FROM orders existing
+                    WHERE existing.company_id = s.company_id
+                      AND existing.created_at >= COALESCE(s.current_period_started_at, s.trial_started_at, unixepoch())
+                      AND existing.status != 'cancelled'
+                 ) < p.max_orders_per_period
+               )
+          )
         )
-        OR EXISTS (
-          SELECT 1
-            FROM company_subscriptions s
-            JOIN subscription_plans p ON p.id = s.plan_id
-           WHERE s.company_id = ? AND p.is_active = 1
-             AND (
-               (s.status = 'trialing' AND s.trial_ends_at > unixepoch())
-               OR (s.status = 'active' AND
-                   (s.current_period_ends_at IS NULL OR s.current_period_ends_at > unixepoch()))
-               OR (s.status = 'past_due' AND s.current_period_ends_at > unixepoch())
-               OR (s.status = 'canceled' AND s.cancel_at_period_end = 1
-                   AND s.current_period_ends_at > unixepoch())
-             )
-             AND (
-               p.max_orders_per_period IS NULL
-               OR (
-                 SELECT COUNT(*) FROM orders existing
-                  WHERE existing.company_id = s.company_id
-                    AND existing.created_at >= COALESCE(
-                      s.current_period_started_at, s.trial_started_at, unixepoch()
-                    )
-                    AND existing.status != 'cancelled'
-               ) < p.max_orders_per_period
-             )
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = orders.company_id
+             AND actor_m.user_id = ? AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
+        AND EXISTS (
+          SELECT 1 FROM calculations c
+           WHERE c.company_id = ? AND c.id = ? AND c.customer_id IS ?
+        )
+        AND (? IS NULL OR EXISTS (
+          SELECT 1 FROM customers customer_row
+           WHERE customer_row.company_id = ? AND customer_row.id = ?
+        ))
        ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId),
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
-    env.DB.prepare("SELECT id, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1")
-      .bind(companyId, idempotencyKey),
+    env.DB.prepare("SELECT id, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
+      .bind(companyId, idempotencyKey, auth.user.id),
   ];
   const results = await env.DB.batch(statements);
   const existing = results?.[2]?.results?.[0] || null;
