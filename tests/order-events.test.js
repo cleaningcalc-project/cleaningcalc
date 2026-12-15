@@ -25,7 +25,7 @@ test("owner, administrator and manager can read activity history for orders in t
   assert.equal(response.status,200,role);
   assert.equal((await response.json()).events[0].eventType,"created");
   assert.match(database.calls[0].sql,/e\.company_id = \? AND e\.order_id = \?/);
-  assert.deepEqual(database.calls[0].values,[0,0,0,"company-1","order-1","user-1","manager"]);
+  assert.deepEqual(database.calls[0].values,[0,0,0,"company-1","order-1","user-1",role]);
  }
 });
 
