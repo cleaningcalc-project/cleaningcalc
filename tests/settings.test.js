@@ -42,7 +42,8 @@ function request() {
 }
 
 test("settings endpoint returns valid company rates and extras", async () => {
-  const response = await onRequestGet({ request: request(), env: { DB: makeDb() } });
+  const db = makeDb();
+  const response = await onRequestGet({ request: request(), env: { DB: db } });
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.settings.rates.regular, 90);
