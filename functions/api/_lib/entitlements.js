@@ -19,14 +19,16 @@ export async function checkOrderCreationEntitlement(db, companyId, now = Math.fl
 
   const periodEndsAt = subscription.periodEndsAt == null ? null : Number(subscription.periodEndsAt);
   const trialEndsAt = subscription.trialEndsAt == null ? null : Number(subscription.trialEndsAt);
-  let periodStart = subscription.periodStartedAt == null ? null : Number(subscription.periodStartedAt);
+  // Keep the usage window identical to the atomic INSERT guard and subscription
+  // usage endpoint: a missing billing-period start falls back to trial start.
+  const periodStart = subscription.periodStartedAt == null
+    ? (subscription.trialStartedAt == null ? now : Number(subscription.trialStartedAt))
+    : Number(subscription.periodStartedAt);
 
   if (subscription.status === "trialing") {
     if (trialEndsAt === null || trialEndsAt <= now) return { allowed: false, reason: "subscription_expired" };
-    periodStart = periodStart ?? (subscription.trialStartedAt == null ? now : Number(subscription.trialStartedAt));
   } else if (subscription.status === "active") {
     if (periodEndsAt !== null && periodEndsAt <= now) return { allowed: false, reason: "subscription_expired" };
-    periodStart = periodStart ?? now;
   } else if (subscription.status === "past_due" || subscription.status === "canceled") {
     // Preserve access only through the already-paid period. No extra grace period
     // is invented; commercial policy must explicitly define one.
@@ -34,7 +36,6 @@ export async function checkOrderCreationEntitlement(db, companyId, now = Math.fl
         (subscription.status === "canceled" && Number(subscription.cancelAtPeriodEnd) !== 1)) {
       return { allowed: false, reason: "subscription_expired" };
     }
-    periodStart = periodStart ?? now;
   } else {
     return { allowed: false, reason: "subscription_expired" };
   }
