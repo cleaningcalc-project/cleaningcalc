@@ -584,7 +584,7 @@ test("payment reversal fails closed when the database does not confirm one inser
     env: { DB: db },
   });
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
+  assert.deepEqual(await response.json(), { error: "payment_reversal_write_unconfirmed" });
 });
 
 
