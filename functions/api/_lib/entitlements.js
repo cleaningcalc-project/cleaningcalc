@@ -1,3 +1,17 @@
+// Keep order creation, seat creation and invitation acceptance on one
+// subscription-expiry policy so a future plan-state change cannot drift by API.
+function subscriptionAllowsNewWork(subscription, now) {
+  const periodEndsAt = subscription.periodEndsAt == null ? null : Number(subscription.periodEndsAt);
+  const trialEndsAt = subscription.trialEndsAt == null ? null : Number(subscription.trialEndsAt);
+  if (subscription.status === "trialing") return trialEndsAt !== null && trialEndsAt > now;
+  if (subscription.status === "active") return periodEndsAt === null || periodEndsAt > now;
+  if (subscription.status === "past_due") return periodEndsAt !== null && periodEndsAt > now;
+  if (subscription.status === "canceled") {
+    return Number(subscription.cancelAtPeriodEnd) === 1 && periodEndsAt !== null && periodEndsAt > now;
+  }
+  return false;
+}
+
 // Server-side entitlements. Companies without a subscription row are temporarily
 // grandfathered so the existing Preview workspace is not locked during rollout.
 export async function checkOrderCreationEntitlement(db, companyId, now = Math.floor(Date.now() / 1000)) {
@@ -17,28 +31,14 @@ export async function checkOrderCreationEntitlement(db, companyId, now = Math.fl
   if (!subscription) return { allowed: true, grandfathered: true };
   if (Number(subscription.planActive) !== 1) return { allowed: false, reason: "plan_unavailable" };
 
-  const periodEndsAt = subscription.periodEndsAt == null ? null : Number(subscription.periodEndsAt);
-  const trialEndsAt = subscription.trialEndsAt == null ? null : Number(subscription.trialEndsAt);
+  if (!subscriptionAllowsNewWork(subscription, now)) {
+    return { allowed: false, reason: "subscription_expired" };
+  }
   // Keep the usage window identical to the atomic INSERT guard and subscription
   // usage endpoint: a missing billing-period start falls back to trial start.
   const periodStart = subscription.periodStartedAt == null
     ? (subscription.trialStartedAt == null ? now : Number(subscription.trialStartedAt))
     : Number(subscription.periodStartedAt);
-
-  if (subscription.status === "trialing") {
-    if (trialEndsAt === null || trialEndsAt <= now) return { allowed: false, reason: "subscription_expired" };
-  } else if (subscription.status === "active") {
-    if (periodEndsAt !== null && periodEndsAt <= now) return { allowed: false, reason: "subscription_expired" };
-  } else if (subscription.status === "past_due" || subscription.status === "canceled") {
-    // Preserve access only through the already-paid period. No extra grace period
-    // is invented; commercial policy must explicitly define one.
-    if (periodEndsAt === null || periodEndsAt <= now ||
-        (subscription.status === "canceled" && Number(subscription.cancelAtPeriodEnd) !== 1)) {
-      return { allowed: false, reason: "subscription_expired" };
-    }
-  } else {
-    return { allowed: false, reason: "subscription_expired" };
-  }
 
   if (subscription.maxOrdersPerPeriod !== null && subscription.maxOrdersPerPeriod !== undefined) {
     const limit = Number(subscription.maxOrdersPerPeriod);
@@ -73,16 +73,9 @@ export async function checkSeatCreationEntitlement(db, companyId, now = Math.flo
   if (!subscription) return { allowed: true, grandfathered: true, seatsUsed: null, limit: null };
   if (Number(subscription.planActive) !== 1) return { allowed: false, reason: "plan_unavailable" };
 
-  const trialEndsAt = subscription.trialEndsAt == null ? null : Number(subscription.trialEndsAt);
-  const periodEndsAt = subscription.periodEndsAt == null ? null : Number(subscription.periodEndsAt);
-  const usable = subscription.status === "trialing"
-    ? trialEndsAt !== null && trialEndsAt > now
-    : subscription.status === "active"
-      ? periodEndsAt === null || periodEndsAt > now
-      : (subscription.status === "past_due" ||
-         (subscription.status === "canceled" && Number(subscription.cancelAtPeriodEnd) === 1)) &&
-        periodEndsAt !== null && periodEndsAt > now;
-  if (!usable) return { allowed: false, reason: "subscription_expired" };
+  if (!subscriptionAllowsNewWork(subscription, now)) {
+    return { allowed: false, reason: "subscription_expired" };
+  }
 
   if (subscription.maxActiveSeats === null || subscription.maxActiveSeats === undefined) {
     return { allowed: true, grandfathered: false, seatsUsed: null, limit: null };
@@ -116,16 +109,9 @@ export async function checkInvitationAcceptanceEntitlement(db, companyId, now = 
   ).bind(companyId).first();
   if (!subscription) return { allowed: true, grandfathered: true };
   if (Number(subscription.planActive) !== 1) return { allowed: false, reason: "plan_unavailable" };
-  const trialEndsAt = subscription.trialEndsAt == null ? null : Number(subscription.trialEndsAt);
-  const periodEndsAt = subscription.periodEndsAt == null ? null : Number(subscription.periodEndsAt);
-  const usable = subscription.status === "trialing"
-    ? trialEndsAt !== null && trialEndsAt > now
-    : subscription.status === "active"
-      ? periodEndsAt === null || periodEndsAt > now
-      : (subscription.status === "past_due" ||
-         (subscription.status === "canceled" && Number(subscription.cancelAtPeriodEnd) === 1)) &&
-        periodEndsAt !== null && periodEndsAt > now;
-  if (!usable) return { allowed: false, reason: "subscription_expired" };
+  if (!subscriptionAllowsNewWork(subscription, now)) {
+    return { allowed: false, reason: "subscription_expired" };
+  }
   if (subscription.maxActiveSeats === null || subscription.maxActiveSeats === undefined) return { allowed: true };
   const usage = await db.prepare(
     `SELECT
