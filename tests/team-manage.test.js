@@ -25,7 +25,8 @@ test("owner can change a manager role",async()=>{const db=makeDb();const r=await
 test("administrator cannot promote a manager to administrator",async()=>{const db=makeDb({actorRole:"administrator"});const r=await onRequestPost({request:req({action:"change_role",userId:"worker-1",role:"administrator"}),env:{DB:db}});assert.equal(r.status,403);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
 test("administrator cannot deactivate another administrator",async()=>{const db=makeDb({actorRole:"administrator",targetRole:"administrator"});const r=await onRequestPost({request:req({action:"deactivate_member",userId:"admin-2"}),env:{DB:db}});assert.equal(r.status,403);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
 test("owner cannot change their own role through the team endpoint",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"change_role",userId:"owner-1",role:"manager"}),env:{DB:db}});assert.equal(r.status,400);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
-test("owner can cancel a pending invitation and clean up its unverified invitation-only account",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});assert.equal(r.status,200);assert.equal(db.calls.length>=2,true);assert.match(db.calls.at(-2).sql,/DELETE FROM users/);assert.match(db.calls.at(-2).sql,/email_verified_at IS NULL/);assert.match(db.calls.at(-2).sql,/NOT EXISTS/);assert.match(db.calls.at(-1).sql,/DELETE FROM invitations/);});
+test("owner can cancel a pending invitation and clean up its unverified invitation-only account",async()=>{const db=makeDb();const r=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});assert.equal(r.status,200);assert.equal(db.calls.length>=2,true);assert.match(db.calls.at(-2).sql,/DELETE FROM users/);assert.match(db.calls.at(-2).sql,/email_verified_at IS NULL/);assert.match(db.calls.at(-2).sql,/NOT EXISTS/);assert.match(db.calls.at(-1).sql,/DELETE FROM invitations/);
+ assert.match(db.calls.at(-1).sql,/actor_m\.is_active = 1/,"invitation cancellation must re-check actor authority in the DELETE");});
 test("administrator cannot cancel an administrator invitation",async()=>{const db=makeDb({actorRole:"administrator",invitationRole:"administrator"});const r=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});assert.equal(r.status,403);assert.equal(db.calls.filter(call=>/^(UPDATE company_memberships|DELETE FROM invitations)/.test(call.sql)).length,0);});
 
 
@@ -41,6 +42,7 @@ test("deactivating a member disables only their membership in the selected compa
  assert.match(update.sql,/company_id = \?/);
  assert.match(update.sql,/user_id = \?/);
  assert.match(update.sql,/is_active = 1/);
+ assert.match(update.sql,/actor_m\.is_active = 1/,"the actor must still be an active company administrator at mutation time");
  assert.deepEqual(update.values,["company-1","worker-1","manager"]);
  assert.equal(db.calls.some(call=>call.sql.includes("UPDATE sessions")||call.sql.includes("DELETE FROM sessions")),false,
   "deactivation must not revoke the user's sessions for other companies");
@@ -64,6 +66,7 @@ test("deactivating an executor returns assigned and in-progress orders to the ma
  assert.match(reset.sql,/m\.role = 'executor'/,"order release must be conditional on the current role");
  const deactivate=db.calls.find(call=>call.sql.includes("UPDATE company_memberships SET is_active = 0"));
  assert.ok(deactivate);
+ assert.match(deactivate.sql,/actor_m\.is_active = 1/,"deactivation must re-check the actor's current authority");
 });
 
 test("changing an executor to a manager returns their active orders to the queue", async () => {
@@ -75,7 +78,9 @@ test("changing an executor to a manager returns their active orders to the queue
  assert.equal(r.status,200);
  assert.equal(db.calls.filter(call=>call.sql.includes("INSERT INTO order_events")).length,2);
  assert.ok(db.calls.some(call=>call.sql.includes("UPDATE orders SET assigned_to = NULL")));
- assert.ok(db.calls.some(call=>call.sql.includes("UPDATE company_memberships SET role")));
+ const roleUpdate=db.calls.find(call=>call.sql.includes("UPDATE company_memberships SET role"));
+ assert.ok(roleUpdate);
+ assert.match(roleUpdate.sql,/actor_m\.is_active = 1/,"role changes must re-check the actor's current authority");
 });
 
 test("manager cannot change roles or deactivate company members", async () => {
