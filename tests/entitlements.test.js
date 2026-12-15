@@ -178,3 +178,36 @@ test("past-due and scheduled-cancellation subscriptions retain access only throu
     assert.equal((await checkInvitationAcceptanceEntitlement(db, "company-1", NOW)).allowed, true);
   }
 });
+
+
+test("order and seat entitlements share exact subscription-expiry boundaries", async () => {
+  const cases = [
+    { name: "unexpired trial", subscription: { ...active, status: "trialing", trialEndsAt: NOW + 1 }, allowed: true },
+    { name: "trial expires at now", subscription: { ...active, status: "trialing", trialEndsAt: NOW }, allowed: false },
+    { name: "active without fixed end", subscription: { ...active, periodEndsAt: null }, allowed: true },
+    { name: "active period ends at now", subscription: { ...active, periodEndsAt: NOW }, allowed: false },
+    { name: "past due within paid period", subscription: { ...active, status: "past_due", periodEndsAt: NOW + 1 }, allowed: true },
+    { name: "past due without paid period", subscription: { ...active, status: "past_due", periodEndsAt: null }, allowed: false },
+    { name: "scheduled cancellation within paid period", subscription: { ...active, status: "canceled", cancelAtPeriodEnd: 1, periodEndsAt: NOW + 1 }, allowed: true },
+    { name: "immediate cancellation", subscription: { ...active, status: "canceled", cancelAtPeriodEnd: 0 }, allowed: false },
+    { name: "expired status", subscription: { ...active, status: "expired" }, allowed: false },
+    { name: "unknown status", subscription: { ...active, status: "unexpected" }, allowed: false },
+  ];
+
+  for (const item of cases) {
+    const orderDb = entitlementDb({ subscription: item.subscription, orderCount: 0 });
+    const seatDb = entitlementDb({ subscription: item.subscription, seatsUsed: 0 });
+    const acceptanceDb = entitlementDb({ subscription: item.subscription, seatsUsed: 0 });
+    const order = await checkOrderCreationEntitlement(orderDb, "company-1", NOW);
+    const seat = await checkSeatCreationEntitlement(seatDb, "company-1", NOW);
+    const acceptance = await checkInvitationAcceptanceEntitlement(acceptanceDb, "company-1", NOW);
+    assert.equal(order.allowed, item.allowed, `order: ${item.name}`);
+    assert.equal(seat.allowed, item.allowed, `seat: ${item.name}`);
+    assert.equal(acceptance.allowed, item.allowed, `invitation acceptance: ${item.name}`);
+    if (!item.allowed) {
+      assert.equal(order.reason, "subscription_expired", item.name);
+      assert.equal(seat.reason, "subscription_expired", item.name);
+      assert.equal(acceptance.reason, "subscription_expired", item.name);
+    }
+  }
+});
