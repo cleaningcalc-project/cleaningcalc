@@ -92,7 +92,7 @@ test("an invitation is not consumed when membership insertion did not create a m
   const response = await acceptInvitation({ request: request(), env: { DB: db } });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
-  assert.match(db.batched[1].sql, /AND changes\\(\\) = 1/);
+  assert.match(db.batched[1].sql, /AND changes\(\) = 1/);
 });
 
 test("expired, consumed, or email-mismatched invitations are rejected before membership writes", async () => {
