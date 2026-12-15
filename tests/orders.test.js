@@ -609,7 +609,7 @@ test("idempotent order retry returns the original order after subscription expir
     },
   });
   const response = await createOrder({ request: request("/api/orders", "POST", {
-    companyId: COMPANY, customerId: "customer-1", calculationId: "calc-1",
+    companyId: COMPANY, calculationId: "calc-1",
     idempotencyKey: "order-request-replay-123", address: "СПб",
   }), env: { DB: db } });
   assert.equal(response.status, 200);
