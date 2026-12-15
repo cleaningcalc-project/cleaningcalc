@@ -231,3 +231,39 @@ test("all management roles may record company payments", async () => {
     assert.equal(db.batches.length, 1);
   }
 });
+
+test("owner, administrator and manager can read company finance summaries", async () => {
+  for (const role of ["owner", "administrator", "manager"]) {
+    const db = makeDb({ role });
+    const response = await onRequestGet({
+      request: request("/api/payments?companyId=company-1&month=2026-12"),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 200, `${role} should read company finance`);
+  }
+});
+
+test("only management roles may reverse a payment", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  for (const role of ["owner", "administrator", "manager"]) {
+    const db = makeDb({ role });
+    const response = await reversePayment({
+      request: request("/api/payments/reverse", "POST", {
+        companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+      }),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 201, `${role} should reverse a payment`);
+    assert.equal(db.batches.length, 1);
+  }
+
+  const executorDb = makeDb({ role: "executor" });
+  const denied = await reversePayment({
+    request: request("/api/payments/reverse", "POST", {
+      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+    }),
+    env: { DB: executorDb },
+  });
+  assert.equal(denied.status, 403);
+  assert.equal(executorDb.batches.length, 0);
+});
