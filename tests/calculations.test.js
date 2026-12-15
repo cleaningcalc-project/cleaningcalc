@@ -111,7 +111,7 @@ test("a newly created customer is cleaned up when its calculation insert is not 
   assert.match(batch[1].sql, /WHERE changes\(\) = 1/);
   assert.match(batch[2].sql, /DELETE FROM customers/);
   assert.match(batch[2].sql, /NOT EXISTS/);
-  assert.deepEqual(batch[2].values.slice(1), [COMPANY, COMPANY, batch[0].values[0]]);
+  assert.deepEqual(batch[2].values.slice(1), [COMPANY, COMPANY, batch[0].values[0]]);\n  assert.deepEqual(batch[0].values.slice(-2), [COMPANY, USER.id]);\n  assert.deepEqual(batch[1].values.slice(-2), [COMPANY, USER.id]);\n  assert.match(batch[0].sql, /actor_m\.is_active = 1/);\n  assert.match(batch[1].sql, /actor_m\.is_active = 1/);
 });
 
 test("customer creation and calculation writes are linked by the previous insert result", async () => {
@@ -244,7 +244,7 @@ test("a calculation can link an existing customer in the same company without cr
   assert.equal(body.calculation.phone, customer.phone);
   assert.equal(body.calculation.city, customer.city);
   assert.equal(db.batches[0].length, 1, "only the calculation row is inserted");
-  assert.match(db.batches[0][0].sql, /INSERT INTO calculations/);
+  assert.match(db.batches[0][0].sql, /INSERT INTO calculations/);\n  assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);\n  assert.deepEqual(db.batches[0][0].values.slice(-2), [COMPANY, USER.id]);
   assert.equal(db.batches[0][0].values[3], customer.id);
   assert.deepEqual(db.batches[0][0].values.slice(14, 17), [
     customer.name, customer.phone, customer.city,
