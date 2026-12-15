@@ -4,7 +4,7 @@ import { onRequestGet, onRequestPost } from "../functions/api/payments.js";
 
 const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
 const COMPANY = "company-1";
-function makeDb({ role = "manager", membership = true, changes = 1, assigned = true, existingPayment = null } = {}) {
+function makeDb({ role = "manager", membership = true, changes = 1, assigned = true, existingPayment = null, includeChangeMetadata = true } = {}) {
   const calls = [], batches = [];
   return {
     calls, batches,
@@ -28,7 +28,7 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return [{ meta: { changes } }, { results: existingPayment ? [existingPayment] : [] }]; },
+    async batch(statements) { batches.push(statements); return [includeChangeMetadata ? { meta: { changes } } : {}, { results: existingPayment ? [existingPayment] : [] }]; },
   };
 }
 function request(path, method = "GET", body) {
@@ -118,6 +118,19 @@ test("a newly inserted payment is not incorrectly reported as an idempotent repl
   const body = await response.json();
   assert.equal(body.payment.id, "payment-new");
   assert.equal(body.replayed, false);
+});
+
+test("payment insert fails closed when the database omits change metadata", async () => {
+  const db = makeDb({ includeChangeMetadata: false, existingPayment: {
+    id: "payment-ambiguous", orderId: "order-1", amount: 5000,
+    paymentMethod: "transfer", note: null, receivedBy: USER.id,
+  } });
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    idempotencyKey: "payment-request-ambiguous",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "payment_write_unconfirmed" });
 });
 
 test("retrying the same payment key returns the original payment without a second write", async () => {
