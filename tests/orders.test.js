@@ -389,7 +389,7 @@ test("details update is conditional on the order remaining open and assigned as 
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
-  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
+  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \? AND EXISTS/);
 });
 
 test("combined order updates depend on the preceding state write and active manager membership", async () => {
