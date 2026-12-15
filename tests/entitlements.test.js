@@ -132,6 +132,42 @@ test("over-limit invitations and immediately canceled subscriptions cannot be ac
   assert.equal((await checkInvitationAcceptanceEntitlement(canceled, "company-1", NOW)).reason, "subscription_expired");
 });
 
+test("a plan downgrade below existing seat usage blocks new seats without deleting memberships", async () => {
+  const downgraded = { ...active, maxActiveSeats: 3 };
+  const full = entitlementDb({ subscription: downgraded, seatsUsed: 4 });
+  assert.deepEqual(await checkSeatCreationEntitlement(full, "company-1", NOW), {
+    allowed: false, reason: "seat_limit_reached", seatsUsed: 4, limit: 3, grandfathered: false,
+  });
+  assert.deepEqual(await checkInvitationAcceptanceEntitlement(full, "company-1", NOW), {
+    allowed: false, reason: "seat_limit_reached", limit: 3,
+  });
+  assert.equal(full.calls.length, 2, "entitlement checks are read-only and do not remove existing members");
+});
+
+test("a zero-order plan blocks all new orders while a null quota remains unlimited", async () => {
+  const noOrders = entitlementDb({ subscription: { ...active, maxOrdersPerPeriod: 0 }, orderCount: 0 });
+  assert.deepEqual(await checkOrderCreationEntitlement(noOrders, "company-1", NOW), {
+    allowed: false, reason: "order_limit_reached", limit: 0,
+  });
+  const unlimited = entitlementDb({ subscription: { ...active, maxOrdersPerPeriod: null }, orderCount: 100000 });
+  assert.deepEqual(await checkOrderCreationEntitlement(unlimited, "company-1", NOW), {
+    allowed: true, grandfathered: false,
+  });
+  assert.equal(unlimited.calls.length, 1, "unlimited plans do not need an order-count query");
+});
+
+test("expired subscriptions and ended past-due periods block seats and orders", async () => {
+  for (const subscription of [
+    { ...active, status: "expired" },
+    { ...active, status: "past_due", periodEndsAt: NOW },
+    { ...active, status: "canceled", cancelAtPeriodEnd: 1, periodEndsAt: NOW },
+  ]) {
+    const db = entitlementDb({ subscription });
+    assert.equal((await checkOrderCreationEntitlement(db, "company-1", NOW)).reason, "subscription_expired");
+    assert.equal((await checkSeatCreationEntitlement(db, "company-1", NOW)).reason, "subscription_expired");
+    assert.equal((await checkInvitationAcceptanceEntitlement(db, "company-1", NOW)).reason, "subscription_expired");
+  }
+});
 test("past-due and scheduled-cancellation subscriptions retain access only through paid period", async () => {
   for (const subscription of [
     { ...active, status: "past_due" },
