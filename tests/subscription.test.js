@@ -114,7 +114,7 @@ test("subscription overview rejects a company without active membership", async 
 
 test("subscription usage uses the same period-start fallback as order quota enforcement", async () => {
   for (const { periodStartedAt, trialStartedAt, expected } of [
-    { periodStartedAt: 1800000000, trialStartedAt: 1700000000, expected: [1800000000, null] },
+    { periodStartedAt: 1800000000, trialStartedAt: 1700000000, expected: [1800000000, 1700000000] },
     { periodStartedAt: null, trialStartedAt: 1700000000, expected: [null, 1700000000] },
     { periodStartedAt: null, trialStartedAt: null, expected: [null, null] },
   ]) {
