@@ -22,13 +22,13 @@ const REQUIRED_TABLES = [
   "subscription_events",
 ];
 
-const REQUIRED_COLUMNS = {
-  company_memberships: ["role", "is_active"],
-  order_payments: ["paid_at", "idempotency_key"],
-  order_payment_reversals: ["payment_id", "reversed_at"],
-  public_quote_links: ["token_hash", "expires_at", "revoked_at"],
-  company_subscriptions: ["provider_event_at", "last_provider_event_id"],
-};
+const REQUIRED_COLUMN_QUERIES = [
+  "SELECT role, is_active FROM company_memberships LIMIT 0",
+  "SELECT paid_at, idempotency_key FROM order_payments LIMIT 0",
+  "SELECT payment_id, reversed_at FROM order_payment_reversals LIMIT 0",
+  "SELECT token_hash, expires_at, revoked_at FROM public_quote_links LIMIT 0",
+  "SELECT provider_event_at, last_provider_event_id FROM company_subscriptions LIMIT 0",
+];
 
 export async function onRequestGet({ env }) {
   const headers = {
@@ -58,10 +58,11 @@ export async function onRequestGet({ env }) {
     const present = new Set((schema.results || []).map((row) => row.name));
     let schemaReady = REQUIRED_TABLES.every((name) => present.has(name));
     if (schemaReady) {
-      for (const [table, requiredColumns] of Object.entries(REQUIRED_COLUMNS)) {
-        const columnInfo = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
-        const columns = new Set((columnInfo.results || []).map((row) => row.name));
-        if (!requiredColumns.every((column) => columns.has(column))) {
+      for (const query of REQUIRED_COLUMN_QUERIES) {
+        try {
+          // A zero-row SELECT verifies required columns without depending on PRAGMA support.
+          await env.DB.prepare(query).all();
+        } catch {
           schemaReady = false;
           break;
         }
