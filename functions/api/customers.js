@@ -47,7 +47,7 @@ export async function onRequestGet({ request, env }) {
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
   const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
   const result = await env.DB.prepare(
-    `SELECT c.id, c.name, c.phone, c.city, c.created_at AS createdAt,
+    `SELECT c.id, c.name, c.phone, c.city, c.address, c.notes, c.created_at AS createdAt,
             COUNT(x.id) AS calculationsCount,
             MAX(x.created_at) AS lastCalculationAt
        FROM customers c
@@ -61,7 +61,7 @@ export async function onRequestGet({ request, env }) {
         )
         AND (? = '' OR c.name LIKE ? ESCAPE '\\'
           OR c.phone LIKE ? ESCAPE '\\' OR c.city LIKE ? ESCAPE '\\')
-      GROUP BY c.id, c.name, c.phone, c.city, c.created_at
+      GROUP BY c.id, c.name, c.phone, c.city, c.address, c.notes, c.created_at
       ORDER BY COALESCE(MAX(x.created_at), c.created_at) DESC
       LIMIT ?`
   ).bind(companyId, access.user.id, query, pattern, pattern, pattern, limit).all();
@@ -85,17 +85,20 @@ export async function onRequestPost({ request, env }) {
   const name = cleanField(body.name);
   const phone = cleanField(body.phone);
   const city = cleanField(body.city);
-  if (!validProfile(name, phone, city)) return json({ error: "invalid_customer" }, 400);
+  const address = cleanField(body.address);
+  const notes = cleanField(body.notes);
+  if (address === undefined || notes === undefined || address?.length > 240 || notes?.length > 2000 ||
+      !validProfile(name, phone, city)) return json({ error: "invalid_customer" }, 400);
 
   const id = crypto.randomUUID();
   const inserted = await env.DB.prepare(
-    "INSERT INTO customers (id, company_id, name, phone, city, created_by) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))"
-  ).bind(id, companyId, name, phone, city, access.user.id, companyId, access.user.id).run();
+    "INSERT INTO customers (id, company_id, name, phone, city, created_by, address, notes) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))"
+  ).bind(id, companyId, name, phone, city, access.user.id, address, notes, companyId, access.user.id).run();
   if (!inserted?.meta || Number(inserted.meta.changes) !== 1) {
     return json({ error: "customer_write_unconfirmed" }, 409);
   }
 
-  return json({ ok: true, customer: { id, name, phone, city } }, 201);
+  return json({ ok: true, customer: { id, name, phone, city, address, notes } }, 201);
 }
 
 export async function onRequestPut({ request, env }) {
@@ -116,16 +119,21 @@ export async function onRequestPut({ request, env }) {
   const name = cleanField(body.name, MAX_NAME);
   const phone = cleanField(body.phone, MAX_PHONE);
   const city = cleanField(body.city, MAX_CITY);
-  if (!validProfile(name, phone, city)) return json({ error: "invalid_customer" }, 400);
+  const address = cleanField(body.address);
+  const notes = cleanField(body.notes);
+  if (address === undefined || notes === undefined || address?.length > 240 || notes?.length > 2000 ||
+      !validProfile(name, phone, city)) return json({ error: "invalid_customer" }, 400);
 
   const result = await env.DB.prepare(
-    `UPDATE customers SET name = ?, phone = ?, city = ?
+    `UPDATE customers SET name = ?, phone = ?, city = ?,
+            address = CASE WHEN ? THEN ? ELSE address END,
+            notes = CASE WHEN ? THEN ? ELSE notes END
       WHERE id = ? AND company_id = ?
         AND EXISTS (SELECT 1 FROM company_memberships actor_m
           WHERE actor_m.company_id = customers.company_id AND actor_m.user_id = ?
             AND actor_m.is_active = 1
             AND actor_m.role IN ('owner', 'administrator', 'manager'))`
-  ).bind(name, phone, city, customerId, companyId, access.user.id).run();
+  ).bind(name, phone, city, Number(Object.hasOwn(body,"address")), address, Number(Object.hasOwn(body,"notes")), notes, customerId, companyId, access.user.id).run();
   if (Number(result?.meta?.changes || 0) !== 1) {
     return json({ error: "customer_not_found" }, 404);
   }

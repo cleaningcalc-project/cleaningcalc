@@ -25,7 +25,7 @@ test("two workspaces keep separate prices and contacts, one employee can have di
   const original = structuredClone(input);
   const report = rehearseWorkspace(input);
   assert.deepEqual(report,{companies:2,accounts:3,memberships:4,tariffs:2,enabledLogins:0,
-    customers:2,quotes:0,orders:0,total:0,staged:2,committed:false,customerProfilesNeedingArchive:2});
+    customers:2,quotes:0,orders:0,total:0,staged:2,committed:false,customerProfilesWithPrivateFields:2});
   assert.deepEqual(input,original);
   assert.deepEqual(rehearseWorkspace(input),report);
 });

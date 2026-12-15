@@ -12,6 +12,7 @@ const REQUIRED = [
 
 const REQUIRED_COLUMN_QUERIES = [
   ["company_memberships", ["role", "is_active"], "SELECT role, is_active FROM company_memberships LIMIT 0"],
+  ["customers", ["address", "notes"], "SELECT address, notes FROM customers LIMIT 0"],
   ["order_payments", ["paid_at", "idempotency_key"], "SELECT paid_at, idempotency_key FROM order_payments LIMIT 0"],
   ["order_payment_reversals", ["payment_id", "reversed_at", "idempotency_key"], "SELECT payment_id, reversed_at, idempotency_key FROM order_payment_reversals LIMIT 0"],
   ["public_quote_links", ["token_hash", "expires_at", "revoked_at"], "SELECT token_hash, expires_at, revoked_at FROM public_quote_links LIMIT 0"],
@@ -73,6 +74,8 @@ test("health reports an unconfigured database", async () => {
 test("health rejects an outdated schema missing a required column", async () => {
   for (const omittedColumn of [
     { table: "company_memberships", column: "is_active" },
+    { table: "customers", column: "notes" },
+    { table: "customers", column: "address" },
     { table: "order_payments", column: "idempotency_key" },
     { table: "order_payment_reversals", column: "reversed_at" },
     { table: "order_payment_reversals", column: "idempotency_key" },

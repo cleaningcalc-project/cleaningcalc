@@ -23,6 +23,7 @@ const REQUIRED_TABLES = [
 ];
 
 const REQUIRED_COLUMN_QUERIES = [
+  "SELECT address, notes FROM customers LIMIT 0",
   "SELECT role, is_active FROM company_memberships LIMIT 0",
   "SELECT paid_at, idempotency_key FROM order_payments LIMIT 0",
   "SELECT payment_id, reversed_at, idempotency_key FROM order_payment_reversals LIMIT 0",

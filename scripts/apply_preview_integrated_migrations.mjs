@@ -227,6 +227,16 @@ if (!reversalIndex?.unique || !reversalIndex.partial ||
   throw new Error("Missing or incompatible reversal retry index");
 }
 
+// Migration 0018 adds nullable columns and leaves existing customers unchanged.
+await ensureColumn("customers", "address", "TEXT");
+await ensureColumn("customers", "notes", "TEXT");
+const customerColumns = await query("PRAGMA table_info(customers)");
+for (const name of ["address", "notes"]) {
+  if (!customerColumns.some(column => column.name === name && column.type.toUpperCase() === "TEXT")) {
+    throw new Error("Missing or incompatible private customer field");
+  }
+}
+
 const calculationColumns = new Set(
   (await query("PRAGMA table_info(calculations)")).map((column) => column.name),
 );
@@ -298,4 +308,4 @@ if (
   );
 }
 
-console.log("Preview D1 migrations 0008–0017 applied and verified.");
+console.log("Preview D1 migrations 0008–0018 applied and verified.");

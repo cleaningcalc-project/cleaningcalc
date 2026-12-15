@@ -80,8 +80,8 @@ function simulate({ companies, members, customers, quotes, orders, currency }, w
       stage("customer",c);
       const name = contact(c.name,100), phone = contact(c.phone,40);
       requireValue(name?.trim() || phone?.trim(), "Missing contact");
-      run("INSERT INTO customers(id,company_id,name,phone,created_by,created_at) VALUES (?,?,?,?,?,?)",
-        c.id,c.company_id,name,phone,c.created_by,timestamp(c.created_at));
+      run("INSERT INTO customers(id,company_id,name,phone,created_by,created_at,address,notes) VALUES (?,?,?,?,?,?,?,?)",
+        c.id,c.company_id,name,phone,c.created_by,timestamp(c.created_at),contact(c.address,240),contact(c.notes,2000));
     }
     for (const q of quotes) {
       stage("quote",q);
@@ -119,13 +119,13 @@ function simulate({ companies, members, customers, quotes, orders, currency }, w
       (SELECT count(*) FROM calculations) quotes, count(*) orders, coalesce(sum(price_amount),0) total,
       (SELECT count(*) FROM source_rows) staged FROM orders`).get();
     requireValue(report.total===total && report.staged===customers.length+quotes.length+orders.length,"Reconciliation failed");
-    // Verify that legacy-only fields survive staging without mixing tenants.
-    const source = db.prepare("SELECT payload FROM source_rows WHERE kind='customer' AND company_id=? AND source_id=?");
+    // Verify that private fields survive conversion without mixing tenants.
+    const source = db.prepare("SELECT address,notes FROM customers WHERE company_id=? AND id=?");
     for (const customer of customers) {
-      const row = JSON.parse(source.get(customer.company_id,customer.id).payload);
-      requireValue(row.address===customer.address && row.notes===customer.notes,"Customer archive mismatch");
+      const row = source.get(customer.company_id,customer.id);
+      requireValue(row.address===(customer.address??null) && row.notes===(customer.notes??null),"Customer profile mismatch");
     }
-    return { ...accounts, ...report, committed:false, customerProfilesNeedingArchive:customers.filter(c=>c.address||c.notes).length };
+    return { ...accounts, ...report, committed:false, customerProfilesWithPrivateFields:customers.filter(c=>c.address||c.notes).length };
   } finally {
     if (db.isTransaction) db.exec("ROLLBACK");
     db.close();

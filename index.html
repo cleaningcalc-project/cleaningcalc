@@ -752,6 +752,16 @@ button:disabled,.btn:disabled{
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 
+#customers .customer-wide{grid-column:1/-1}
+#customers .customer-summary{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#customers .customer-summary small{display:block;color:#405779}
+#customers .customer-summary summary{cursor:pointer;color:#1458ab;font-size:14px;font-weight:650;padding:10px 0}
+#customers .customer-summary p{margin:0 0 8px;white-space:pre-wrap;color:#233e61;font-size:14px;line-height:1.55}
+#customerPrivacy{font-size:13px;color:#405779}
+#customers textarea{width:100%;min-width:0;resize:vertical;border:1px solid #bacde6;border-radius:12px;padding:12px;background:white;color:#142746;font:inherit;line-height:1.45}
+#customers .customer-edit-form label{color:#294369;font-size:14px}
+#customers textarea:focus-visible{outline:3px solid #b5d5ff;border-color:#1766dc}
+@media(max-width:800px){#customers textarea,#customers .customer-edit-form input{font-size:16px}}
 </style>
 </head>
 <body>
@@ -959,6 +969,9 @@ button:disabled,.btn:disabled{
 <div class="field"><label for="customerName">Имя клиента</label><input id="customerName" maxlength="100" placeholder="Имя или название"></div>
 <div class="field"><label for="customerPhone">Телефон / мессенджер</label><input id="customerPhone" maxlength="40" placeholder="+7 ..."></div>
 <div class="field"><label for="customerCity">Город</label><input id="customerCity" maxlength="80" placeholder="Город"></div></div>
+<div class="field"><label for="customerAddress">Адрес уборки</label><input id="customerAddress" maxlength="240" placeholder="Улица, дом, квартира" autocomplete="off"></div>
+<div class="field"><label for="customerNotes">Внутренние заметки</label><textarea id="customerNotes" maxlength="2000" rows="3" placeholder="Например, пожелания по уборке" aria-describedby="customerPrivacy"></textarea>
+<small id="customerPrivacy">Адрес и заметки не попадут в смету для клиента.</small></div>
 <button class="btn" id="createCustomer">Добавить клиента</button><p id="customerStatus" class="success" aria-live="polite"></p>
 </div><div class="card"><h2>Список клиентов</h2><div id="customerList" class="list"><div class="empty">Загрузка клиентской базы...</div></div></div>
 </section>
@@ -1226,6 +1239,14 @@ function renderCustomers(){
   const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
   const details=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
   name.textContent=customer.name||'Без имени';meta.textContent=[customer.phone,customer.city,'Расчётов: '+(customer.calculationsCount||0)].filter(Boolean).join(' · ');details.append(name,meta);row.append(details);
+  details.className='customer-summary';
+  if(customer.address){
+   const address=document.createElement('small');address.textContent='Адрес: '+customer.address;details.append(address);
+  }
+  if(customer.notes){
+   const panel=document.createElement('details'),summary=document.createElement('summary'),notes=document.createElement('p');
+   summary.textContent='Внутренние заметки';notes.textContent=customer.notes;panel.append(summary,notes);details.append(panel);
+  }
   const actions=document.createElement('div');actions.style.display='flex';actions.style.gap='7px';actions.style.flexWrap='wrap';
   const use=document.createElement('button');use.type='button';use.textContent='В расчёт';use.addEventListener('click',()=>{selectedCustomerId=customer.id;$('client').value=customer.name||'';$('phone').value=customer.phone||'';$('city').value=customer.city||'';showPage('calculator');calc();toast('Клиент выбран для расчёта');});
   const edit=document.createElement('button');edit.type='button';edit.textContent='Изменить';
@@ -1235,12 +1256,17 @@ function renderCustomers(){
    const fields=[
     {key:'name',label:'Имя клиента',value:customer.name||'',max:100,placeholder:'Имя или название'},
     {key:'phone',label:'Телефон',value:customer.phone||'',max:40,placeholder:'+7 ...'},
-    {key:'city',label:'Город',value:customer.city||'',max:80,placeholder:'Город'}
+    {key:'city',label:'Город',value:customer.city||'',max:80,placeholder:'Город'},
+    {key:'address',label:'Адрес уборки',value:customer.address||'',max:240,placeholder:'Улица, дом, квартира'},
+    {key:'notes',label:'Внутренние заметки',value:customer.notes||'',max:2000,placeholder:'Пожелания по уборке'}
    ];
    const inputs={};
    fields.forEach(field=>{
     const label=document.createElement('label');label.textContent=field.label;
-    const input=document.createElement('input');input.type='text';input.name=field.key;input.value=field.value;input.maxLength=field.max;input.placeholder=field.placeholder;input.autocomplete='off';
+    const input=document.createElement(field.key==='notes'?'textarea':'input');
+    if(field.key==='notes')input.rows=3;
+    if(['address','notes'].includes(field.key))label.className='customer-wide';
+    input.name=field.key;input.value=field.value;input.maxLength=field.max;input.placeholder=field.placeholder;input.autocomplete='off';
     label.append(input);form.append(label);inputs[field.key]=input;
    });
    const status=document.createElement('p');status.className='customer-edit-status';status.setAttribute('aria-live','polite');
@@ -1252,6 +1278,9 @@ function renderCustomers(){
    form.addEventListener('submit',async event=>{
     event.preventDefault();
     const profile={name:inputs.name.value.trim(),phone:inputs.phone.value.trim(),city:inputs.city.value.trim()};
+    for(const key of ['address','notes']){
+     if(inputs[key].value!== (customer[key]||''))profile[key]=inputs[key].value.trim();
+    }
     if(!profile.name&&!profile.phone){status.textContent='Укажите имя или телефон клиента.';return;}
     save.disabled=true;cancel.disabled=true;status.textContent='Сохраняем изменения...';
     try{
@@ -2184,9 +2213,10 @@ calc();
 $('customerSearch').addEventListener('input',()=>{if(cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка поиска: '+error.message));});
 $('createCustomer').addEventListener('click',async()=>{
  const name=$('customerName').value.trim(),phone=$('customerPhone').value.trim(),city=$('customerCity').value.trim();
+ const address=$('customerAddress').value.trim(),notes=$('customerNotes').value.trim();
  if(!name&&!phone){$('customerStatus').textContent='Укажите имя или телефон клиента.';return;}
  $('createCustomer').disabled=true;$('customerStatus').textContent='Сохраняем карточку...';
- try{await apiRequest('/api/customers',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,name,phone,city})});$('customerName').value='';$('customerPhone').value='';$('customerCity').value='';$('customerStatus').textContent='Клиент добавлен.';await loadCloudCustomers($('customerSearch').value);}
+ try{await apiRequest('/api/customers',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,name,phone,city,address,notes})});$('customerName').value='';$('customerPhone').value='';$('customerCity').value='';$('customerAddress').value='';$('customerNotes').value='';$('customerStatus').textContent='Клиент добавлен.';await loadCloudCustomers($('customerSearch').value);}
  catch(error){$('customerStatus').textContent='Не удалось добавить клиента: '+error.message;}finally{$('createCustomer').disabled=false;}
 });
 
