@@ -46,82 +46,92 @@ export async function onRequestGet({ request, env }) {
   // Payment amounts and payment history are restricted to management roles.
   // Executors receive operational order details, never financial records.
   if (!MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
-  const auth = { user, role: member.role };
-  const summary = await env.DB.prepare(
-    `SELECT COALESCE(SUM(amount), 0) AS receivedAmount,
-            COUNT(*) AS paymentCount
-       FROM order_payments p
-      LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-      WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL`
-  ).bind(companyId, range.start, range.end).first();
-  const outstanding = await env.DB.prepare(
-    `SELECT COALESCE(SUM(o.price_amount - COALESCE(p.paid, 0)), 0) AS outstandingAmount,
-            COUNT(*) AS outstandingOrders
-       FROM orders o
-       LEFT JOIN (
-         SELECT p.company_id, p.order_id, SUM(p.amount) AS paid
-           FROM order_payments p
-           LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-          WHERE p.company_id = ? AND r.id IS NULL GROUP BY p.company_id, p.order_id
-       ) p ON p.company_id = o.company_id AND p.order_id = o.id
-      WHERE o.company_id = ? AND o.status != 'cancelled'
-        AND o.price_amount > COALESCE(p.paid, 0)`
-  ).bind(companyId, companyId).first();
-  const rows = await env.DB.prepare(
-    `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
-            p.note, p.paid_at AS paidAt, o.price_amount AS orderAmount,
-            c.name AS customerName, u.full_name AS receivedBy,
-            r.reason AS reversalReason, r.reversed_at AS reversedAt
-       FROM order_payments p
-       JOIN orders o ON o.company_id = p.company_id AND o.id = p.order_id
-       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
-       LEFT JOIN users u ON u.id = p.received_by
-       LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-      WHERE p.company_id = ? AND (? = '' OR p.order_id = ?)
-        AND (? = 1 OR (p.paid_at >= ? AND p.paid_at < ?))
-      ORDER BY p.paid_at DESC LIMIT 100`
-  ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end).all();
-  const balances = await env.DB.prepare(
-    `SELECT o.id AS orderId, o.price_amount AS orderAmount,
-            COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
-            o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS balanceAmount,
-            c.name AS customerName, o.status
-       FROM orders o
-       LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
-       LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
-      WHERE o.company_id = ? AND o.status != 'cancelled'
-      GROUP BY o.company_id, o.id
-     HAVING balanceAmount > 0
-      ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(companyId).all();
-  const employeeReport = await env.DB.prepare(
-    `SELECT u.full_name AS employeeName, u.email AS employeeEmail,
-            SUM(p.amount) AS receivedAmount, COUNT(*) AS paymentCount
-       FROM order_payments p
-       LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-       LEFT JOIN users u ON u.id = p.received_by
-      WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL
-      GROUP BY p.received_by ORDER BY receivedAmount DESC LIMIT 100`
-  ).bind(companyId, range.start, range.end).all();
-  const orderReport = await env.DB.prepare(
-    `SELECT o.id AS orderId, o.price_amount AS orderAmount,
-            COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
-            o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS balanceAmount,
-            c.name AS customerName, u.full_name AS executorName, o.status
-       FROM orders o
-       LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
-       LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
-       LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
-       LEFT JOIN users u ON u.id = m.user_id
-      WHERE o.company_id = ? AND o.status != 'cancelled'
-      GROUP BY o.company_id, o.id ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(companyId).all();
-  return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
+  // Run every financial report query in one D1 batch so concurrent payment/reversal
+  // writes cannot make the summary, balances and detail reports describe different states.
+  const statements = [
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(amount), 0) AS receivedAmount,
+              COUNT(*) AS paymentCount
+         FROM order_payments p
+        LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+        WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL`
+    ).bind(companyId, range.start, range.end),
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(o.price_amount - COALESCE(p.paid, 0)), 0) AS outstandingAmount,
+              COUNT(*) AS outstandingOrders
+         FROM orders o
+         LEFT JOIN (
+           SELECT p.company_id, p.order_id, SUM(p.amount) AS paid
+             FROM order_payments p
+             LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+            WHERE p.company_id = ? AND r.id IS NULL GROUP BY p.company_id, p.order_id
+         ) p ON p.company_id = o.company_id AND p.order_id = o.id
+        WHERE o.company_id = ? AND o.status != 'cancelled'
+          AND o.price_amount > COALESCE(p.paid, 0)`
+    ).bind(companyId, companyId),
+    env.DB.prepare(
+      `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
+              p.note, p.paid_at AS paidAt, o.price_amount AS orderAmount,
+              c.name AS customerName, u.full_name AS receivedBy,
+              r.reason AS reversalReason, r.reversed_at AS reversedAt
+         FROM order_payments p
+         JOIN orders o ON o.company_id = p.company_id AND o.id = p.order_id
+         LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+         LEFT JOIN users u ON u.id = p.received_by
+         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+        WHERE p.company_id = ? AND (? = '' OR p.order_id = ?)
+          AND (? = 1 OR (p.paid_at >= ? AND p.paid_at < ?))
+        ORDER BY p.paid_at DESC LIMIT 100`
+    ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end),
+    env.DB.prepare(
+      `SELECT o.id AS orderId, o.price_amount AS orderAmount,
+              COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
+              o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS balanceAmount,
+              c.name AS customerName, o.status
+         FROM orders o
+         LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
+         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+         LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+        WHERE o.company_id = ? AND o.status != 'cancelled'
+        GROUP BY o.company_id, o.id
+       HAVING balanceAmount > 0
+        ORDER BY o.created_at DESC LIMIT 100`
+    ).bind(companyId),
+    env.DB.prepare(
+      `SELECT u.full_name AS employeeName, u.email AS employeeEmail,
+              SUM(p.amount) AS receivedAmount, COUNT(*) AS paymentCount
+         FROM order_payments p
+         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+         LEFT JOIN users u ON u.id = p.received_by
+        WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL
+        GROUP BY p.received_by ORDER BY receivedAmount DESC LIMIT 100`
+    ).bind(companyId, range.start, range.end),
+    env.DB.prepare(
+      `SELECT o.id AS orderId, o.price_amount AS orderAmount,
+              COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
+              o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS balanceAmount,
+              c.name AS customerName, u.full_name AS executorName, o.status
+         FROM orders o
+         LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
+         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+         LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+         LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
+         LEFT JOIN users u ON u.id = m.user_id
+        WHERE o.company_id = ? AND o.status != 'cancelled'
+        GROUP BY o.company_id, o.id ORDER BY o.created_at DESC LIMIT 100`
+    ).bind(companyId),
+  ];
+  const reportResults = await env.DB.batch(statements);
+  const summary = reportResults?.[0]?.results?.[0];
+  const outstanding = reportResults?.[1]?.results?.[0];
+  const rows = reportResults?.[2]?.results || [];
+  const balances = reportResults?.[3]?.results || [];
+  const employeeReport = reportResults?.[4]?.results || [];
+  const orderReport = reportResults?.[5]?.results || [];
+  return json({ month: range.month,
+    summary: summary || { receivedAmount: 0, paymentCount: 0 },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
-    payments: rows.results || [], balances: balances.results || [],
-    employeeReport: employeeReport.results || [], orderReport: orderReport.results || [] });
+    payments: rows, balances, employeeReport, orderReport });
 }
 
 export async function onRequestPost({ request, env }) {
