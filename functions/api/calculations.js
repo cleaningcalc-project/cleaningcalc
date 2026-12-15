@@ -39,9 +39,15 @@ export async function onRequestGet({ request, env }) {
        FROM calculations x
        LEFT JOIN customers c ON c.company_id = x.company_id AND c.id = x.customer_id
       WHERE x.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = x.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
       ORDER BY x.created_at DESC
       LIMIT ?`
-  ).bind(companyId, limit).all();
+  ).bind(companyId, user.id, limit).all();
 
   return json({ calculations: rows.results || [] });
 }
@@ -131,8 +137,8 @@ export async function onRequestPost({ request, env }) {
     customerId = String(body.customerId);
     if (customerId.length > 64) return json({ error: "customer_not_found" }, 404);
     const customer = await env.DB.prepare(
-      "SELECT id, name, phone, city FROM customers WHERE id = ? AND company_id = ? LIMIT 1"
-    ).bind(customerId, companyId).first();
+      "SELECT id, name, phone, city FROM customers WHERE id = ? AND company_id = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = customers.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1"
+    ).bind(customerId, companyId, user.id).first();
     if (!customer) return json({ error: "customer_not_found" }, 404);
     client = customer.name || "";
     phone = customer.phone || "";
@@ -147,8 +153,8 @@ export async function onRequestPost({ request, env }) {
   const createsCustomer = Boolean(customerId && !useExistingCustomer);
   if (createsCustomer) {
     statements.push(env.DB.prepare(
-      "INSERT INTO customers (id, company_id, name, phone, city, created_by) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(customerId, companyId, client || null, phone || null, city || null, user.id));
+      "INSERT INTO customers (id, company_id, name, phone, city, created_by) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))"
+    ).bind(customerId, companyId, client || null, phone || null, city || null, user.id, companyId, user.id));
   }
   const calculationInsert = createsCustomer
     ? `INSERT INTO calculations
@@ -156,16 +162,18 @@ export async function onRequestPost({ request, env }) {
          windows_count, base_amount, extras_amount, adjustment_amount,
          total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE changes() = 1`
+        WHERE changes() = 1 AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))`
     : `INSERT INTO calculations
         (id, company_id, created_by, customer_id, cleaning_type, area, rooms, bathrooms,
          windows_count, base_amount, extras_amount, adjustment_amount,
          total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))`;
   statements.push(env.DB.prepare(calculationInsert).bind(
     calculationId, companyId, user.id, customerId, type, area, rooms, bathrooms,
     windowsCount, baseAmount, extrasAmount, adjustmentAmount,
-    totalAmount, JSON.stringify({ extras: items }), client, phone, city
+    totalAmount, JSON.stringify({ extras: items }), client, phone, city,
+    companyId, user.id
   ));
   if (createsCustomer) {
     // If the calculation INSERT is a no-op, remove the customer inserted just
