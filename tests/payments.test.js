@@ -53,6 +53,24 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.deepEqual(db.calls[3].values, [COMPANY, COMPANY]);
 });
 
+test("all finance aggregates exclude reversed ledger entries while history retains audit rows", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({
+    request: request("/api/payments?companyId=company-1&month=2026-12"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const paymentQueries = db.calls.filter(call => call.sql.includes("order_payments"));
+  assert.ok(paymentQueries.length >= 5, "summary, outstanding, history, balances and reports are queried");
+  const [summary, outstanding, history, balances, employeeReport, orderReport] = paymentQueries;
+  assert.match(summary.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
+  assert.match(outstanding.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
+  assert.match(history.sql, /r\.reason AS reversalReason[\s\S]*r\.reversed_at AS reversedAt/);
+  assert.match(balances.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
+  assert.match(employeeReport.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
+  assert.match(orderReport.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
+});
+
 test("finance summary rejects invalid month", async () => {
   const db = makeDb();
   const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-13"), env: { DB: db } });
