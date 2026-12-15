@@ -48,9 +48,9 @@ test("verified renewal resolves company from provider subscription and updates p
   assert.match(batch.statements[1].sql, /COALESCE\(provider_event_at, 0\) < \?/);
   assert.match(batch.statements[1].sql, /processing_status = 'received'/);
   assert.deepEqual(batch.statements[0].values.slice(1, 4), ["testpay", "evt-100", COMPANY]);
-  assert.match(batch.statements[1].sql, /WHERE id = \\? AND provider = \\? AND provider_event_id = \\?/);
+  assert.ok(batch.statements[1].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
   assert.equal(batch.statements[1].values.at(-3), batch.statements[0].values[0]);
-  assert.match(batch.statements[2].sql, /WHERE id = \\? AND provider = \\? AND provider_event_id = \\?/);
+  assert.ok(batch.statements[2].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
   assert.equal(batch.statements[2].values.at(-3), batch.statements[0].values[0]);
 });
 
@@ -59,9 +59,9 @@ test("duplicate provider event is acknowledged without applying a second update"
   const result = await applyVerifiedSubscriptionEvent(db, EVENT);
   assert.deepEqual(result, { ok: true, duplicate: true, applied: false });
   const batch = db.calls.find(x => x.type === "batch");
-  assert.match(batch.statements[1].sql, /WHERE id = \\? AND provider = \\? AND provider_event_id = \\?/);
+  assert.ok(batch.statements[1].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
   assert.equal(batch.statements[1].values.at(-3), batch.statements[0].values[0]);
-  assert.match(batch.statements[2].sql, /WHERE id = \\? AND provider = \\? AND provider_event_id = \\?/);
+  assert.ok(batch.statements[2].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
   assert.equal(batch.statements[2].values.at(-3), batch.statements[0].values[0]);
 });
 
