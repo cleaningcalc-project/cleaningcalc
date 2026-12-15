@@ -146,13 +146,20 @@ export async function onRequestPut({ request, env }) {
           SET city = CASE WHEN ? = 1 THEN ? ELSE city END,
               phone = CASE WHEN ? = 1 THEN ? ELSE phone END,
               updated_at = unixepoch()
-        WHERE id = ?`
+        WHERE id = ?
+          AND EXISTS (
+            SELECT 1 FROM company_memberships actor_m
+             WHERE actor_m.company_id = companies.id
+               AND actor_m.user_id = ? AND actor_m.is_active = 1
+               AND actor_m.role IN ('owner', 'administrator')
+          )`
     ).bind(
       hasCompanyCity ? 1 : 0,
       companyCity || null,
       hasCompanyPhone ? 1 : 0,
       companyPhone || null,
-      companyId
+      companyId,
+      user.id
     ));
   }
   await env.DB.batch(statements);
