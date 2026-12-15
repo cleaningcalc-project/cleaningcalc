@@ -35,7 +35,7 @@ test("Node HTTP adapter dispatches allowlisted API routes to Pages handlers", as
     const response = await fetch(`${base}/api/health`);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.match(response.headers.get("content-type"), /^application\\/json(?:;|$)/);
+    assert.ok(response.headers.get("content-type")?.startsWith("application/json"));
     const body = await response.json();
     assert.deepEqual(body, { ok: true, database: "connected" });
     assert.deepEqual(Object.keys(body).sort(), ["database", "ok"]);
