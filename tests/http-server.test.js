@@ -14,7 +14,7 @@ async function withServer(run) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   try {
-    await run(`http://127.0.0.1:${address.port}`);
+    await run(`http://127.0.0.1:${address.port}`, db);
   } finally {
     await new Promise(resolve => server.close(resolve));
     db.close();
@@ -82,5 +82,26 @@ test("Node HTTP adapter rejects malformed percent-encoding without an internal e
     const response = await fetch(`${base}/%E0%A4%A`);
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), { error: "invalid_path_encoding" });
+  });
+});
+
+
+test("Node HTTP adapter derives distinct rate-limit client IPs from the loopback reverse proxy", async () => {
+  await withServer(async base => {
+    for (const ip of ["192.0.2.10", "192.0.2.11"]) {
+      const response = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: {
+          Origin: new URL(base).origin,
+          "Content-Type": "application/json",
+          "X-Real-IP": ip,
+          "CF-Connecting-IP": "198.51.100.99",
+        },
+        body: JSON.stringify({ email: "same@example.test", password: "wrong-password" }),
+      });
+      assert.equal(response.status, 401);
+    }
+    const rows = db.prepare("SELECT COUNT(*) AS count FROM auth_rate_limits").first();
+    assert.equal(rows.count, 3, "two distinct proxy IP buckets plus one shared account bucket must exist");
   });
 });
