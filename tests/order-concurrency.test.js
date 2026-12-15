@@ -79,7 +79,7 @@ test("successful state update uses compare-and-set and records its history", asy
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
   assert.deepEqual(db.batches[0][0].boundValues(), [
-    "in_progress", "order-1", COMPANY, "assigned", "executor-1",
+    "in_progress", "order-1", COMPANY, "assigned", "executor-1", USER.id, "manager",
   ]);
   assert.match(db.batches[0][1].sql, /WHERE changes\(\) = 1/);
 });
