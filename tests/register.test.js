@@ -74,6 +74,7 @@ test("owner registration atomically creates user, company, owner membership, set
   const originalFetch = globalThis.fetch;
   let sent;
   globalThis.fetch = async (_url, options) => {
+    assert.ok(options.signal instanceof AbortSignal, "email delivery must have a bounded timeout");
     sent = JSON.parse(options.body);
     return new Response(JSON.stringify({ id: "email-owner" }), { status: 200 });
   };
