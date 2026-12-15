@@ -216,5 +216,5 @@ test("administrator invitation cancellation rechecks invitation privilege in the
   const cleanup = db.calls.find(call => call.sql.includes("DELETE FROM users"));
   assert.ok(cleanup);
   assert.match(cleanup.sql, /allowed_i\.role != 'administrator'/);
-  assert.equal(cleanup.values.at(-2), "invite-1");
+  assert.equal(cleanup.values.at(-3), "invite-1");
 });
