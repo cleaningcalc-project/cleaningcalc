@@ -61,7 +61,7 @@ This is an isolated prototype only. It has not yet been connected to the Cloudfl
 ### Phase 1 — compatible pilot stack
 
 - Linux LTS server in a verified Russian data centre.
-- Node.js 22.13.0 or newer (the built-in `node:sqlite` API is unflagged from 22.13.0) application process managed by systemd.
+- Node.js 22.16.0 or newer (the adapter uses `StatementSync.columns()`, added in 22.16.0) application process managed by systemd.
 - Existing static HTML/CSS/JS served by the same origin.
 - Small HTTP router that dispatches only allowlisted /api/* paths to the existing functions/api/** handlers.
 - Request handlers receive a Web Request, environment object and a D1-compatible database adapter.
