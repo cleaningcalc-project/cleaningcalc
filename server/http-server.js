@@ -219,6 +219,12 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
     }
   });
 
+  // Bound slow-header and slow-body clients in the standalone Node runtime.
+  // headersTimeout must remain below requestTimeout (Node HTTP requirement).
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 5_000;
+
   if (ownsDatabase) server.once("close", () => database.close());
   return server;
 }
