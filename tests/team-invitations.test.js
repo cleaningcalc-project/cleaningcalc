@@ -7,6 +7,7 @@ function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation 
   const writes = [];
   const rateLimitBuckets = [];
   let pendingLookups = 0;
+  let seatUsageReads = 0;
   return {
     writes,
     rateLimitBuckets,
@@ -17,7 +18,12 @@ function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation 
         bind(...args) { values = args; return statement; },
         async first() {
           if (sql.includes("FROM company_subscriptions s")) return subscription;
-          if (sql.includes("AS seatsUsed")) return { seatsUsed: seatUsage };
+          if (sql.includes("AS seatsUsed")) {
+            const value = Array.isArray(seatUsage)
+              ? seatUsage[Math.min(seatUsageReads++, seatUsage.length - 1)]
+              : seatUsage;
+            return { seatsUsed: value };
+          }
           if (sql.includes("FROM sessions s")) {
             return { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
           }
@@ -219,7 +225,7 @@ test("a raced invitation failure reports seat exhaustion instead of a duplicate"
       status: "active", periodEndsAt: 1900000000, trialEndsAt: null,
       cancelAtPeriodEnd: 0, planActive: 1, maxActiveSeats: 5,
     },
-    seatUsage: 4,
+    seatUsage: [4, 5],
   });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("email must not be sent"); };
@@ -229,7 +235,7 @@ test("a raced invitation failure reports seat exhaustion instead of a duplicate"
       env: { DB: db, RESEND_API_KEY: "test-key", EMAIL_FROM: "test@example.test" },
     });
     assert.equal(response.status, 409);
-    assert.deepEqual(await response.json(), { error: "invitation_already_pending" });
+    assert.deepEqual(await response.json(), { error: "seat_limit_reached", limit: 5 });
   } finally {
     globalThis.fetch = originalFetch;
   }
