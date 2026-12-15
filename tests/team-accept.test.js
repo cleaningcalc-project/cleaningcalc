@@ -68,8 +68,23 @@ test("accepting a pending invitation never overwrites an already-active member r
   const membershipSql = db.batched[0].sql;
   assert.match(membershipSql, /ON CONFLICT\(company_id, user_id\) DO UPDATE SET/);
   assert.match(membershipSql, /WHERE company_memberships\.is_active = 0/);
+  assert.match(membershipSql, /max_active_seats/);
+  assert.match(membershipSql, /pending\.id != invitations\.id/);
+  assert.match(membershipSql, /pending\.accepted_at IS NULL/);
+  assert.match(membershipSql, /company_memberships[\s\S]*is_active = 1/);
   assert.equal(db.rateLimitBuckets.length, 2, "both IP and account limits are recorded");
   assert.notEqual(db.rateLimitBuckets[0], db.rateLimitBuckets[1]);
+});
+
+test("invitation acceptance enforces the active seat cap in the membership INSERT itself", async () => {
+  const db = makeDb();
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const insert = db.batched[0];
+  assert.match(insert.sql, /max_active_seats/);
+  assert.match(insert.sql, /pending\.id != invitations\.id/);
+  assert.match(insert.sql, /pending\.expires_at > unixepoch\(\)/);
+  assert.match(insert.sql, /company_memberships[\s\S]*is_active = 1/);
 });
 
 test("an invitation is not consumed when membership insertion did not create a membership", async () => {
