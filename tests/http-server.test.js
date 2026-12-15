@@ -135,3 +135,30 @@ test("Node runtime route registry covers every Pages API handler exactly once", 
     assert.ok(modulePath.startsWith("../functions/api/"));
   }
 });
+
+
+test("production runtime rejects missing or non-canonical public and email origins", async () => {
+  const { validateProductionOrigins } = await import("../server/http-server.js");
+  for (const env of [
+    {},
+    { PUBLIC_ORIGIN: "https://app.example.ru" },
+    { PUBLIC_ORIGIN: "http://app.example.ru", APP_ORIGIN: "http://app.example.ru" },
+    { PUBLIC_ORIGIN: "https://app.example.ru/path", APP_ORIGIN: "https://app.example.ru/path" },
+    { PUBLIC_ORIGIN: "https://app.example.ru/", APP_ORIGIN: "https://app.example.ru/" },
+    { PUBLIC_ORIGIN: "https://app.example.ru", APP_ORIGIN: "https://other.example.ru" },
+    { PUBLIC_ORIGIN: "https://user:pass@app.example.ru", APP_ORIGIN: "https://user:pass@app.example.ru" },
+  ]) {
+    assert.throws(() => validateProductionOrigins(env), /canonical HTTPS/);
+  }
+  assert.equal(validateProductionOrigins({
+    PUBLIC_ORIGIN: "https://app.example.ru",
+    APP_ORIGIN: "https://app.example.ru",
+  }), "https://app.example.ru");
+});
+
+test("production server startup fails before listening without trusted canonical origins", async () => {
+  const { startServer } = await import("../server/http-server.js");
+  assert.throws(() => startServer({
+    env: { NODE_ENV: "production", HOST: "127.0.0.1", PORT: "0" },
+  }), /canonical HTTPS/);
+});
