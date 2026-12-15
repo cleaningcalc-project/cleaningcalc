@@ -110,3 +110,27 @@ test("subscription overview rejects a company without active membership", async 
  const response=await getSubscription({request:request("another-company"),env:{DB:db}});
  assert.equal(response.status,403);
 });
+
+
+test("subscription usage uses the same period-start fallback as order quota enforcement", async () => {
+  for (const { periodStartedAt, trialStartedAt, expected } of [
+    { periodStartedAt: 1800000000, trialStartedAt: 1700000000, expected: [1800000000, null] },
+    { periodStartedAt: null, trialStartedAt: 1700000000, expected: [null, 1700000000] },
+    { periodStartedAt: null, trialStartedAt: null, expected: [null, null] },
+  ]) {
+    const db = makeDb({
+      subscription: {
+        status: "active", planCode: "pro", planName: "Pro",
+        priceMonthlyRub: null, priceYearlyRub: null, currency: "RUB",
+        maxActiveSeats: 5, maxOrdersPerPeriod: 100, featuresJson: "{}",
+        periodStartedAt, periodEndsAt: 1900000000,
+        trialStartedAt, trialEndsAt: null, cancelAtPeriodEnd: 0, createdAt: 1800000000,
+      },
+    });
+    const response = await getSubscription({ request: request(), env: { DB: db } });
+    assert.equal(response.status, 200);
+    const usageQuery = db.calls.find(call => call.sql.includes("AS ordersInPeriod"));
+    assert.match(usageQuery.sql, /created_at >= COALESCE\(\?, \?, unixepoch\(\)\)/);
+    assert.deepEqual(usageQuery.values, ["company-a", "company-a", "company-a", ...expected]);
+  }
+});
