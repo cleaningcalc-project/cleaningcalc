@@ -17,7 +17,7 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
         async first() {
           calls.push({ sql, values });
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) return membership ? { role } : null;
+          if (sql.includes("SELECT role FROM company_memberships")) return membership ? { role } : null;
           if (sql.includes("FROM orders WHERE id = ?")) return assigned ? { id: "order-1" } : null;
           if (sql.includes("AS outstandingAmount")) return { outstandingAmount: 7000, outstandingOrders: 1 };
           if (sql.includes("AS receivedAmount")) return { receivedAmount: 12500, paymentCount: 2 };
@@ -48,9 +48,9 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(body.summary.receivedAmount, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
-  assert.deepEqual(db.calls[2].values, [COMPANY, 1796083200, 1798761600]);
+  assert.deepEqual(db.calls[2].values, [COMPANY, 1796083200, 1798761600, USER.id]);
   assert.match(db.calls[3].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.calls[3].values, [COMPANY, COMPANY]);
+  assert.deepEqual(db.calls[3].values, [COMPANY, COMPANY, USER.id]);
 });
 
 test("all finance aggregates exclude reversed ledger entries while history retains audit rows", async () => {
@@ -585,4 +585,19 @@ test("payment reversal fails closed when the database does not confirm one inser
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
+});
+
+
+test("every finance report read rechecks active management membership in its own SQL query", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-12"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const reportQueries = db.calls.filter(call => /FROM (order_payments|orders) /.test(call.sql) && !call.sql.includes("SELECT role FROM company_memberships"));
+  assert.equal(reportQueries.length, 6);
+  for (const query of reportQueries) {
+    assert.match(query.sql, /EXISTS \(SELECT 1 FROM company_memberships actor_m/);
+    assert.match(query.sql, /actor_m\.is_active = 1/);
+    assert.match(query.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+    assert.ok(query.values.includes(USER.id), "each report query binds the current actor");
+  }
 });
