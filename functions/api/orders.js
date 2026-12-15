@@ -2,6 +2,7 @@ import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.j
 import { checkOrderCreationEntitlement } from "./_lib/entitlements.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
+const ROLES = new Set([...MANAGERS, "executor"]);
 const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
 const MAX_ADDRESS = 240;
 const MAX_NOTES = 2000;
@@ -13,7 +14,7 @@ async function access(request, env, companyId) {
   const member = await env.DB.prepare(
     "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1"
   ).bind(companyId, user.id).first();
-  if (!member) return { response: json({ error: "forbidden" }, 403) };
+  if (!member || !ROLES.has(member.role)) return { response: json({ error: "forbidden" }, 403) };
   return { user, role: member.role };
 }
 function cleanText(value, max) {
