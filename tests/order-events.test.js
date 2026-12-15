@@ -18,13 +18,15 @@ function db({role="manager",assignedTo="user-1",orderExists=true}={}){
 }
 function req(url){return new Request("https://preview.example.test"+url,{headers:{Cookie:"__Host-ck_session=session"}});}
 
-test("manager can read activity history for an order in their company",async()=>{
- const database=db();
- const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
- assert.equal(response.status,200);
- assert.equal((await response.json()).events[0].eventType,"created");
- assert.match(database.calls[0].sql,/e\.company_id = \? AND e\.order_id = \?/);
- assert.deepEqual(database.calls[0].values,[0,0,0,"company-1","order-1"]);
+test("owner, administrator and manager can read activity history for orders in their company",async()=>{
+ for (const role of ["owner","administrator","manager"]) {
+  const database=db({role});
+  const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
+  assert.equal(response.status,200,role);
+  assert.equal((await response.json()).events[0].eventType,"created");
+  assert.match(database.calls[0].sql,/e\.company_id = \? AND e\.order_id = \?/);
+  assert.deepEqual(database.calls[0].values,[0,0,0,"company-1","order-1"]);
+ }
 });
 
 test("executor can read history only for an order assigned to them",async()=>{
