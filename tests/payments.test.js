@@ -28,7 +28,7 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); if (statements.length === 7) return [{ results: [{ grossReceivedAmount: 15000, receivedAmount: 12500, paymentCount: 2 }] }, { results: [{ outstandingAmount: 7000, outstandingOrders: 1 }] }, { results: [{ id: "payment-1", amount: 5000 }] }, { results: [{ orderId: "order-1", balanceAmount: 7000 }] }, { results: [{ employeeName: "Owner", receivedAmount: 5000 }] }, { results: [{ orderId: "order-1", paidAmount: 5000 }] }, { results: [{ reversedAmount: 2500, reversalCount: 1 }] }]; return [{ meta: { changes } }, { results: existingPayment ? [existingPayment] : [] }]; },
+    async batch(statements) { batches.push(statements); if (statements.length === 7) return [{ results: [{ grossReceivedAmount: 15000, receivedAmount: 12500, paymentCount: 2 }] }, { results: [{ outstandingAmount: 7000, outstandingOrders: 1 }] }, { results: [{ id: "payment-1", amount: 5000 }] }, { results: [{ orderId: "order-1", balanceAmount: 7000 }] }, { results: [{ employeeName: "Owner", receivedAmount: 5000 }] }, { results: [{ reversedAmount: 2500, reversalCount: 1 }] }, { results: [{ orderId: "order-1", paidAmount: 5000 }] }]; return [{ meta: { changes } }, { results: existingPayment ? [existingPayment] : [] }]; },
   };
 }
 function request(path, method = "GET", body) {
@@ -70,7 +70,7 @@ test("monthly cash flow dates reversals by reversal time, not original payment t
   assert.equal(body.summary.grossReceivedAmount, 15000);
   assert.equal(body.summary.reversedAmount, 2500);
   assert.equal(body.summary.netCashFlowAmount, 12500);
-  const reversalQuery = db.batches[0][6];
+  const reversalQuery = db.batches[0][5];
   assert.match(reversalQuery.sql, /r\.reversed_at >= \? AND r\.reversed_at < \?/);
   assert.deepEqual(reversalQuery.boundValues(), [COMPANY, 1796083200, 1798761600]);
 });
