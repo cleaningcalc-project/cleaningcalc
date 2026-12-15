@@ -52,7 +52,7 @@ export async function onRequestGet({ request, env }) {
     env.DB.prepare(
       `SELECT COALESCE(SUM(p.amount), 0) AS grossReceivedAmount,
               COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS receivedAmount,
-              COALESCE(SUM(CASE WHEN r.id IS NULL THEN 1 ELSE 0 END), 0) AS paymentCount
+              COUNT(*) AS paymentCount
          FROM order_payments p
         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
         WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ?`
