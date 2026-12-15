@@ -6,7 +6,7 @@ import { onRequestGet as listCalculations, onRequestPost as createCalculation } 
 const USER = { id: "user-1", email: "owner@example.test", full_name: "Test Owner" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "owner", customer = null, includeChangeMetadata = true, rates = { regular: 90, general: 160, after: 220 },
+function makeDb({ role = "owner", customer = null, includeChangeMetadata = true, batchChanges = null, rates = { regular: 90, general: 160, after: 220 },
   prices = { windows: 350, fridge: 700, oven: 800, balcony: 900, ironing: 600, supplies: 400 }, calculations = [] } = {}) {
   const batches = [];
   return {
@@ -44,7 +44,9 @@ function makeDb({ role = "owner", customer = null, includeChangeMetadata = true,
         sql: statement.sql,
         values: statement.values(),
       })));
-      return statements.map(() => includeChangeMetadata ? ({ success: true, meta: { changes: 1 } }) : ({ success: true }));
+      return statements.map((_, index) => includeChangeMetadata
+        ? ({ success: true, meta: { changes: batchChanges?.[index] ?? (index === 2 ? 0 : 1) } })
+        : ({ success: true }));
     },
   };
 }
@@ -93,6 +95,36 @@ test("window washing is charged per explicit window count using the company's sa
   assert.equal(savedCalculation.values[8], 4, "the submitted number of windows is persisted");
   assert.equal(savedCalculation.values[10], 1400, "the server-computed window price is persisted");
   assert.equal(savedCalculation.values[12], 5900, "the server-computed total is persisted");
+});
+
+test("a newly created customer is cleaned up when its calculation insert is not confirmed", async () => {
+  const db = makeDb({ batchChanges: [1, 0, 1] });
+  const response = await createCalculation({
+    request: request(payload({ client: "New customer", phone: "+79990000000" })),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "calculation_write_unconfirmed" });
+  const batch = db.batches[0];
+  assert.equal(batch.length, 3);
+  assert.match(batch[0].sql, /INSERT INTO customers/);
+  assert.match(batch[1].sql, /WHERE changes\(\) = 1/);
+  assert.match(batch[2].sql, /DELETE FROM customers/);
+  assert.match(batch[2].sql, /NOT EXISTS/);
+  assert.deepEqual(batch[2].values.slice(1), [COMPANY, COMPANY, batch[0].values[0]]);
+});
+
+test("customer creation and calculation writes are linked by the previous insert result", async () => {
+  const db = makeDb();
+  const response = await createCalculation({
+    request: request(payload({ client: "New customer", phone: "+79990000000" })),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 201);
+  const batch = db.batches[0];
+  assert.equal(batch.length, 3);
+  assert.match(batch[1].sql, /WHERE changes\(\) = 1/);
+  assert.match(batch[2].sql, /NOT EXISTS/);
 });
 
 test("calculation write fails closed when the database omits change metadata", async () => {
