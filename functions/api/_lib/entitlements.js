@@ -25,7 +25,10 @@ export async function checkOrderCreationEntitlement(db, companyId, now = Math.fl
     if (trialEndsAt === null || trialEndsAt <= now) return { allowed: false, reason: "subscription_expired" };
     periodStart = periodStart ?? (subscription.trialStartedAt == null ? now : Number(subscription.trialStartedAt));
   } else if (subscription.status === "active") {
-    if (periodEndsAt !== null && periodEndsAt <= now) return { allowed: false, reason: "subscription_expired" };
+    // Missing period data must never grant an indefinite paid entitlement.
+    if (periodEndsAt === null || !Number.isSafeInteger(periodEndsAt) || periodEndsAt <= now) {
+      return { allowed: false, reason: "subscription_expired" };
+    }
     periodStart = periodStart ?? now;
   } else if (subscription.status === "past_due" || subscription.status === "canceled") {
     // Preserve access only through the already-paid period. No extra grace period
@@ -77,7 +80,7 @@ export async function checkSeatCreationEntitlement(db, companyId, now = Math.flo
   const usable = subscription.status === "trialing"
     ? trialEndsAt !== null && trialEndsAt > now
     : subscription.status === "active"
-      ? periodEndsAt === null || periodEndsAt > now
+      ? periodEndsAt !== null && Number.isSafeInteger(periodEndsAt) && periodEndsAt > now
       : (subscription.status === "past_due" ||
          (subscription.status === "canceled" && Number(subscription.cancelAtPeriodEnd) === 1)) &&
         periodEndsAt !== null && periodEndsAt > now;
@@ -120,7 +123,7 @@ export async function checkInvitationAcceptanceEntitlement(db, companyId, now = 
   const usable = subscription.status === "trialing"
     ? trialEndsAt !== null && trialEndsAt > now
     : subscription.status === "active"
-      ? periodEndsAt === null || periodEndsAt > now
+      ? periodEndsAt !== null && Number.isSafeInteger(periodEndsAt) && periodEndsAt > now
       : (subscription.status === "past_due" ||
          (subscription.status === "canceled" && Number(subscription.cancelAtPeriodEnd) === 1)) &&
         periodEndsAt !== null && periodEndsAt > now;
