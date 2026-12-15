@@ -22,6 +22,8 @@ async function sendVerification(env, email, companyName, token, origin, isInvita
     : `Вы зарегистрировали компанию «${escapeHtml(companyName)}».`;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
+      // Bound provider latency; failed/aborted delivery invalidates the one-time token.
+      signal: AbortSignal.timeout(10000),
     headers: {
       "authorization": `Bearer ${env.RESEND_API_KEY}`,
       "content-type": "application/json",
