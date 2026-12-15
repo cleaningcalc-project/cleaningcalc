@@ -16,7 +16,6 @@ const EVENT = {
 
 function makeDb({ subscription = { companyId: COMPANY, providerEventAt: 1_800_000_000, updatedAt: 1_800_000_200 }, insertChanges = 1, updateChanges = 1, existingEvent = null } = {}) {
   const calls = [];
-  let firstCount = 0;
   const db = {
     calls,
     prepare(sql) {
@@ -25,7 +24,6 @@ function makeDb({ subscription = { companyId: COMPANY, providerEventAt: 1_800_00
         bind(...values) { this.values = values; return this; },
         async first() {
           calls.push({ type: "first", sql, values: this.values });
-          firstCount += 1;
           return sql.includes("FROM subscription_events") ? existingEvent : subscription;
         },
       };
