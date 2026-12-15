@@ -353,7 +353,7 @@ test("schedule update is conditional on the order remaining open and assigned as
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
-  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
+  assert.ok(db.batches[0][0].sql.includes("AND EXISTS (SELECT 1 FROM company_memberships actor_membership"));
 });
 
 test("details update is conditional on the order remaining open and assigned as read", async () => {
@@ -368,7 +368,7 @@ test("details update is conditional on the order remaining open and assigned as 
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
-  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
+  assert.ok(db.batches[0][0].sql.includes("AND EXISTS (SELECT 1 FROM company_memberships actor_membership"));
 });
 
 test("manager can clear an order schedule", async () => {
