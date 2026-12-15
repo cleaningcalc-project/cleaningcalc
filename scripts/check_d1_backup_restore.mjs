@@ -85,7 +85,7 @@ function query(configPath, sql) {
 function schemaObjects(configPath) {
   return query(
     configPath,
-    "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '_schema_migrations') ORDER BY type, name"
+    "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '_schema_migrations', '_cf_KV') ORDER BY type, name"
   );
 }
 
@@ -231,7 +231,7 @@ try {
   const sqlite = new DatabaseSync(sqlitePath);
   try {
     const sqliteSchema = sqlite.prepare(
-      "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '_schema_migrations') ORDER BY type, name"
+      "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '_schema_migrations', '_cf_KV') ORDER BY type, name"
     ).all().map(row => ({ type: row.type, name: row.name }));
     assert.deepEqual(sqliteSchema, sourceSchema, "Migrated Node SQLite schema, indexes and triggers must match D1");
 
