@@ -15,8 +15,14 @@ export async function onRequestGet({ request, env }) {
   ).bind(companyId, user.id).first();
   if (!member || !["owner", "administrator", "manager", "executor"].includes(member.role)) return json({ error: "forbidden" }, 403);
   const order = await env.DB.prepare(
-    "SELECT assigned_to AS assignedTo FROM orders WHERE id = ? AND company_id = ?"
-  ).bind(orderId, companyId).first();
+    `SELECT o.assigned_to AS assignedTo FROM orders o
+      WHERE o.id = ? AND o.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1 AND actor_m.role = ?
+        )`
+  ).bind(orderId, companyId, user.id, member.role).first();
   if (!order) return json({ error: "order_not_found" }, 404);
   if (member.role === "executor" && order.assignedTo !== user.id) return json({ error: "forbidden" }, 403);
   const executor = member.role === "executor";
