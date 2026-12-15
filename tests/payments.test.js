@@ -4,7 +4,7 @@ import { onRequestGet, onRequestPost } from "../functions/api/payments.js";
 
 const USER = { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
 const COMPANY = "company-1";
-function makeDb({ role = "manager", membership = true, changes = 1, assigned = true, existingPayment = null } = {}) {
+function makeDb({ role = "manager", membership = true, changes = 1, assigned = true, existingPayment = null, existingReversal = null } = {}) {
   const calls = [], batches = [];
   return {
     calls, batches,
@@ -28,7 +28,17 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return [{ meta: { changes } }, { results: existingPayment ? [existingPayment] : [] }]; },
+    async batch(statements) {
+      batches.push(statements);
+      let lookup = existingPayment;
+      if (statements[0]?.sql.includes("INSERT INTO order_payment_reversals")) {
+        const values = statements[0].boundValues();
+        lookup = existingReversal || (changes === 1 ? {
+          id: values[0], reversedBy: values[1], reason: values[2], paymentId: values[4],
+        } : null);
+      }
+      return [{ meta: { changes } }, { results: lookup ? [lookup] : [] }];
+    },
   };
 }
 function request(path, method = "GET", body) {
@@ -176,18 +186,47 @@ test("payment reversal requires a reason and writes an immutable audit row", asy
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
   const db = makeDb();
   const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
-    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry",
+    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry", idempotencyKey: "reversal-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 201);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /NOT EXISTS/);
 });
 
+test("retrying a reversal with the same idempotency key returns the original reversal", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb({ changes: 0, existingReversal: {
+    id: "reversal-original", paymentId: "payment-1", reversedBy: USER.id, reason: "Duplicate entry",
+  } });
+  const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
+    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry",
+    idempotencyKey: "reversal-request-123456",
+  }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true, reversal: { id: "reversal-original", paymentId: "payment-1" }, replayed: true,
+  });
+  assert.equal(db.batches.length, 1);
+});
+
+test("reusing a reversal idempotency key for different details is rejected", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb({ changes: 0, existingReversal: {
+    id: "reversal-original", paymentId: "payment-1", reversedBy: USER.id, reason: "Duplicate entry",
+  } });
+  const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
+    companyId: COMPANY, paymentId: "payment-2", reason: "Duplicate entry",
+    idempotencyKey: "reversal-request-123456",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "idempotency_key_conflict" });
+});
+
 test("payment reversal rejects missing reason", async () => {
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
   const db = makeDb();
   const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
-    companyId: COMPANY, paymentId: "payment-1", reason: "x",
+    companyId: COMPANY, paymentId: "payment-1", reason: "x", idempotencyKey: "reversal-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 400);
   assert.equal(db.batches.length, 0);
@@ -197,7 +236,7 @@ test("payment reversal rejects duplicate or foreign payment without modifying or
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
   const db = makeDb({ changes: 0 });
   const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
-    companyId: COMPANY, paymentId: "missing", reason: "Wrong amount",
+    companyId: COMPANY, paymentId: "missing", reason: "Wrong amount", idempotencyKey: "reversal-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 409);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
@@ -214,7 +253,7 @@ test("executors cannot record or reverse company payments", async () => {
 
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
   const reverse = await reversePayment({ request: request("/api/payments/reverse", "POST", {
-    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment", idempotencyKey: "reversal-request-123456",
   }), env: { DB: db } });
   assert.equal(reverse.status, 403);
   assert.equal(db.batches.length, 0, "executor reversal attempt must not write");
@@ -381,10 +420,10 @@ test("payment reversal rejects missing database, unauthenticated users and inact
 test("payment reversal validates identifiers and reason before writing", async () => {
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
   for (const body of [
-    { companyId: "", paymentId: "payment-1", reason: "Valid reason" },
+    { companyId: "", paymentId: "payment-1", reason: "Valid reason", idempotencyKey: "reversal-request-123456" },
     { companyId: COMPANY, paymentId: "x".repeat(65), reason: "Valid reason" },
-    { companyId: COMPANY, paymentId: "payment-1", reason: "  " },
-    { companyId: COMPANY, paymentId: "payment-1", reason: "x".repeat(501) },
+    { companyId: COMPANY, paymentId: "payment-1", reason: "  ", idempotencyKey: "reversal-request-123456" },
+    { companyId: COMPANY, paymentId: "payment-1", reason: "x".repeat(501), idempotencyKey: "reversal-request-123456" },
   ]) {
     const db = makeDb();
     const response = await reversePayment({
