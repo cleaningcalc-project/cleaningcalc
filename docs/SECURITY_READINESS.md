@@ -8,7 +8,8 @@ This is an engineering checklist for the current Preview branch. It is not a sec
 - Session cookies are HttpOnly, Secure, SameSite=Lax, path-scoped with the __Host- prefix.
 - Verification, password-reset and invitation tokens are stored as SHA-256 hashes, not raw tokens.
 - Mutating browser endpoints enforce same-origin requests.
-- Authentication and email resend endpoints have D1-backed request limits.
+- Authentication and email resend endpoints have D1-backed request limits; team invitation creation is limited by both source IP and the authenticated actor account.
+- Registration, verification resend, password reset and team invitation email requests have a 10-second provider timeout; undelivered one-time tokens/invitations are invalidated or removed.
 - Membership checks are performed for company-scoped calculations and settings.
 - D1 composite foreign keys enforce that calculation/customer references belong to the same company.
 - Automated checks cover role permissions, cross-company access, registration, password reset and calculation pricing.
