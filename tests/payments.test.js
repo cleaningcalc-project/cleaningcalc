@@ -31,6 +31,10 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
     async batch(statements) {
       batches.push(statements);
       let lookup = existingPayment;
+      if (!lookup && changes === 1 && statements[0]?.sql.includes("INSERT INTO order_payments")) {
+        const [id, , receivedBy, amount, paymentMethod, note, , orderId] = statements[0].boundValues();
+        lookup = { id, receivedBy, amount, paymentMethod, note, orderId };
+      }
       if (statements[0]?.sql.includes("INSERT OR IGNORE INTO order_payment_reversals")) {
         const values = statements[0].boundValues();
         lookup = existingReversal || (changes === 1 ? {
@@ -594,7 +598,7 @@ test("payment reversal fails closed when the database does not confirm one inser
     env: { DB: db },
   });
   assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
+  assert.deepEqual(await response.json(), { error: "reversal_write_unconfirmed" });
 });
 
 
@@ -651,3 +655,25 @@ test("payment reversal rejects missing idempotency key", async () => {
   assert.equal(response.status, 400);
   assert.equal(db.batches.length, 0);
 });
+
+
+for (const reverse of [false, true]) {
+  const operation = reverse ? "reversal" : "payment";
+  for (const changes of [null, true, "1", 2, undefined, 1]) {
+    test(operation + " rejects ambiguous write with changes=" + JSON.stringify(changes), async () => {
+      const handler = reverse ? (await import("../functions/api/payments/reverse.js")).onRequestPost : onRequestPost;
+      const db = makeDb();
+      const row = reverse
+        ? { id: "rev", paymentId: "payment-1", reversedBy: USER.id, reason: "Duplicate entry" }
+        : { id: "pay", orderId: "order-1", amount: 5000, paymentMethod: "cash", receivedBy: USER.id, note: null };
+      db.batch = async () => [{ meta: { changes } }, { results: changes === 1 ? [] : [row] }];
+      const body = reverse ? { paymentId: "payment-1", reason: "Duplicate entry" }
+        : { orderId: "order-1", amount: 5000, paymentMethod: "cash" };
+      const response = await handler({ request: request(reverse ? "/api/payments/reverse" : "/api/payments", "POST", {
+        companyId: COMPANY, idempotencyKey: "ambiguous-write-123456", ...body,
+      }), env: { DB: db } });
+      assert.equal(response.status, 409);
+      assert.deepEqual(await response.json(), { error: operation + "_write_unconfirmed" });
+    });
+  }
+}
