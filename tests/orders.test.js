@@ -209,7 +209,7 @@ test("creating an order from a calculation inherits its customer and server tota
     calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
     batchResults: [
       { meta: { changes: 1 } }, { meta: { changes: 1 } },
-      { results: [{ id: "order-1", customerId: "customer-1", calculationId: "calc-1",
+      { results: [{ id: "order-1", status: "new", customerId: "customer-1", calculationId: "calc-1",
         createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500 }] },
     ],
   });
