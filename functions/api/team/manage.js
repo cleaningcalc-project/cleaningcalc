@@ -52,7 +52,7 @@ export async function onRequestPost({ request, env }) {
             WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
-                             AND m.user_id = orders.assigned_to AND m.role = 'executor')
+                             AND m.user_id = orders.assigned_to AND m.is_active = 1 AND m.role = 'executor')
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                              AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
@@ -64,7 +64,7 @@ export async function onRequestPost({ request, env }) {
             WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
-                             AND m.user_id = orders.assigned_to AND m.role = 'executor')
+                             AND m.user_id = orders.assigned_to AND m.is_active = 1 AND m.role = 'executor')
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                              AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
@@ -74,7 +74,7 @@ export async function onRequestPost({ request, env }) {
             WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
-                             AND m.user_id = orders.assigned_to AND m.role = 'executor')
+                             AND m.user_id = orders.assigned_to AND m.is_active = 1 AND m.role = 'executor')
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                             WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                               AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
@@ -102,7 +102,7 @@ export async function onRequestPost({ request, env }) {
           WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
-                             AND m.user_id = orders.assigned_to AND m.role = 'executor')
+                             AND m.user_id = orders.assigned_to AND m.is_active = 1 AND m.role = 'executor')
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                             WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                               AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
@@ -114,7 +114,7 @@ export async function onRequestPost({ request, env }) {
           WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
-                             AND m.user_id = orders.assigned_to AND m.role = 'executor')
+                             AND m.user_id = orders.assigned_to AND m.is_active = 1 AND m.role = 'executor')
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                             WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                               AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
@@ -124,7 +124,7 @@ export async function onRequestPost({ request, env }) {
           WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
-                             AND m.user_id = orders.assigned_to AND m.role = 'executor')
+                             AND m.user_id = orders.assigned_to AND m.is_active = 1 AND m.role = 'executor')
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                             WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                               AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
