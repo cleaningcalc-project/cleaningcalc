@@ -43,6 +43,20 @@ export async function onRequestGet({ request, env }) {
   const access = await authorize(request, env, companyId);
   if (access.response) return access.response;
 
+  // Order entry needs just one address, independent of list filters and pagination.
+  if (url.searchParams.has("addressFor")) {
+    const id = url.searchParams.get("addressFor");
+    if (!id || id.length > 64) return json({ error: "customer_id_required" }, 400);
+    const customer = await env.DB.prepare(
+      `SELECT c.id, c.address FROM customers c
+       WHERE c.company_id = ? AND c.id = ?
+         AND EXISTS (SELECT 1 FROM company_memberships m
+           WHERE m.company_id = c.company_id AND m.user_id = ? AND m.is_active = 1
+             AND m.role IN ('owner', 'administrator', 'manager'))`
+    ).bind(companyId, id, access.user.id).first();
+    return customer ? json({ customer }) : json({ error: "customer_not_found" }, 404);
+  }
+
   const query = String(url.searchParams.get("q") || "").trim().slice(0, 100);
   const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
   const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;

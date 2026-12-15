@@ -39,6 +39,12 @@ test("private customer fields persist, respect access and stay outside public qu
   const created = await call("POST",{name:"Demo",address:"Secret Road",notes:"Private\nmessage"});
   assert.equal(created.status,201);
   const id=(await created.json()).customer.id;
+  const addressFor = companyId => onRequestGet({env:{DB:db},request:new Request(
+    origin+"/api/customers?companyId="+companyId+"&addressFor="+id,{headers:{Cookie:cookie}})});
+  const addressResponse = await addressFor("a");
+  assert.deepEqual(await addressResponse.json(),{customer:{id,address:"Secret Road"}});
+  assert.equal(addressResponse.headers.get("cache-control"),"no-store");
+  assert.equal((await addressFor("b")).status,403);
   const edit={customerId:id,name:"New"};
   assert.equal((await call("PUT",edit)).status,200);
   db.close();
@@ -48,6 +54,7 @@ test("private customer fields persist, respect access and stay outside public qu
   assert.equal(saved.address,"Secret Road");
   assert.equal((await call("GET",null,"b")).status,403);
   sql("UPDATE company_memberships SET role='owner' WHERE company_id='b'");
+  assert.equal((await addressFor("b")).status,404);
   assert.equal((await call("PUT",{...edit,notes:"other"},"b")).status,404);
   assert.deepEqual((await (await call("GET",null,"b")).json()).customers,[]);
   sql(`INSERT INTO calculations(id,company_id,customer_id,created_by,cleaning_type,area,base_amount,total_amount)
