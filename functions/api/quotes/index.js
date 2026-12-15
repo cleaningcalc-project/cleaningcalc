@@ -22,8 +22,14 @@ export async function onRequestGet({ request, env }) {
        FROM public_quote_links q
        JOIN calculations c ON c.id = q.calculation_id AND c.company_id = q.company_id
       WHERE q.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = q.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
       ORDER BY q.created_at DESC
       LIMIT 100`
-  ).bind(companyId).all();
+  ).bind(companyId, user.id).all();
   return json({ links: rows.results || [] });
 }

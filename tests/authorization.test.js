@@ -22,7 +22,7 @@ function fakeDb(role, companyId = COMPANY) {
         },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) {
+          if (sql.startsWith("SELECT role FROM company_memberships")) {
             return values[1] === companyId && values[0] === USER.id ? { role } : null;
           }
           if (sql.includes("FROM companies c")) {
