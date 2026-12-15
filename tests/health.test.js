@@ -10,13 +10,13 @@ const REQUIRED = [
   "company_subscriptions", "subscription_events",
 ];
 
-const REQUIRED_COLUMNS = {
-  company_memberships: ["role", "is_active"],
-  order_payments: ["paid_at", "idempotency_key"],
-  order_payment_reversals: ["payment_id", "reversed_at"],
-  public_quote_links: ["token_hash", "expires_at", "revoked_at"],
-  company_subscriptions: ["provider_event_at", "last_provider_event_id"],
-};
+const REQUIRED_COLUMN_QUERIES = [
+  ["company_memberships", ["role", "is_active"], "SELECT role, is_active FROM company_memberships LIMIT 0"],
+  ["order_payments", ["paid_at", "idempotency_key"], "SELECT paid_at, idempotency_key FROM order_payments LIMIT 0"],
+  ["order_payment_reversals", ["payment_id", "reversed_at"], "SELECT payment_id, reversed_at FROM order_payment_reversals LIMIT 0"],
+  ["public_quote_links", ["token_hash", "expires_at", "revoked_at"], "SELECT token_hash, expires_at, revoked_at FROM public_quote_links LIMIT 0"],
+  ["company_subscriptions", ["provider_event_at", "last_provider_event_id"], "SELECT provider_event_at, last_provider_event_id FROM company_subscriptions LIMIT 0"],
+];
 
 function envWithTables(tables, omittedColumn = null) {
   return {
@@ -31,11 +31,13 @@ function envWithTables(tables, omittedColumn = null) {
             if (sql === "SELECT name FROM sqlite_master WHERE type = 'table'") {
               return { results: tables.map((name) => ({ name })) };
             }
-            const table = sql.match(/^PRAGMA table_info\(([^)]+)\)$/)?.[1];
-            if (table) {
-              return { results: (REQUIRED_COLUMNS[table] || [])
-                .filter((name) => !(omittedColumn?.table === table && omittedColumn.column === name))
-                .map((name) => ({ name })) };
+            const required = REQUIRED_COLUMN_QUERIES.find(([, , query]) => query === sql);
+            if (required) {
+              const [table, columns] = required;
+              if (omittedColumn?.table === table && columns.includes(omittedColumn.column)) {
+                throw new Error("no such column");
+              }
+              return { results: [] };
             }
             return { results: [] };
           },
