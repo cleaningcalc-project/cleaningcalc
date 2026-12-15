@@ -213,3 +213,33 @@ test("registration email delivery failure leaves a recoverable account and repor
     globalThis.fetch = originalFetch;
   }
 });
+
+test("registration network failure invalidates the undelivered verification token", async () => {
+  const db = makeDb();
+  const originalFetch = globalThis.fetch;
+  const originalError = console.error;
+  globalThis.fetch = async () => { throw new Error("network unavailable"); };
+  console.error = () => {};
+  try {
+    const response = await register({
+      request: request(ownerBody),
+      env: { ...env, DB: db },
+    });
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      verificationEmailSent: false,
+      message: "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.",
+    });
+    const invalidation = db.calls.find(call =>
+      call.kind === "run" &&
+      call.sql.includes("UPDATE email_verification_tokens SET used_at = unixepoch()")
+    );
+    assert.ok(invalidation, "a token from a failed network delivery must be invalidated");
+    assert.equal(invalidation.values.length, 1);
+    assert.equal(invalidation.values[0].length, 64);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.error = originalError;
+  }
+});
