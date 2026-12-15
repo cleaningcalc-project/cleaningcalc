@@ -55,6 +55,7 @@ test("password reset request invalidates old tokens and creates a hashed short-l
   const originalFetch = globalThis.fetch;
   let emailPayload;
   globalThis.fetch = async (_url, options) => {
+    assert.ok(options.signal instanceof AbortSignal, "email delivery must have a bounded timeout");
     emailPayload = JSON.parse(options.body);
     return new Response(JSON.stringify({ id: "email-1" }), { status: 200 });
   };
