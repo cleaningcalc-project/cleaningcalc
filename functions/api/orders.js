@@ -61,7 +61,7 @@ export async function onRequestGet({ request, env }) {
   const scheduledFrom = url.searchParams.get("scheduledFrom");
   const scheduledTo = url.searchParams.get("scheduledTo");
   let scheduleFilter = "";
-  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, companyId, status, status, executor ? 1 : 0, auth.user.id];
+  const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, companyId, auth.user.id, auth.role, status, status, executor ? 1 : 0, auth.user.id];
   if (scheduledFrom !== null || scheduledTo !== null) {
     const start = scheduledFrom === null ? NaN : Number(scheduledFrom);
     const end = scheduledTo === null ? NaN : Number(scheduledTo);
@@ -96,6 +96,11 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
        LEFT JOIN users u ON u.id = m.user_id
       WHERE o.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1 AND actor_m.role = ?
+        )
         AND (? = '' OR o.status = ?)
         AND (? = 0 OR o.assigned_to = ?)
         ${scheduleFilter}
