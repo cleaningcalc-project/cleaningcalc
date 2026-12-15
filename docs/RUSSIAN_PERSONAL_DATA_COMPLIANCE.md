@@ -76,3 +76,14 @@ This is an architectural direction, not an approved migration plan. Provider sel
 ## Release decision
 
 Until this gate is closed, the current Cloudflare D1 architecture must be treated as Preview/development infrastructure only for the Russian market. Do not add real Russian customer personal data to the current D1 environment. Keep Production unchanged. Any migration must preserve the tested company isolation, authentication lifecycle, quote authorization, order/payment ledger and recovery guarantees.
+
+## Preview D1 location observation — 15 December 2026
+
+The release-candidate live Preview auth lifecycle workflow queried the configured Preview database using Wrangler `d1 info` and recorded:
+
+- Database name: `cleaningcalc-v2-preview`.
+- Wrangler `running_in_region`: `EEUR`.
+- Wrangler `jurisdiction`: `null` (no jurisdiction value reported by this command).
+- The same workflow reported the Preview Time Travel bookmark, but did not change or restore the database.
+
+This observation is not proof of an exact physical data-centre address or a legal conclusion about every processing flow. It does confirm that the current Preview database does not report a Russian jurisdiction, so it must not be treated as evidence of Russian data residency. Re-check the actual database metadata and all related data flows as part of the migration/legal gate. The workflow performed health and metadata reads only; it did not migrate or modify Production.
