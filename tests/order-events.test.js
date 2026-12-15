@@ -78,3 +78,14 @@ test("order history requires both company and order identifiers",async()=>{
   assert.equal(response.status,400,query);
  }
 });
+
+
+test("order history denies unknown membership roles before reading order data", async () => {
+  const database = db({ role: "unexpected-role" });
+  const response = await onRequestGet({
+    request: req("/api/orders/events?companyId=company-1&orderId=order-1"),
+    env: { DB: database },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(database.calls.length, 0);
+});
