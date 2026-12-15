@@ -308,3 +308,91 @@ test("calculations GET rejects access to another company's history", async () =>
   });
   assert.equal(response.status, 403);
 });
+
+
+import { onRequestGet as getSubscription } from "../functions/api/subscription.js";
+import { onRequestPost as quoteSubscription } from "../functions/api/subscription/quote.js";
+
+function billingDb(role, companyId = COMPANY) {
+  return {
+    prepare(sql) {
+      let values = [];
+      const statement = {
+        bind(...args) { values = args; return statement; },
+        async first() {
+          if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM company_memberships")) {
+            return values[0] === companyId && values[1] === USER.id ? { role } : null;
+          }
+          if (sql.includes("FROM company_subscriptions")) return null;
+          if (sql.includes("FROM subscription_plans")) {
+            return {
+              code: "starter", displayName: "Старт",
+              priceMonthlyRub: 990, priceYearlyRub: 9900,
+              currency: "RUB", maxActiveSeats: 3,
+              maxOrdersPerPeriod: 100, featuresJson: '{"quotes":true}',
+            };
+          }
+          if (sql.includes("AS activeSeats")) {
+            return { activeSeats: 1, pendingInvitations: 0, ordersInPeriod: 0 };
+          }
+          return null;
+        },
+        async all() { return { results: [] }; },
+        async run() { return { success: true }; },
+      };
+      return statement;
+    },
+  };
+}
+
+test("SaaS subscription data is visible only to owner and administrator", async () => {
+  for (const role of ["owner", "administrator"]) {
+    const response = await getSubscription({
+      request: request(`/api/subscription?companyId=${COMPANY}`),
+      env: { DB: billingDb(role) },
+    });
+    assert.equal(response.status, 200, `${role} may view subscription and usage`);
+  }
+  for (const role of ["manager", "executor"]) {
+    const response = await getSubscription({
+      request: request(`/api/subscription?companyId=${COMPANY}`),
+      env: { DB: billingDb(role) },
+    });
+    assert.equal(response.status, 403, `${role} must not view billing data`);
+  }
+});
+
+test("SaaS subscription quote is available only to owner and administrator", async () => {
+  const payload = { companyId: COMPANY, planCode: "starter", interval: "monthly" };
+  for (const role of ["owner", "administrator"]) {
+    const response = await quoteSubscription({
+      request: request("/api/subscription/quote", "POST", payload),
+      env: { DB: billingDb(role) },
+    });
+    assert.equal(response.status, 200, `${role} may request an informational plan quote`);
+    assert.equal((await response.json()).quote.informationalOnly, true);
+  }
+  for (const role of ["manager", "executor"]) {
+    const response = await quoteSubscription({
+      request: request("/api/subscription/quote", "POST", payload),
+      env: { DB: billingDb(role) },
+    });
+    assert.equal(response.status, 403, `${role} must not request billing quotes`);
+  }
+});
+
+test("SaaS billing endpoints reject membership in another company", async () => {
+  const response = await getSubscription({
+    request: request("/api/subscription?companyId=another-company"),
+    env: { DB: billingDb("owner", COMPANY) },
+  });
+  assert.equal(response.status, 403);
+  const quote = await quoteSubscription({
+    request: request("/api/subscription/quote", "POST", {
+      companyId: "another-company", planCode: "starter", interval: "monthly",
+    }),
+    env: { DB: billingDb("owner", COMPANY) },
+  });
+  assert.equal(quote.status, 403);
+});
