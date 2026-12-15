@@ -1,6 +1,7 @@
 // Offline only. Input is a reviewed projection, never a raw production dump.
 // Company/user/membership rows and quote breakdowns must be resolved separately.
 // All application and staging tables are discarded on return, even after success.
+import { stageWorkspace } from "./legacy-workspace.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 
@@ -30,7 +31,15 @@ function contact(value, limit) {
   return value;
 }
 
-export function rehearse({ companies, members, customers, quotes, orders, currency }) {
+export function rehearseWorkspace({ companies, users, settings, members, customers, quotes, orders, currency }) {
+  return simulate({ members, customers, quotes, orders, currency }, { companies, users, settings });
+}
+
+export function rehearse(input) {
+  return simulate(input, null);
+}
+
+function simulate({ companies, members, customers, quotes, orders, currency }, workspace) {
   requireValue(currency === "RUB", "Confirm source currency");
   const db = new DatabaseSync(":memory:");
   try {
@@ -48,19 +57,24 @@ export function rehearse({ companies, members, customers, quotes, orders, curren
       requireValue([row.id,row.company_id].every(v => typeof v === "string" && v.trim()), "Missing source identity");
       run("INSERT INTO source_rows VALUES (?,?,?,?)",kind,row.company_id,row.id,JSON.stringify(row));
     };
-    for (const id of companies) {
-      requireValue(typeof id === "string" && id.trim(), "Invalid company");
-      run("INSERT INTO companies(id,name) VALUES (?, 'Rehearsal')", id);
-    }
-    const users = new Set();
-    for (const m of members) {
-      requireValue(typeof m.user_id === "string" && m.user_id.trim() && [0,1].includes(m.is_active), "Unresolved membership");
-      if (!users.has(m.user_id)) {
-        users.add(m.user_id);
-        run("INSERT INTO users(id,email,password_hash) VALUES (?,?, 'disabled')", m.user_id, "fixture"+users.size+"@example.invalid");
+    let accounts = {};
+    if (workspace) {
+      accounts = stageWorkspace(db, workspace, members, timestamp);
+    } else {
+      for (const id of companies) {
+        requireValue(typeof id === "string" && id.trim(), "Invalid company");
+        run("INSERT INTO companies(id,name) VALUES (?, 'Rehearsal')", id);
       }
-      run("INSERT INTO company_memberships(company_id,user_id,role,is_active) VALUES (?,?,?,?)",
-        m.company_id,m.user_id,m.role,m.is_active);
+      const users = new Set();
+      for (const m of members) {
+        requireValue(typeof m.user_id === "string" && m.user_id.trim() && [0,1].includes(m.is_active), "Unresolved membership");
+        if (!users.has(m.user_id)) {
+          users.add(m.user_id);
+          run("INSERT INTO users(id,email,password_hash) VALUES (?,?, 'disabled')", m.user_id, "fixture"+users.size+"@example.invalid");
+        }
+        run("INSERT INTO company_memberships(company_id,user_id,role,is_active) VALUES (?,?,?,?)",
+          m.company_id,m.user_id,m.role,m.is_active);
+      }
     }
     for (const c of customers) {
       stage("customer",c);
@@ -105,7 +119,13 @@ export function rehearse({ companies, members, customers, quotes, orders, curren
       (SELECT count(*) FROM calculations) quotes, count(*) orders, coalesce(sum(price_amount),0) total,
       (SELECT count(*) FROM source_rows) staged FROM orders`).get();
     requireValue(report.total===total && report.staged===customers.length+quotes.length+orders.length,"Reconciliation failed");
-    return { ...report, committed:false, customerProfilesNeedingArchive:customers.filter(c=>c.address||c.notes).length };
+    // Verify that legacy-only fields survive staging without mixing tenants.
+    const source = db.prepare("SELECT payload FROM source_rows WHERE kind='customer' AND company_id=? AND source_id=?");
+    for (const customer of customers) {
+      const row = JSON.parse(source.get(customer.company_id,customer.id).payload);
+      requireValue(row.address===customer.address && row.notes===customer.notes,"Customer archive mismatch");
+    }
+    return { ...accounts, ...report, committed:false, customerProfilesNeedingArchive:customers.filter(c=>c.address||c.notes).length };
   } finally {
     if (db.isTransaction) db.exec("ROLLBACK");
     db.close();
