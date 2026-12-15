@@ -119,8 +119,15 @@ export async function onRequestPost({ request, env }) {
             ) < (SELECT p.max_active_seats FROM company_subscriptions s
                    JOIN subscription_plans p ON p.id = s.plan_id
                   WHERE s.company_id = ?)
+          )
+          AND EXISTS (
+            SELECT 1 FROM company_memberships actor_m
+             WHERE actor_m.company_id = ? AND actor_m.user_id = ?
+               AND actor_m.is_active = 1
+               AND actor_m.role IN ('owner', 'administrator')
+               AND (? != 'administrator' OR actor_m.role = 'owner')
           )`
-    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email, companyId, companyId, companyId, companyId, companyId, companyId, companyId).run();
+    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email, companyId, companyId, companyId, companyId, companyId, companyId, companyId, companyId, user.id, role).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       // The atomic INSERT can lose a race after the preliminary checks. Report
       // the actual current blocker instead of mislabeling every failure as a duplicate.
