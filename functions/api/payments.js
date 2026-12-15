@@ -176,8 +176,15 @@ export async function onRequestPost({ request, env }) {
        FROM order_payments p
        LEFT JOIN order_payment_reversals r
          ON r.company_id = p.company_id AND r.payment_id = p.id
-      WHERE p.company_id = ? AND p.idempotency_key = ? LIMIT 1`
-  ).bind(companyId, idempotencyKey);
+      WHERE p.company_id = ? AND p.idempotency_key = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
+      LIMIT 1`
+  ).bind(companyId, idempotencyKey, companyId, auth.user.id);
   const results = await env.DB.batch([insert, lookup]);
   const changeCount = Number(results?.[0]?.meta?.changes);
   if (!Number.isInteger(changeCount) || changeCount < 0 || changeCount > 1) {
