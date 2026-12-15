@@ -81,7 +81,7 @@ test("all finance aggregates exclude reversed ledger entries while history retai
   const paymentQueries = db.batches[0];
   assert.equal(paymentQueries.length, 7, "summary, outstanding, history, balances, employee, reversal and order reports share one batch");
   const [summary, outstanding, history, balances, employeeReport, reversalReport, orderReport] = paymentQueries;
-  assert.match(summary.sql, /SUM\(p\.amount\) AS grossReceivedAmount/);
+  assert.match(summary.sql, /SUM\\(p\\.amount\\), 0\\) AS grossReceivedAmount/);
   assert.match(summary.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
   assert.match(outstanding.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
   assert.match(history.sql, /r\.reason AS reversalReason[\s\S]*r\.reversed_at AS reversedAt/);
@@ -629,7 +629,7 @@ test("all finance report queries execute in one D1 batch", async () => {
   const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-12"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 6);
+  assert.equal(db.batches[0].length, 7);
   const sql = db.batches[0].map(statement => statement.sql);
   assert.ok(sql[0].includes("SUM(p.amount)"));
   assert.ok(sql[0].includes("grossReceivedAmount"));
