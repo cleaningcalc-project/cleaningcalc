@@ -163,8 +163,14 @@ export async function onRequestPost({ request, env }) {
      ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
   ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, amount);
   const lookup = env.DB.prepare(
-    `SELECT id, order_id AS orderId, amount, payment_method AS paymentMethod, note, received_by AS receivedBy
-       FROM order_payments WHERE company_id = ? AND idempotency_key = ? LIMIT 1`
+    `SELECT p.id, p.order_id AS orderId, p.amount,
+            p.payment_method AS paymentMethod, p.note,
+            p.received_by AS receivedBy, r.reason AS reversalReason,
+            r.reversed_at AS reversedAt
+       FROM order_payments p
+       LEFT JOIN order_payment_reversals r
+         ON r.company_id = p.company_id AND r.payment_id = p.id
+      WHERE p.company_id = ? AND p.idempotency_key = ? LIMIT 1`
   ).bind(companyId, idempotencyKey);
   const results = await env.DB.batch([insert, lookup]);
   const payment = results?.[1]?.results?.[0] || results?.[1]?.[0] || null;
@@ -174,6 +180,12 @@ export async function onRequestPost({ request, env }) {
       payment.paymentMethod === method && payment.note === normalizedNote &&
       payment.receivedBy === auth.user.id;
     if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
+    // An idempotent retry must not present a previously reversed payment as
+    // currently applied to the order balance.
+    if (payment.reversedAt != null) {
+      return json({ error: "payment_already_reversed", paymentId: payment.id,
+        reversalReason: payment.reversalReason }, 409);
+    }
     return json(
       { ok: true, payment: { id: payment.id, orderId, amount, paymentMethod: method }, replayed: !inserted },
       inserted ? 201 : 200
