@@ -79,3 +79,37 @@ test("assignee roster requires a company id", async () => {
   assert.equal(response.status, 400);
   assert.equal(db.calls.length, 0);
 });
+
+test("assignee roster requires an authenticated session", async () => {
+  const db = {
+    prepare() {
+      const statement = {
+        bind() { return statement; },
+        async first() { return null; },
+        async all() { assert.fail("unauthenticated request must not query roster"); },
+      };
+      return statement;
+    },
+  };
+  const response = await listAssignees({
+    request: request("/api/orders/assignees?companyId=company-1"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 401);
+});
+
+test("assignee roster rejects missing database and oversized company identifiers", async () => {
+  const unavailable = await listAssignees({
+    request: request("/api/orders/assignees?companyId=company-1"),
+    env: {},
+  });
+  assert.equal(unavailable.status, 503);
+
+  const db = makeDb();
+  const oversized = await listAssignees({
+    request: request("/api/orders/assignees?companyId=" + "x".repeat(65)),
+    env: { DB: db },
+  });
+  assert.equal(oversized.status, 400);
+  assert.equal(db.calls.length, 0, "invalid company identifier must not query the roster");
+});
