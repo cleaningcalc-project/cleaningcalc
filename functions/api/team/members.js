@@ -15,14 +15,27 @@ export async function onRequestGet({ request, env }) {
       `SELECT u.id AS userId, u.full_name AS fullName, u.email, m.role, m.created_at AS joinedAt
          FROM company_memberships m JOIN users u ON u.id = m.user_id
         WHERE m.company_id = ? AND m.is_active = 1
+          AND EXISTS (
+            SELECT 1 FROM company_memberships actor_m
+             WHERE actor_m.company_id = m.company_id AND actor_m.user_id = ?
+               AND actor_m.is_active = 1
+               AND actor_m.role IN ('owner', 'administrator')
+          )
         ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'administrator' THEN 1 WHEN 'manager' THEN 2 ELSE 3 END,
                  u.email COLLATE NOCASE`
-    ).bind(companyId).all(),
+    ).bind(companyId, user.id).all(),
     env.DB.prepare(
       `SELECT id, email, role, created_at AS invitedAt, expires_at AS expiresAt
-         FROM invitations WHERE company_id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+         FROM invitations
+        WHERE company_id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+          AND EXISTS (
+            SELECT 1 FROM company_memberships actor_m
+             WHERE actor_m.company_id = invitations.company_id AND actor_m.user_id = ?
+               AND actor_m.is_active = 1
+               AND actor_m.role IN ('owner', 'administrator')
+          )
         ORDER BY created_at DESC`
-    ).bind(companyId).all(),
+    ).bind(companyId, user.id).all(),
   ]);
   return json({
     members: (membersResult.results || []).filter(member => ALLOWED_ROLES.has(member.role)),
