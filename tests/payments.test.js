@@ -84,7 +84,9 @@ test("manager can record a payment with an atomic outstanding-balance condition"
   assert.match(db.batches[0][0].sql, /o\.status != 'cancelled'/);
   assert.match(db.batches[0][0].sql, /LEFT JOIN order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /r\.id IS NULL/);
-  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000]);
+  assert.match(db.batches[0][0].sql, /actor_membership\.is_active = 1/);
+  assert.match(db.batches[0][0].sql, /actor_membership\.role = \?/);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000, USER.id, "manager"]);
 });
 
 test("a newly inserted payment is not incorrectly reported as an idempotent replay", async () => {
@@ -181,6 +183,9 @@ test("payment reversal requires a reason and writes an immutable audit row", asy
   assert.equal(response.status, 201);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /NOT EXISTS/);
+  assert.match(db.batches[0][0].sql, /actor_membership\.is_active = 1/);
+  assert.match(db.batches[0][0].sql, /actor_membership\.role = \?/);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(-2), [USER.id, "manager"]);
 });
 
 test("payment reversal rejects missing reason", async () => {
@@ -411,4 +416,22 @@ test("payment reversal rejects cross-origin requests before writing", async () =
   const response = await reversePayment({ request: crossOrigin, env: { DB: db } });
   assert.equal(response.status, 403);
   assert.equal(db.batches.length, 0);
+});
+
+
+test("payment reversal rechecks the exact active actor role inside the insert", async () => {
+ const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+ for (const role of ["owner","administrator","manager"]) {
+  const db=makeDb({role});
+  const response=await reversePayment({request:request("/api/payments/reverse","POST",{
+   companyId:COMPANY,paymentId:"payment-1",reason:"Duplicate payment"
+  }),env:{DB:db}});
+  assert.equal(response.status,201);
+  const write=db.batches[0][0];
+  assert.match(write.sql,/actor_membership\.company_id = p\.company_id/);
+  assert.match(write.sql,/actor_membership\.user_id = \?/);
+  assert.match(write.sql,/actor_membership\.is_active = 1/);
+  assert.match(write.sql,/actor_membership\.role = \?/);
+  assert.deepEqual(write.boundValues().slice(-2),[USER.id,role]);
+ }
 });
