@@ -519,9 +519,9 @@ test("manager can cancel an order after all payment entries were reversed", asyn
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
   const update = db.batches[0][0];
-  assert.match(update.sql, /NOT EXISTS \\(SELECT 1 FROM order_payments/);
-  assert.match(update.sql, /r\\.id IS NULL/);
-  assert.match(update.sql, /actor_m\\.is_active = 1/);
+  assert.match(update.sql, /NOT EXISTS \(SELECT 1 FROM order_payments/);
+  assert.match(update.sql, /r\.id IS NULL/);
+  assert.match(update.sql, /actor_m\.is_active = 1/);
 });
 
 
