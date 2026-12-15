@@ -443,10 +443,12 @@ test("all finance report queries execute in one D1 batch", async () => {
   assert.equal(db.batches.length, 1);
   assert.equal(db.batches[0].length, 7);
   const sql = db.batches[0].map(statement => statement.sql);
-  assert.ok(sql[0].includes("SUM(amount)"));
+  assert.ok(sql[0].includes("SUM(p.amount)"));
+  assert.ok(sql[0].includes("grossReceivedAmount"));
   assert.ok(sql[1].includes("outstandingAmount"));
   assert.ok(sql[2].includes("reversalReason"));
   assert.ok(sql[3].includes("balanceAmount"));
   assert.ok(sql[4].includes("employeeEmail"));
-  assert.ok(sql[5].includes("executorName"));
+  assert.ok(sql[5].includes("reversed_at"));
+  assert.ok(sql[6].includes("executorName"));
 });
