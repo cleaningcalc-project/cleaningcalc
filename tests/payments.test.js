@@ -28,7 +28,18 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return [includeChangeMetadata ? { meta: { changes } } : {}, { results: existingPayment ? [existingPayment] : [] }]; },
+    async batch(statements) {
+      batches.push(statements);
+      if (statements.length === 6) return [
+        { results: [{ receivedAmount: 12500, paymentCount: 2 }] },
+        { results: [{ outstandingAmount: 7000, outstandingOrders: 1 }] },
+        { results: [{ id: "payment-1", amount: 5000 }] },
+        { results: [{ orderId: "order-1", balanceAmount: 7000 }] },
+        { results: [{ employeeName: "Owner", receivedAmount: 5000 }] },
+        { results: [{ orderId: "order-1", paidAmount: 5000 }] },
+      ];
+      return [includeChangeMetadata ? { meta: { changes } } : {}, { results: existingPayment ? [existingPayment] : [] }];
+    },
   };
 }
 function request(path, method = "GET", body) {
@@ -585,4 +596,20 @@ test("payment reversal fails closed when the database does not confirm one inser
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
+});
+
+
+test("all finance report queries execute in one D1 batch", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-12"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 6);
+  const sql = db.batches[0].map(statement => statement.sql);
+  assert.ok(sql[0].includes("SUM(amount)"));
+  assert.ok(sql[1].includes("outstandingAmount"));
+  assert.ok(sql[2].includes("reversalReason"));
+  assert.ok(sql[3].includes("balanceAmount"));
+  assert.ok(sql[4].includes("employeeEmail"));
+  assert.ok(sql[5].includes("executorName"));
 });
