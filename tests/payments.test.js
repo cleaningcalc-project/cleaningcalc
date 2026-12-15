@@ -61,9 +61,9 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(body.payments.length, 1);
   assert.equal(db.batches.length, 1);
   assert.equal(db.batches[0].length, 6);
-  assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600]);
+  assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600, USER.id]);
   assert.match(db.batches[0][1].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY]);
+  assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY, USER.id]);
 });
 
 test("all finance aggregates exclude reversed ledger entries while history retains audit rows", async () => {
@@ -614,4 +614,22 @@ test("all finance report queries execute in one D1 batch", async () => {
   assert.ok(sql[3].includes("balanceAmount"));
   assert.ok(sql[4].includes("employeeEmail"));
   assert.ok(sql[5].includes("executorName"));
+});
+
+
+test("every finance snapshot query revalidates the active management membership", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({
+    request: request("/api/payments?companyId=company-1&month=2026-12"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const statements = db.batches[0];
+  assert.equal(statements.length, 6);
+  for (const statement of statements) {
+    assert.match(statement.sql, /EXISTS\s*\(SELECT 1 FROM company_memberships actor_m/);
+    assert.match(statement.sql, /actor_m\.is_active = 1/);
+    assert.match(statement.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+    assert.equal(statement.boundValues().at(-1), USER.id);
+  }
 });
