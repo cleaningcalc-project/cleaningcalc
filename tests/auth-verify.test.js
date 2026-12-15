@@ -36,9 +36,12 @@ function makeDb({ invitationId = null, validToken = true, batchChanges = [1, 1, 
     },
     async batch(statements) {
       batches.push(statements.map((statement) => ({ sql: statement.sql, values: statement.values || [] })));
+      const changes = typeof batchChanges === "function"
+        ? batchChanges(batches.length - 1)
+        : batchChanges;
       return statements.map((_, index) => ({
         success: true,
-        meta: { changes: batchChanges[index] ?? 1 },
+        meta: { changes: changes[index] ?? 1 },
       }));
     },
   };
@@ -123,4 +126,24 @@ test("public email verification is rate limited before token lookup", async () =
   assert.equal(db.reads.some(read => read.sql.includes("FROM email_verification_tokens")), false);
   assert.equal(db.batches.length, 0);
   assert.equal(db.writes.some(write => write.sql.includes("INSERT INTO sessions")), false);
+});
+
+test("concurrent verification attempts create at most one session", async () => {
+  const db = makeDb({
+    batchChanges: (batchIndex) => batchIndex === 0 ? [1, 1] : [0, 0],
+  });
+  const [first, second] = await Promise.all([
+    verifyEmail({ request: request(), env: { DB: db } }),
+    verifyEmail({ request: request(), env: { DB: db } }),
+  ]);
+
+  const responses = await Promise.all([first.json(), second.json()]);
+  assert.equal([first.status, second.status].filter(status => status === 200).length, 1);
+  assert.equal([first.status, second.status].filter(status => status === 400).length, 1);
+  assert.equal(responses.filter(body => body.ok === true).length, 1);
+  assert.equal(
+    db.writes.filter(write => write.sql.includes("INSERT INTO sessions")).length,
+    1,
+    "only the request that atomically consumes the token may create a session",
+  );
 });
