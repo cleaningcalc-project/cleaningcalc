@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { isIP } from "node:net";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -51,6 +52,18 @@ const API_ROUTES = new Map([
   ["/api/team/manage", "../functions/api/team/manage.js"],
   ["/api/team/members", "../functions/api/team/members.js"],
 ]);
+
+function trustedClientIp(req) {
+  const peer = req.socket.remoteAddress || "unknown";
+  const normalizedPeer = peer.startsWith("::ffff:") ? peer.slice(7) : peer;
+  // Only trust X-Real-IP when the TCP peer is the local reverse proxy.
+  // Direct clients cannot choose the rate-limit identity by spoofing headers.
+  if (normalizedPeer === "127.0.0.1" || normalizedPeer === "::1") {
+    const forwarded = req.headers["x-real-ip"];
+    if (typeof forwarded === "string" && isIP(forwarded)) return forwarded;
+  }
+  return peer;
+}
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { "cache-control": "no-store", ...headers });
@@ -148,6 +161,9 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
           if (Array.isArray(value)) headers.set(key, value.join(", "));
           else if (value !== undefined) headers.set(key, value);
         }
+        // Pages handlers use CF-Connecting-IP for per-client throttling.
+        // In the Node pilot, derive it from the socket or the loopback proxy.
+        headers.set("CF-Connecting-IP", trustedClientIp(req));
         const request = new Request(requestUrl, {
           method,
           headers,
