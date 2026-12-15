@@ -31,7 +31,7 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
     async batch(statements) {
       batches.push(statements);
       let lookup = existingPayment;
-      if (statements[0]?.sql.includes("INSERT INTO order_payment_reversals")) {
+      if (statements[0]?.sql.includes("INSERT OR IGNORE INTO order_payment_reversals")) {
         const values = statements[0].boundValues();
         lookup = existingReversal || (changes === 1 ? {
           id: values[0], reversedBy: values[1], reason: values[2], paymentId: values[4],
@@ -192,7 +192,7 @@ test("payment reversal requires a reason and writes an immutable audit row", asy
     companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry", idempotencyKey: "reversal-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 201);
-  assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
+  assert.match(db.batches[0][0].sql, /INSERT OR IGNORE INTO order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /NOT EXISTS/);
   assert.match(db.batches[0][0].sql, /EXISTS \(SELECT 1 FROM company_memberships actor_membership/);
   assert.deepEqual(db.batches[0][0].boundValues().slice(-2), [USER.id, "manager"]);
@@ -237,6 +237,17 @@ test("payment reversal rejects missing reason", async () => {
   }), env: { DB: db } });
   assert.equal(response.status, 400);
   assert.equal(db.batches.length, 0);
+});
+
+test("a reversal already recorded under another idempotency key returns conflict", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb({ changes: 0 });
+  const response = await reversePayment({ request: request("/api/payments/reverse", "POST", {
+    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry",
+    idempotencyKey: "another-reversal-key-123456",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.match(db.batches[0][0].sql, /INSERT OR IGNORE INTO order_payment_reversals/);
 });
 
 test("payment reversal rejects duplicate or foreign payment without modifying original row", async () => {
