@@ -16,6 +16,7 @@
     "db:verify-backup": "node scripts/verify-sqlite-backup.mjs",
     "db:restore": "node scripts/restore-sqlite.mjs",
     "db:prune-backups": "node scripts/prune-sqlite-backups.mjs",
-    "db:check-backup-health": "node scripts/check-sqlite-backup-health.mjs"
+    "db:check-backup-health": "node scripts/check-sqlite-backup-health.mjs",
+    "db:import-d1": "node scripts/import-d1-sqlite.mjs"
   }
 }
