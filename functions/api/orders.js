@@ -118,11 +118,6 @@ export async function onRequestPost({ request, env }) {
   if (!(await rateLimit(env.DB, request, "orders-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
     return json({ error: "too_many_requests" }, 429);
   }
-  const entitlement = await checkOrderCreationEntitlement(env.DB, companyId);
-  if (!entitlement.allowed) {
-    const status = entitlement.reason === "order_limit_reached" ? 409 : 403;
-    return json({ error: entitlement.reason, ...(entitlement.limit === undefined ? {} : { limit: entitlement.limit }) }, status);
-  }
   const address = cleanText(body.address, MAX_ADDRESS);
   const notes = cleanText(body.notes, MAX_NOTES);
   const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
@@ -147,6 +142,27 @@ export async function onRequestPost({ request, env }) {
   }
   const id = crypto.randomUUID();
   const priceAmount = Number(calculation.total_amount || 0);
+
+  // Idempotent retries must return the original result even if the subscription
+  // has since reached its quota or expired. This read is tenant-scoped and the
+  // payload comparison below prevents a key from being reused for another order.
+  const prior = await env.DB.prepare(
+    "SELECT id, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1"
+  ).bind(companyId, idempotencyKey).first();
+  if (prior) {
+    const sameRequest = prior.customerId === customerId &&
+      prior.calculationId === calculationId && prior.createdBy === auth.user.id &&
+      prior.scheduledAt === scheduledAt && prior.address === address &&
+      prior.notes === notes && Number(prior.priceAmount) === priceAmount;
+    if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
+    return json({ ok: true, order: { id: prior.id, status: "new" }, replayed: true }, 200);
+  }
+
+  const entitlement = await checkOrderCreationEntitlement(env.DB, companyId);
+  if (!entitlement.allowed) {
+    const status = entitlement.reason === "order_limit_reached" ? 409 : 403;
+    return json({ error: entitlement.reason, ...(entitlement.limit === undefined ? {} : { limit: entitlement.limit }) }, status);
+  }
   const statements = [
     env.DB.prepare(
       `INSERT INTO orders
