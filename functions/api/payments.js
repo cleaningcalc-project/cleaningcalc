@@ -135,8 +135,8 @@ export async function onRequestGet({ request, env }) {
   const rows = reportResults?.[2]?.results || [];
   const balances = reportResults?.[3]?.results || [];
   const employeeReport = reportResults?.[4]?.results || [];
-  const orderReport = reportResults?.[5]?.results || [];
-  const reversals = reportResults?.[6]?.results?.[0] || { reversedAmount: 0, reversalCount: 0 };
+  const reversals = reportResults?.[5]?.results?.[0] || { reversedAmount: 0, reversalCount: 0 };
+  const orderReport = reportResults?.[6]?.results || [];
   const grossReceivedAmount = Number(summary?.grossReceivedAmount || 0);
   const reversedAmount = Number(reversals.reversedAmount || 0);
   return json({ month: range.month,
