@@ -52,8 +52,11 @@ export async function onRequestPost({ request, env }) {
             WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
-                             AND m.user_id = orders.assigned_to AND m.role = 'executor')`
-        ).bind(user.id, companyId, targetUserId));
+                             AND m.user_id = orders.assigned_to AND m.role = 'executor')
+              AND EXISTS (SELECT 1 FROM company_memberships actor_m
+                           WHERE actor_m.company_id = ? AND actor_m.user_id = ?
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
+        ).bind(user.id, companyId, targetUserId, companyId, user.id));
         statements.push(env.DB.prepare(
           `INSERT INTO order_events (id, company_id, order_id, actor_id, event_type, old_value, new_value)
            SELECT lower(hex(randomblob(16))), company_id, id, ?, 'status_changed', status, 'new'
@@ -69,11 +72,14 @@ export async function onRequestPost({ request, env }) {
               AND EXISTS (SELECT 1 FROM company_memberships m
                            WHERE m.company_id = orders.company_id
                              AND m.user_id = orders.assigned_to AND m.role = 'executor')`
-        ).bind(companyId, targetUserId));
+        ).bind(companyId, targetUserId, companyId, user.id));
       }
       statements.push(env.DB.prepare(
-        "UPDATE company_memberships SET role = ? WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?"
-      ).bind(role, companyId, targetUserId, target.role));
+        "UPDATE company_memberships SET role = ? WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
+          AND EXISTS (SELECT 1 FROM company_memberships actor_m
+                           WHERE actor_m.company_id = ? AND actor_m.user_id = ?
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))"
+      ).bind(role, companyId, targetUserId, target.role, companyId, user.id));
       const results = await env.DB.batch(statements);
       const result = results?.[results.length - 1];
       if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "member_not_found" }, 404);
@@ -110,8 +116,11 @@ export async function onRequestPost({ request, env }) {
       ).bind(companyId, targetUserId));
     }
     statements.push(env.DB.prepare(
-      "UPDATE company_memberships SET is_active = 0 WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?"
-    ).bind(companyId, targetUserId, target.role));
+      "UPDATE company_memberships SET is_active = 0 WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
+          AND EXISTS (SELECT 1 FROM company_memberships actor_m
+                           WHERE actor_m.company_id = ? AND actor_m.user_id = ?
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))"
+    ).bind(companyId, targetUserId, target.role, companyId, user.id));
     const results = await env.DB.batch(statements);
     const result = results?.[results.length - 1];
     if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "member_not_found" }, 404);
@@ -144,11 +153,17 @@ export async function onRequestPost({ request, env }) {
             AND NOT EXISTS (
               SELECT 1 FROM company_memberships m
                WHERE m.user_id = users.id AND m.is_active = 1
-            )`
+            )
+            AND EXISTS (SELECT 1 FROM company_memberships actor_m
+                           WHERE actor_m.company_id = ? AND actor_m.user_id = ?
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
       ).bind(invitationId, companyId),
       env.DB.prepare(
-        "DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL"
-      ).bind(invitationId, companyId),
+        "DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL
+          AND EXISTS (SELECT 1 FROM company_memberships actor_m
+                           WHERE actor_m.company_id = ? AND actor_m.user_id = ?
+                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))"
+      ).bind(invitationId, companyId, companyId, user.id),
     ]);
     if (Number(results?.[1]?.meta?.changes || 0) !== 1) {
       return json({ error: "invitation_not_found" }, 404);
