@@ -141,7 +141,7 @@ test("a plan downgrade below existing seat usage blocks new seats without deleti
   assert.deepEqual(await checkInvitationAcceptanceEntitlement(full, "company-1", NOW), {
     allowed: false, reason: "seat_limit_reached", limit: 3,
   });
-  assert.equal(full.calls.length, 2, "entitlement checks are read-only and do not remove existing members");
+  assert.equal(full.calls.length, 4, "both checks only read the subscription and seat usage; no membership is deleted");
 });
 
 test("a zero-order plan blocks all new orders while a null quota remains unlimited", async () => {
