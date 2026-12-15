@@ -104,8 +104,14 @@ export async function onRequestPut({ request, env }) {
     env.DB.prepare(
       `UPDATE company_settings
           SET rates_json = ?, extras_json = ?, valid_days = ?, updated_at = unixepoch()
-        WHERE company_id = ?`
-    ).bind(JSON.stringify(cleanRates), JSON.stringify(cleanExtras), validDays, companyId),
+        WHERE company_id = ?
+          AND EXISTS (
+            SELECT 1 FROM company_memberships actor_m
+             WHERE actor_m.company_id = company_settings.company_id
+               AND actor_m.user_id = ? AND actor_m.is_active = 1
+               AND actor_m.role IN ('owner', 'administrator')
+          )`
+    ).bind(JSON.stringify(cleanRates), JSON.stringify(cleanExtras), validDays, companyId, user.id),
   ];
   const hasCompanyCity = Object.prototype.hasOwnProperty.call(company, "city");
   const hasCompanyPhone = Object.prototype.hasOwnProperty.call(company, "phone");
@@ -116,14 +122,21 @@ export async function onRequestPut({ request, env }) {
               city = CASE WHEN ? = 1 THEN ? ELSE city END,
               phone = CASE WHEN ? = 1 THEN ? ELSE phone END,
               updated_at = unixepoch()
-        WHERE id = ?`
+        WHERE id = ?
+          AND EXISTS (
+            SELECT 1 FROM company_memberships actor_m
+             WHERE actor_m.company_id = companies.id
+               AND actor_m.user_id = ? AND actor_m.is_active = 1
+               AND actor_m.role IN ('owner', 'administrator')
+          )`
     ).bind(
       companyName,
       hasCompanyCity ? 1 : 0,
       companyCity || null,
       hasCompanyPhone ? 1 : 0,
       companyPhone || null,
-      companyId
+      companyId,
+      user.id
     ));
   } else if (hasCompanyCity || hasCompanyPhone) {
     // Profile-only edits must not be silently discarded just because the
