@@ -43,7 +43,7 @@ test("deactivating a member disables only their membership in the selected compa
  assert.match(update.sql,/user_id = \?/);
  assert.match(update.sql,/is_active = 1/);
  assert.match(update.sql,/actor_m\.is_active = 1/,"the actor must still be an active company administrator at mutation time");
- assert.deepEqual(update.values,["company-1","worker-1","manager"]);
+ assert.deepEqual(update.values,["company-1","worker-1","manager","company-1","owner-1"]);
  assert.equal(db.calls.some(call=>call.sql.includes("UPDATE sessions")||call.sql.includes("DELETE FROM sessions")),false,
   "deactivation must not revoke the user's sessions for other companies");
 });
