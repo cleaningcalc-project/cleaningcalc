@@ -60,7 +60,7 @@ test("owner, administrator and manager can list all company orders", async () =>
     assert.equal(response.status, 200, role);
     assert.deepEqual(await response.json(), { orders: [{ id: "order-1" }] });
     assert.match(db.calls[0].sql, /WHERE o\.company_id = \?/);
-    assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, USER.id, "manager", "", "", 0, USER.id, 50]);
+    assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, USER.id, role, "", "", 0, USER.id, 50]);
   }
 });
 
@@ -177,7 +177,7 @@ test("calendar order query is bounded to the requested half-open schedule range"
   });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.scheduled_at >= \? AND o\.scheduled_at < \?/);
-  assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
+  assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, USER.id, "manager", "", "", 0, USER.id, 1790000000, 1790604800, 100]);
 });
 
 test("calendar order query rejects incomplete or reversed schedule ranges", async () => {
