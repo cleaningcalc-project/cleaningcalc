@@ -82,7 +82,7 @@ Keep SQLite for the first controlled pilot if concurrency and write volume remai
 - Retain at least 7 daily and 4 weekly restore points as a proposed starting policy.
 - Keep provider snapshots as an additional layer, not the only backup.
 - Run a scheduled backup integrity check and monthly isolated restore drill.
-- Monitor disk capacity, CPU, RAM, database errors, failed login spikes, backup age and TLS expiry.
+- Monitor disk capacity, CPU, RAM, database errors, failed login spikes, backup age and TLS expiry. The application exposes a no-store `/api/health` endpoint that verifies database connectivity and required schema without returning customer data; use it for an external uptime check. The systemd unit restarts on process failure and rate-limits crash loops, but it does not replace endpoint monitoring or alert delivery.
 - Define an incident owner and tested restore runbook before customer onboarding.
 
 Backup storage pricing and the provider's actual retention/restore guarantees must be confirmed. If independent backups push the total above 1,500 ₽/month, do not silently omit them: either negotiate an acceptable package, reduce the scope, or explicitly revise the budget.
@@ -124,7 +124,7 @@ This document does not authorize or perform a purchase, create a hosting account
 ## VPS deployment reference files (configuration only)
 
 The branch includes example files for a future, manually approved Russian VPS deployment:
-- `deploy/systemd/cleaningcalc.service.example`: unprivileged service account, private writable state directory, restrictive umask and systemd sandboxing.
+- `deploy/systemd/cleaningcalc.service.example`: unprivileged service account, private writable state directory, restrictive umask, systemd sandboxing, bounded restart rate (maximum five starts per 60 seconds), and graceful stop timeouts.
 - `deploy/nginx/cleaningcalc.conf.example`: HTTPS reverse proxy template, request-size cap, security headers and loopback-only upstream.
 
 These are templates, not an installed service. Do not copy them into a live host without adapting paths, domain, certificate locations, Node/npm paths and operating-system policy. The examples do not create accounts, issue certificates, change firewall rules or configure DNS.
