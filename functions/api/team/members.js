@@ -1,9 +1,13 @@
-import { json, getSession } from "../_lib/auth.js";
+import { json, getSession, rateLimit } from "../_lib/auth.js";
 const ALLOWED_ROLES = new Set(["owner", "administrator", "manager", "executor"]);
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   const user = await getSession(request, env.DB);
   if (!user) return json({ error: "unauthorized" }, 401);
+  if (!(await rateLimit(env.DB, request, "team-members-ip", 60, 3600)) ||
+      !(await rateLimit(env.DB, request, "team-members-account", 60, 3600, user.email))) {
+    return json({ error: "too_many_requests" }, 429);
+  }
   const companyId = new URL(request.url).searchParams.get("companyId");
   if (!companyId || companyId.length > 64) return json({ error: "company_id_required" }, 400);
   const access = await env.DB.prepare(
