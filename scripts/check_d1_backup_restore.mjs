@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -18,6 +19,7 @@ const restoreName = `cc-backup-restore-${suffix}`;
 const workDir = join(tmpdir(), `cleaningcalc-d1-restore-${suffix}`);
 const schemaPath = join(workDir, "preview-fixture-schema.sql");
 const dataPath = join(workDir, "preview-fixture-data.sql");
+const sqlitePath = join(workDir, "restored-fixture.sqlite");
 const sourceConfigPath = resolve(`.wrangler-backup-source-${suffix}.jsonc`);
 const restoreConfigPath = resolve(`.wrangler-backup-restore-${suffix}.jsonc`);
 const migrationsDir = resolve("migrations");
@@ -83,7 +85,7 @@ function query(configPath, sql) {
 function schemaObjects(configPath) {
   return query(
     configPath,
-    "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' ORDER BY type, name"
+    "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '_schema_migrations') ORDER BY type, name"
   );
 }
 
@@ -220,6 +222,38 @@ try {
 
   const foreignKeyViolations = query(restoreConfigPath, "PRAGMA foreign_key_check");
   assert.equal(foreignKeyViolations.length, 0, "Restored D1 must have no foreign-key violations");
+
+  // Rehearse the actual D1 -> Node SQLite path using only synthetic fixture data.
+  const sqliteEnv = { ...process.env, SQLITE_PATH: sqlitePath };
+  execFileSync(process.execPath, ["scripts/migrate-sqlite.mjs"], {
+    cwd: process.cwd(), env: sqliteEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+  });
+  const sqlite = new DatabaseSync(sqlitePath);
+  try {
+    const sqliteSchema = sqlite.prepare(
+      "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger') AND name NOT LIKE 'sqlite_%' AND name NOT IN ('d1_migrations', '_schema_migrations') ORDER BY type, name"
+    ).all().map(row => ({ type: row.type, name: row.name }));
+    assert.deepEqual(sqliteSchema, sourceSchema, "Migrated Node SQLite schema, indexes and triggers must match D1");
+
+    execFileSync(process.execPath, ["scripts/import-d1-sqlite.mjs", dataPath], {
+      cwd: process.cwd(), env: sqliteEnv, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    const applicationTables = sourceSchema.filter(item => item.type === "table").map(item => item.name);
+    const tableCounts = {};
+    for (const table of applicationTables) {
+      const identifier = '"' + table.replaceAll('"', '""') + '"';
+      const sourceCount = Number(query(sourceConfigPath, `SELECT COUNT(*) AS count FROM ${identifier}`)[0].count);
+      const restoredCount = Number(sqlite.prepare(`SELECT COUNT(*) AS count FROM ${identifier}`).get().count);
+      assert.equal(restoredCount, sourceCount, `D1 -> SQLite row count mismatch in ${table}`);
+      tableCounts[table] = restoredCount;
+    }
+    assert.deepEqual(sqlite.prepare("PRAGMA foreign_key_check").all(), [], "Imported SQLite data must have no foreign-key violations");
+    assert.equal(sqlite.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    console.log(`D1 -> Node SQLite rehearsal passed: ${applicationTables.length} tables, ${Object.values(tableCounts).reduce((a,b)=>a+b,0)} rows, schema parity across ${sqliteSchema.length} objects.`);
+  } finally {
+    sqlite.close();
+  }
 
   console.log(`Isolated D1 backup/restore passed: ${dumpSize} bytes; 2 tenants, auth records, calculations, orders, payments, reversals, quotes, ${sourceSchema.length} schema objects.`);
 } catch (error) {
