@@ -112,3 +112,53 @@ test("administrator may promote an executor to manager but cannot grant owner pr
   assert.equal(deniedDb.calls.some(call => call.sql.includes("UPDATE company_memberships SET role")), false);
 });
 
+test("team management rejects missing database and unauthenticated requests", async () => {
+  const unavailable = await onRequestPost({
+    request: req({ action: "change_role", userId: "worker-1", role: "executor" }),
+    env: {},
+  });
+  assert.equal(unavailable.status, 503);
+
+  const unauthenticatedDb = {
+    prepare(sql) {
+      const stmt = {
+        bind() { return stmt; },
+        async first() { return null; },
+        async run() { assert.fail("unauthenticated request must not write"); },
+      };
+      return stmt;
+    },
+  };
+  const unauthenticated = await onRequestPost({
+    request: req({ action: "change_role", userId: "worker-1", role: "executor" }),
+    env: { DB: unauthenticatedDb },
+  });
+  assert.equal(unauthenticated.status, 401);
+});
+
+test("team management rejects cross-origin requests before session or database writes", async () => {
+  const db = makeDb();
+  const crossOrigin = new Request("https://preview.example.test/api/team/manage", {
+    method: "POST",
+    headers: {
+      Origin: "https://attacker.example",
+      Cookie: "__Host-ck_session=test-session",
+      "Content-Type": "application/json",
+      "CF-Connecting-IP": "127.0.0.1",
+    },
+    body: JSON.stringify({ companyId: "company-1", action: "deactivate_member", userId: "worker-1" }),
+  });
+  const response = await onRequestPost({ request: crossOrigin, env: { DB: db } });
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.length, 0);
+});
+
+test("unknown membership roles cannot manage company team", async () => {
+  const db = makeDb({ actorRole: "unexpected-role" });
+  const response = await onRequestPost({
+    request: req({ action: "deactivate_member", userId: "worker-1" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.some(call => /^(UPDATE company_memberships|DELETE FROM invitations|DELETE FROM users)/.test(call.sql)), false);
+});
