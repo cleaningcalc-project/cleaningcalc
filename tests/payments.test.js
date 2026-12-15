@@ -133,6 +133,19 @@ test("payment insert fails closed when the database omits change metadata", asyn
   assert.deepEqual(await response.json(), { error: "payment_write_unconfirmed" });
 });
 
+test("payment insert rejects impossible multi-row change metadata", async () => {
+  const db = makeDb({ changes: 2, existingPayment: {
+    id: "payment-ambiguous", orderId: "order-1", amount: 5000,
+    paymentMethod: "transfer", note: null, receivedBy: USER.id,
+  } });
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    idempotencyKey: "payment-request-multirow",
+  }), env: { DB: db } });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "payment_write_unconfirmed" });
+});
+
 test("retrying the same payment key returns the original payment without a second write", async () => {
   const db = makeDb({ changes: 0, existingPayment: {
     id: "payment-original", orderId: "order-1", amount: 5000, paymentMethod: "transfer",
