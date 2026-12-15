@@ -70,7 +70,7 @@ export async function onRequestGet({ request, env }) {
          ) p ON p.company_id = o.company_id AND p.order_id = o.id
         WHERE o.company_id = ? AND o.status != 'cancelled'
           AND o.price_amount > COALESCE(p.paid, 0)
-          AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
+          AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))`
     ).bind(companyId, companyId, user.id),
     env.DB.prepare(
       `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
