@@ -299,7 +299,7 @@ test("only management roles may reverse a payment", async () => {
   const executorDb = makeDb({ role: "executor" });
   const denied = await reversePayment({
     request: request("/api/payments/reverse", "POST", {
-      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment", idempotencyKey: "reversal-request-123456",
     }),
     env: { DB: executorDb },
   });
