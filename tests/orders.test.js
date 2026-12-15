@@ -235,7 +235,14 @@ test("creating an order from a calculation inherits its customer and server tota
   ]);
   assert.equal(db.batches[0][0].boundValues()[8], 12500);
   assert.equal(db.batches[0][0].boundValues()[9], "order-request-123456");
-  assert.deepEqual(db.batches[0][0].boundValues().slice(10), [COMPANY, COMPANY]);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(10), [
+    COMPANY, COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+  ]);
+  assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);
+  assert.match(db.batches[0][0].sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.match(db.batches[0][0].sql, /c\.customer_id IS \?/);
+  assert.match(db.batches[0][0].sql, /customer_row\.company_id = \?/);
+  assert.match(db.batches[0][0].sql, /WHERE \([\s\S]*NOT EXISTS[\s\S]*OR EXISTS[\s\S]*\)[\s\S]*AND EXISTS/);
 });
 
 test("retrying an order with the same idempotency key returns the original order", async () => {
@@ -252,6 +259,8 @@ test("retrying an order with the same idempotency key returns the original order
     companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-123456", address: "СПб",
   }), env: { DB: db } });
   assert.equal(response.status, 200);
+  assert.match(db.batches[0][2].sql, /actor_m\.is_active = 1/);
+  assert.deepEqual(db.batches[0][2].boundValues(), [COMPANY, "order-request-123456", USER.id]);
   const body = await response.json();
   assert.deepEqual(body.order, { id: "order-original", status: "new" });
   assert.equal(body.replayed, true);
@@ -661,4 +670,28 @@ test("order list query rechecks active membership and current role in the data r
   const query = db.calls[0];
   assert.match(query.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m[\s\S]*actor_m\.is_active = 1 AND actor_m\.role = \?/);
   assert.deepEqual(query.values.slice(5, 8), [COMPANY, USER.id, "manager"]);
+});
+
+
+test("order creation atomically rechecks active management membership and tenant-owned records", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { results: [] }],
+  });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", {
+      companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-race-123",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 500);
+  const insert = db.batches[0][0];
+  assert.match(insert.sql, /actor_m\.is_active = 1/);
+  assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.match(insert.sql, /c\.company_id = \? AND c\.id = \? AND c\.customer_id IS \?/);
+  assert.match(insert.sql, /customer_row\.company_id = \? AND customer_row\.id = \?/);
+  assert.deepEqual(insert.boundValues().slice(-10), [
+    COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+  ]);
 });
