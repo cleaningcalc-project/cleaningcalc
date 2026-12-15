@@ -111,3 +111,16 @@ test("invalid request and cross-origin calls are rejected before pricing", async
   assert.equal(crossOrigin.status, 403);
   assert.equal(db.calls.length, 0);
 });
+
+test("administrator can request a server-priced quote; manager cannot", async () => {
+ const administrator=await onRequestPost({
+  request:request({companyId:"company-a",planCode:"pro",interval:"monthly"}),
+  env:{DB:makeDb({role:"administrator"})},
+ });
+ assert.equal(administrator.status,200);
+ const manager=await onRequestPost({
+  request:request({companyId:"company-a",planCode:"pro",interval:"monthly"}),
+  env:{DB:makeDb({role:"manager"})},
+ });
+ assert.equal(manager.status,403);
+});
