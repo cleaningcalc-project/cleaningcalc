@@ -6,6 +6,7 @@ import { onRequestPost as invite } from "../functions/api/team/invitations.js";
 function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation = null, raceAtInsert = false, company = { name: 'Clean <Team> "A"' }, failInsert = false, subscription = null, seatUsage = 0 } = {}) {
   const writes = [];
   const rateLimitBuckets = [];
+  let pendingLookups = 0;
   return {
     writes,
     rateLimitBuckets,
@@ -25,7 +26,11 @@ function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation 
             return { role: actorRole };
           }
           if (sql.includes("JOIN users")) return existingMember;
-          if (sql.includes("FROM invitations") && sql.includes("accepted_at IS NULL")) return pendingInvitation;
+          if (sql.includes("FROM invitations") && sql.includes("accepted_at IS NULL")) {
+            pendingLookups += 1;
+            if (raceAtInsert && pendingLookups > 1) return { id: "invite-raced" };
+            return pendingInvitation;
+          }
           if (sql.includes("SELECT name FROM companies")) return company;
           return null;
         },
@@ -202,6 +207,29 @@ test("invitation is blocked when the subscription has no free employee seats", a
     assert.equal(response.status, 409);
     assert.deepEqual(await response.json(), { error: "seat_limit_reached", limit: 5 });
     assert.equal(db.writes.filter((entry) => entry.sql.includes("INSERT INTO invitations")).length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a raced invitation failure reports seat exhaustion instead of a duplicate", async () => {
+  const db = makeDb({
+    raceAtInsert: true,
+    subscription: {
+      status: "active", periodEndsAt: 1900000000, trialEndsAt: null,
+      cancelAtPeriodEnd: 0, planActive: 1, maxActiveSeats: 5,
+    },
+    seatUsage: 4,
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("email must not be sent"); };
+  try {
+    const response = await invite({
+      request: request(),
+      env: { DB: db, RESEND_API_KEY: "test-key", EMAIL_FROM: "test@example.test" },
+    });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "invitation_already_pending" });
   } finally {
     globalThis.fetch = originalFetch;
   }
