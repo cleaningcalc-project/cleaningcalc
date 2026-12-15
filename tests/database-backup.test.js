@@ -82,3 +82,49 @@ test("SQLite restore publishes a verified new database and never overwrites a de
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("SQLite backup retention is dry-run by default and only deletes managed old backups", async () => {
+  const { mkdir, writeFile, utimes } = await import("node:fs/promises");
+  const directory = await mkdtemp(resolve(tmpdir(), "cleaningcalc-retention-test-"));
+  const backupDirectory = resolve(directory, "backups");
+  await mkdir(backupDirectory);
+  const names = [
+    "cleaningcalc-2026-12-10T00-00-00-000Z-00000001.sqlite",
+    "cleaningcalc-2026-12-11T00-00-00-000Z-00000002.sqlite",
+    "cleaningcalc-2026-12-12T00-00-00-000Z-00000003.sqlite",
+  ];
+  const run = (args = []) => spawnSync(NODE, ["scripts/prune-sqlite-backups.mjs", backupDirectory, ...args], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+
+  try {
+    for (let index = 0; index < names.length; index += 1) {
+      const path = resolve(backupDirectory, names[index]);
+      await writeFile(path, "synthetic-backup");
+      const time = new Date(Date.UTC(2026, 11, 10 + index));
+      await utimes(path, time, time);
+    }
+    await writeFile(resolve(backupDirectory, "keep-this.txt"), "not a managed backup");
+    await mkdir(resolve(backupDirectory, "cleaningcalc-2026-12-09T00-00-00-000Z-00000000.sqlite"));
+
+    const dryRun = run(["--keep", "1"]);
+    assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+    assert.match(dryRun.stdout, /"mode": "dry-run"/);
+    assert.match(dryRun.stdout, /"wouldDelete": \[/);
+    for (const name of names) {
+      await stat(resolve(backupDirectory, name));
+    }
+
+    const apply = run(["--keep", "1", "--apply"]);
+    assert.equal(apply.status, 0, apply.stderr || apply.stdout);
+    assert.match(apply.stdout, /"mode": "apply"/);
+    assert.equal((await stat(resolve(backupDirectory, names[2]))).isFile(), true);
+    await assert.rejects(stat(resolve(backupDirectory, names[0])));
+    await assert.rejects(stat(resolve(backupDirectory, names[1])));
+    assert.equal((await stat(resolve(backupDirectory, "keep-this.txt"))).isFile(), true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
