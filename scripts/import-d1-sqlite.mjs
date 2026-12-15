@@ -70,6 +70,7 @@ if (!dumpPath) {
     const knownTables = new Set(tables);
     const inserts = [];
     let skippedMigrationRows = 0;
+    let skippedSqliteMetadataRows = 0;
     for (const statement of splitStatements(sqlDump)) {
       const normalized = statement.replace(/^(?:(?:--[^\n]*\n)|(?:\/\*[\s\S]*?\*\/)\s*)*/, "").trim();
       if (/^(?:PRAGMA\s+(?:foreign_keys|defer_foreign_keys)\s*=\s*(?:ON|OFF|TRUE|FALSE|0|1)|BEGIN(?:\s+TRANSACTION)?|COMMIT|END(?:\s+TRANSACTION)?)$/i.test(normalized)) continue;
@@ -77,6 +78,9 @@ if (!dumpPath) {
       if (!match) throw new Error("D1 data export contains a non-INSERT statement; refusing to execute untrusted SQL");
       const table = match.slice(1).find(Boolean);
       if (table === "d1_migrations") { skippedMigrationRows += 1; continue; }
+      // SQLite owns sqlite_* metadata tables (for example sqlite_sequence). They are not application data.
+      // AUTOINCREMENT counters are reconstructed naturally as imported row IDs are inserted.
+      if (table.startsWith("sqlite_")) { skippedSqliteMetadataRows += 1; continue; }
       if (table === "_schema_migrations") throw new Error("D1 export must not overwrite the local SQLite migration ledger");
       if (!knownTables.has(table)) throw new Error(`D1 export references a table absent from the migrated SQLite schema: ${table}`);
       inserts.push(statement);
@@ -102,6 +106,7 @@ if (!dumpPath) {
     console.log(JSON.stringify({
       importedStatements: inserts.length,
       skippedD1MigrationLedgerStatements: skippedMigrationRows,
+      skippedSqliteMetadataStatements: skippedSqliteMetadataRows,
       importedTables: summary,
       foreignKeyViolations: 0,
     }, null, 2));
