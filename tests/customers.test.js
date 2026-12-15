@@ -67,7 +67,8 @@ test("customer directory is limited to the selected company and supports search"
   assert.equal(response.status, 200);
   assert.equal((await response.json()).customers[0].id, "customer-1");
   assert.deepEqual(db.calls[0].values, [COMPANY, USER.id, "Test", "%Test%", "%Test%", "%Test%", 50]);
-  assert.match(db.calls[0].sql, /c\.company_id = \?/);\n  assert.match(db.calls[0].sql, /actor_m\.is_active = 1/);
+  assert.match(db.calls[0].sql, /c\.company_id = \?/);
+  assert.match(db.calls[0].sql, /actor_m\.is_active = 1/);
 });
 
 test("customer creation stores a normalized profile in the authenticated company", async () => {
@@ -80,7 +81,9 @@ test("customer creation stores a normalized profile in the authenticated company
   const body = await response.json();
   assert.equal(body.customer.name, "Test Client");
   assert.equal(db.calls[0].values[1], COMPANY);
-  assert.equal(db.calls[0].values[5], USER.id);\n  assert.deepEqual(db.calls[0].values.slice(-2), [COMPANY, USER.id]);\n  assert.match(db.calls[0].sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.equal(db.calls[0].values[5], USER.id);
+  assert.deepEqual(db.calls[0].values.slice(-2), [COMPANY, USER.id]);
+  assert.match(db.calls[0].sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
 });
 
 test("customer creation fails closed when the database omits change metadata", async () => {
