@@ -81,7 +81,7 @@ export async function onRequestPost({ request, env }) {
          role = excluded.role, is_active = 1
        -- A pending invitation must never overwrite the role of an active member.
        WHERE company_memberships.is_active = 0`
-    ).bind(user.id, invitation.id, invitation.company_id),
+    ).bind(user.id, invitation.id, tokenHash, user.email),
     env.DB.prepare(
       `UPDATE invitations
           SET accepted_at = unixepoch()
