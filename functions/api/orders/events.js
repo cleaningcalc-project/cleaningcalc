@@ -13,7 +13,7 @@ export async function onRequestGet({ request, env }) {
   const member = await env.DB.prepare(
     "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1"
   ).bind(companyId, user.id).first();
-  if (!member) return json({ error: "forbidden" }, 403);
+  if (!member || !["owner", "administrator", "manager", "executor"].includes(member.role)) return json({ error: "forbidden" }, 403);
   const order = await env.DB.prepare(
     "SELECT assigned_to AS assignedTo FROM orders WHERE id = ? AND company_id = ?"
   ).bind(orderId, companyId).first();
