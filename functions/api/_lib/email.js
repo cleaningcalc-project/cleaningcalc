@@ -12,7 +12,7 @@ export function getEmailOrigin(request, env = {}) {
   const candidate = configured || (() => {
     try { return new URL(request.url).origin; } catch { return null; }
   })();
-  if (!candidate || candidate !== candidate.trim()) return null;
+  if (!candidate || candidate.length > 2048 || candidate !== candidate.trim()) return null;
 
   try {
     const url = new URL(candidate);
