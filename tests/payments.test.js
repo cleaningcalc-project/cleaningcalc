@@ -126,7 +126,7 @@ test("retrying the same payment key returns the original payment without a secon
   const body = await response.json();
   assert.equal(body.payment.id, "payment-original");
   assert.equal(body.replayed, true);
-  assert.match(db.batches[0][1].sql, /EXISTS \\(SELECT 1 FROM company_memberships actor_membership/);
+  assert.match(db.batches[0][1].sql, /EXISTS \(SELECT 1 FROM company_memberships actor_membership/);
   assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, "payment-request-123456", USER.id, "manager"]);
 });
 
@@ -212,7 +212,7 @@ test("retrying a reversal with the same idempotency key returns the original rev
     ok: true, reversal: { id: "reversal-original", paymentId: "payment-1" }, replayed: true,
   });
   assert.equal(db.batches.length, 1);
-  assert.match(db.batches[0][1].sql, /EXISTS \\(SELECT 1 FROM company_memberships actor_membership/);
+  assert.match(db.batches[0][1].sql, /EXISTS \(SELECT 1 FROM company_memberships actor_membership/);
   assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, "reversal-request-123456", USER.id, "manager"]);
 });
 
