@@ -122,7 +122,22 @@ export async function onRequestPost({ request, env }) {
           )`
     ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email, companyId, companyId, companyId, companyId, companyId, companyId, companyId).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
-      return json({ error: "invitation_already_pending" }, 409);
+      // The atomic INSERT can lose a race after the preliminary checks. Report
+      // the actual current blocker instead of mislabeling every failure as a duplicate.
+      const latestEntitlement = await checkSeatCreationEntitlement(env.DB, companyId);
+      if (!latestEntitlement.allowed) {
+        const status = latestEntitlement.reason === "seat_limit_reached" ? 409 : 403;
+        return json({ error: latestEntitlement.reason,
+          ...(latestEntitlement.limit === undefined ? {} : { limit: latestEntitlement.limit }) }, status);
+      }
+      const racedInvitation = await env.DB.prepare(
+        `SELECT id FROM invitations
+          WHERE company_id = ? AND email = ? COLLATE NOCASE
+            AND accepted_at IS NULL AND expires_at > unixepoch()
+          LIMIT 1`
+      ).bind(companyId, email).first();
+      if (racedInvitation) return json({ error: "invitation_already_pending" }, 409);
+      return json({ error: "invitation_could_not_be_created" }, 409);
     }
   } catch {
     return json({ error: "invitation_could_not_be_created" }, 409);
