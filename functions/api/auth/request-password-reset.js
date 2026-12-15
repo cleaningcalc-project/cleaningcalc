@@ -1,4 +1,5 @@
 import { json, sameOrigin, readJson, randomToken, sha256, rateLimit } from "../_lib/auth.js";
+import { getEmailOrigin } from "../_lib/email.js";
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
@@ -6,6 +7,8 @@ export async function onRequestPost({ request, env }) {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
     return json({ error: "email_service_not_configured" }, 503);
   }
+  const origin = getEmailOrigin(request, env);
+  if (!origin) return json({ error: "email_origin_not_configured" }, 503);
   if (!(await rateLimit(env.DB, request, "password-reset-request", 3, 3600))) {
     return json({ error: "too_many_requests" }, 429);
   }
@@ -35,7 +38,6 @@ export async function onRequestPost({ request, env }) {
       ).bind(tokenHash, user.id, expiresAt),
     ]);
 
-    const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
     const link = `${origin}/auth.html?reset_password=${encodeURIComponent(rawToken)}`;
     try {
       const response = await fetch("https://api.resend.com/emails", {
