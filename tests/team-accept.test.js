@@ -9,6 +9,7 @@ function makeDb({ validInvitation = true, attempts = [1, 1], subscription = null
   const batched = [];
   const rateLimitBuckets = [];
   let rateLimitReads = 0;
+  let batchCalls = 0;
   return {
     batched,
     rateLimitBuckets,
@@ -38,7 +39,9 @@ function makeDb({ validInvitation = true, attempts = [1, 1], subscription = null
     },
     async batch(statements) {
       batched.push(...statements);
-      return batchResults;
+      const results = typeof batchResults === "function" ? batchResults(batchCalls) : batchResults;
+      batchCalls += 1;
+      return results;
     },
   };
 }
@@ -216,4 +219,25 @@ test("invitation acceptance rejects malformed tokens without querying invitation
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
   assert.equal(invitationLookup, false);
+});
+
+test("concurrent acceptance of one invitation creates only one membership", async () => {
+  const db = makeDb({
+    batchResults: (batchIndex) => batchIndex === 0
+      ? [{ meta: { changes: 1 } }, { meta: { changes: 1 } }]
+      : [{ meta: { changes: 0 } }, { meta: { changes: 0 } }],
+  });
+
+  const [first, second] = await Promise.all([
+    acceptInvitation({ request: request(), env: { DB: db } }),
+    acceptInvitation({ request: request(), env: { DB: db } }),
+  ]);
+
+  assert.equal([first.status, second.status].filter(status => status === 200).length, 1);
+  assert.equal([first.status, second.status].filter(status => status === 400).length, 1);
+  assert.equal(db.batched.length, 4, "both attempts use the guarded atomic write batch");
+  assert.match(db.batched[0].sql, /accepted_at IS NULL/);
+  assert.match(db.batched[1].sql, /AND changes\(\) = 1/);
+  assert.match(db.batched[2].sql, /accepted_at IS NULL/);
+  assert.match(db.batched[3].sql, /AND changes\(\) = 1/);
 });
