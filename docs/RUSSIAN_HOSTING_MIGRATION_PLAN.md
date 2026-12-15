@@ -157,4 +157,6 @@ The example values are placeholders. Never commit secrets, paste them into the f
 8. Verify health, auth routing, email delivery to a controlled mailbox, log redaction, backup retention and an isolated restore rehearsal using synthetic data.
 9. Keep the environment private until legal, security and operational gates are signed off. Real customer data and Production cutover require separate explicit approval.
 
+Before enabling the backup timer, create `/var/backups/cleaningcalc` and grant it to the service account (for example `install -d -o cleaningcalc -g cleaningcalc -m 0700 /var/backups/cleaningcalc`). The timer uses the host's local system timezone; configure the host timezone deliberately or change `OnCalendar` to an explicit UTC schedule. Install/enable the unit files only after reviewing paths, Node/npm location, permissions and retention policy. The 14-file policy is a starting point, not a compliance retention schedule; ensure a separate off-host copy exists before pruning local backups.
+
 The template deliberately binds Node to `127.0.0.1`; Nginx is expected to proxy to it on the same host. Do not change this to `0.0.0.0` unless a separately reviewed network design requires it.
