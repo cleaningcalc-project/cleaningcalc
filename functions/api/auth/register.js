@@ -1,6 +1,7 @@
 import {
-  json, sameOrigin, readJson, hashPassword, configuredPasswordIterations, randomToken, sha256, rateLimit, getEmailOrigin
+  json, sameOrigin, readJson, hashPassword, configuredPasswordIterations, randomToken, sha256, rateLimit
 } from "../_lib/auth.js";
+import { getEmailOrigin } from "../_lib/email.js";
 
 function validEmail(value) {
   return typeof value === "string" &&
