@@ -328,8 +328,8 @@ export async function onRequestPatch({ request, env }) {
   if (!statements.length) return json({ ok: true, unchanged: true });
   const results = await env.DB.batch(statements);
   const guardedIndexes = [...(stateChangeIndex >= 0 ? [stateChangeIndex] : []), ...guardedUpdateIndexes];
-  if (guardedIndexes.some(index => results?.[index]?.meta &&
-      Number(results[index].meta.changes || 0) !== 1)) {
+  if (guardedIndexes.some(index =>
+      !results?.[index]?.meta || Number(results[index].meta.changes || 0) !== 1)) {
     return json({ error: "order_changed_concurrently" }, 409);
   }
   return json({ ok: true });
