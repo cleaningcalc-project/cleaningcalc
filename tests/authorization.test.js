@@ -396,3 +396,71 @@ test("SaaS billing endpoints reject membership in another company", async () => 
   });
   assert.equal(quote.status, 403);
 });
+
+
+import { onRequestGet as getOrderAssignees } from "../functions/api/orders/assignees.js";
+import { onRequestGet as getOrderEvents } from "../functions/api/orders/events.js";
+
+function orderAccessDb(role, { companyId = COMPANY, assignedTo = USER.id } = {}) {
+  return {
+    prepare(sql) {
+      let values = [];
+      const statement = {
+        bind(...args) { values = args; return statement; },
+        async first() {
+          if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM company_memberships")) {
+            return values[0] === companyId && values[1] === USER.id ? { role } : null;
+          }
+          if (sql.includes("FROM orders WHERE id")) return { assignedTo };
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM company_memberships m JOIN users")) {
+            return { results: [{ userId: "executor-1", fullName: "Исполнитель", email: "worker@example.test" }] };
+          }
+          if (sql.includes("FROM order_events e")) return { results: [] };
+          return { results: [] };
+        },
+      };
+      return statement;
+    },
+  };
+}
+
+test("order assignee directory is limited to company managers", async () => {
+  for (const role of ["owner", "administrator", "manager"]) {
+    const response = await getOrderAssignees({
+      request: request(`/api/orders/assignees?companyId=${COMPANY}`),
+      env: { DB: orderAccessDb(role) },
+    });
+    assert.equal(response.status, 200, `${role} may list company executors`);
+  }
+  for (const role of ["executor", "unknown"]) {
+    const response = await getOrderAssignees({
+      request: request(`/api/orders/assignees?companyId=${COMPANY}`),
+      env: { DB: orderAccessDb(role) },
+    });
+    assert.equal(response.status, 403, `${role} must not enumerate executors`);
+  }
+});
+
+test("order event history is tenant-scoped and executor-scoped", async () => {
+  const foreignCompany = await getOrderEvents({
+    request: request("/api/orders/events?companyId=another-company&orderId=order-1"),
+    env: { DB: orderAccessDb("owner") },
+  });
+  assert.equal(foreignCompany.status, 403);
+
+  const otherExecutorOrder = await getOrderEvents({
+    request: request(`/api/orders/events?companyId=${COMPANY}&orderId=order-1`),
+    env: { DB: orderAccessDb("executor", { assignedTo: "someone-else" }) },
+  });
+  assert.equal(otherExecutorOrder.status, 403);
+
+  const assignedExecutorOrder = await getOrderEvents({
+    request: request(`/api/orders/events?companyId=${COMPANY}&orderId=order-1`),
+    env: { DB: orderAccessDb("executor", { assignedTo: USER.id }) },
+  });
+  assert.equal(assignedExecutorOrder.status, 200);
+});
