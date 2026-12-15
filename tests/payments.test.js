@@ -30,12 +30,13 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
     },
     async batch(statements) {
       batches.push(statements);
-      if (statements.length === 6) return [
-        { results: [{ receivedAmount: 12500, paymentCount: 2 }] },
+      if (statements.length === 7) return [
+        { results: [{ grossReceivedAmount: 15000, receivedAmount: 12500, paymentCount: 2 }] },
         { results: [{ outstandingAmount: 7000, outstandingOrders: 1 }] },
         { results: [{ id: "payment-1", amount: 5000 }] },
         { results: [{ orderId: "order-1", balanceAmount: 7000 }] },
         { results: [{ employeeName: "Owner", receivedAmount: 5000 }] },
+        { results: [{ reversedAmount: 2500, reversalCount: 1 }] },
         { results: [{ orderId: "order-1", paidAmount: 5000 }] },
       ];
       return [includeChangeMetadata ? { meta: { changes } } : {}, { results: existingPayment ? [existingPayment] : [] }];
@@ -57,10 +58,14 @@ test("finance summary is scoped to company and selected calendar month", async (
   const body = await response.json();
   assert.equal(body.month, "2026-12");
   assert.equal(body.summary.receivedAmount, 12500);
+  assert.equal(body.summary.grossReceivedAmount, 15000);
+  assert.equal(body.summary.reversedAmount, 2500);
+  assert.equal(body.summary.reversalCount, 1);
+  assert.equal(body.summary.netReceiptsAfterReversals, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 6);
+  assert.equal(db.batches[0].length, 7);
   assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600]);
   assert.match(db.batches[0][1].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
   assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY]);
@@ -74,14 +79,33 @@ test("all finance aggregates exclude reversed ledger entries while history retai
   });
   assert.equal(response.status, 200);
   const paymentQueries = db.batches[0];
-  assert.equal(paymentQueries.length, 6, "summary, outstanding, history, balances and reports share one batch");
-  const [summary, outstanding, history, balances, employeeReport, orderReport] = paymentQueries;
-  assert.match(summary.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
+  assert.equal(paymentQueries.length, 7, "summary, outstanding, history, balances, employee, reversal and order reports share one batch");
+  const [summary, outstanding, history, balances, employeeReport, reversalReport, orderReport] = paymentQueries;
+  assert.ok(summary.sql.includes("SUM(p.amount), 0) AS grossReceivedAmount"));
+  assert.match(summary.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
   assert.match(outstanding.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
   assert.match(history.sql, /r\.reason AS reversalReason[\s\S]*r\.reversed_at AS reversedAt/);
   assert.match(balances.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
   assert.match(employeeReport.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
+  assert.match(reversalReport.sql, /r\.reversed_at >= \? AND r\.reversed_at < \?/);
   assert.match(orderReport.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
+});
+
+
+test("monthly cash flow dates reversals by reversal time, not original payment time", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({
+    request: request("/api/payments?companyId=company-1&month=2026-12"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.summary.grossReceivedAmount, 15000);
+  assert.equal(body.summary.reversedAmount, 2500);
+  assert.equal(body.summary.netReceiptsAfterReversals, 12500);
+  const reversalQuery = db.batches[0][5];
+  assert.match(reversalQuery.sql, /r\.reversed_at >= \? AND r\.reversed_at < \?/);
+  assert.deepEqual(reversalQuery.boundValues(), [COMPANY, 1796083200, 1798761600]);
 });
 
 test("finance summary rejects invalid month", async () => {
@@ -606,12 +630,14 @@ test("all finance report queries execute in one D1 batch", async () => {
   const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-12"), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.equal(db.batches.length, 1);
-  assert.equal(db.batches[0].length, 6);
+  assert.equal(db.batches[0].length, 7);
   const sql = db.batches[0].map(statement => statement.sql);
-  assert.ok(sql[0].includes("SUM(amount)"));
+  assert.ok(sql[0].includes("SUM(p.amount)"));
+  assert.ok(sql[0].includes("grossReceivedAmount"));
   assert.ok(sql[1].includes("outstandingAmount"));
   assert.ok(sql[2].includes("reversalReason"));
   assert.ok(sql[3].includes("balanceAmount"));
   assert.ok(sql[4].includes("employeeEmail"));
-  assert.ok(sql[5].includes("executorName"));
+  assert.ok(sql[5].includes("reversed_at"));
+  assert.ok(sql[6].includes("executorName"));
 });
