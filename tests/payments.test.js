@@ -615,3 +615,21 @@ test("all finance report queries execute in one D1 batch", async () => {
   assert.ok(sql[4].includes("employeeEmail"));
   assert.ok(sql[5].includes("executorName"));
 });
+
+
+test("every finance snapshot query revalidates the active management membership", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({
+    request: request("/api/payments?companyId=company-1&month=2026-12"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const statements = db.batches[0];
+  assert.equal(statements.length, 6);
+  for (const statement of statements) {
+    assert.match(statement.sql, /EXISTS\s*\(SELECT 1 FROM company_memberships actor_m/);
+    assert.match(statement.sql, /actor_m\.is_active = 1/);
+    assert.match(statement.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+    assert.equal(statement.boundValues().at(-1), USER.id);
+  }
+});
