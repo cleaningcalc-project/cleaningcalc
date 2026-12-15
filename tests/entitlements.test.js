@@ -62,7 +62,7 @@ test("order limit counts only non-cancelled orders in the current period", async
   assert.ok(db.calls.some(call => call.sql.includes("created_at >= ?") && call.values[1] === NOW - 100));
 });
 
-test("order usage fallback matches atomic quota SQL when period start is missing", async () => {
+test("paid order usage fallback starts at the paid period boundary when period start is missing", async () => {
   for (const status of ["active", "past_due", "canceled"]) {
     const db = entitlementDb({
       subscription: {
@@ -77,8 +77,8 @@ test("order usage fallback matches atomic quota SQL when period start is missing
     const result = await checkOrderCreationEntitlement(db, "company-1", NOW);
     assert.equal(result.allowed, true);
     assert.ok(db.calls.some(call =>
-      call.sql.includes("created_at >= ?") && call.values[1] === NOW - 500
-    ), `expected trial-start fallback for ${status}`);
+      call.sql.includes("created_at >= ?") && call.values[1] === NOW
+    ), `expected current paid-period fallback for ${status}`);
   }
 });
 
