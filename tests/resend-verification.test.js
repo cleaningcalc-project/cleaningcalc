@@ -137,3 +137,39 @@ test("a new company invitation can recover an unverified account stranded by an 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("provider rejection and network failure invalidate the unsent verification token", async () => {
+  for (const failure of [
+    () => new Response("provider unavailable", { status: 503 }),
+    () => { throw new Error("network unavailable"); },
+  ]) {
+    const db = makeDb();
+    const originalFetch = globalThis.fetch;
+    const originalError = console.error;
+    globalThis.fetch = async () => failure();
+    console.error = () => {};
+    try {
+      const response = await resendVerification({
+        request: request(),
+        env: { ...env, DB: db },
+      });
+      assert.equal(response.status, 202, "the endpoint must keep its generic response");
+      assert.deepEqual(await response.json(), {
+        ok: true,
+        message: "Если для этого адреса ожидается подтверждение, письмо будет отправлено.",
+      });
+      const invalidations = db.calls.filter(call =>
+        call.kind === "run" &&
+        call.sql.includes("UPDATE email_verification_tokens SET used_at = unixepoch()") &&
+        call.sql.includes("token_hash = ?")
+      );
+      assert.equal(invalidations.length, 1, "a token that could not be delivered must be invalidated");
+      assert.equal(invalidations[0].values.length, 1);
+      assert.equal(typeof invalidations[0].values[0], "string");
+      assert.ok(invalidations[0].values[0].length > 20);
+    } finally {
+      globalThis.fetch = originalFetch;
+      console.error = originalError;
+    }
+  }
+});
