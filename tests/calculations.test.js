@@ -113,7 +113,7 @@ test("a newly created customer is cleaned up when its calculation insert is not 
   assert.match(batch[2].sql, /NOT EXISTS/);
   assert.deepEqual(batch[2].values.slice(1), [COMPANY, COMPANY, batch[0].values[0]]);
   assert.deepEqual(batch[0].values.slice(-2), [COMPANY, USER.id]);
-  assert.deepEqual(batch[1].values.slice(-2), [COMPANY, USER.id]);
+  assert.deepEqual(batch[1].values.slice(-5), [COMPANY, USER.id, batch[0].values[0], batch[0].values[0], COMPANY]);
   assert.match(batch[0].sql, /actor_m\.is_active = 1/);
   assert.match(batch[1].sql, /actor_m\.is_active = 1/);
 });
