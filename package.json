@@ -11,6 +11,7 @@
     "db:migrate": "node scripts/migrate-sqlite.mjs",
     "db:backup": "node scripts/backup-sqlite.mjs",
     "db:verify-backup": "node scripts/verify-sqlite-backup.mjs",
-    "db:restore": "node scripts/restore-sqlite.mjs"
+    "db:restore": "node scripts/restore-sqlite.mjs",
+    "db:prune-backups": "node scripts/prune-sqlite-backups.mjs"
   }
 }
