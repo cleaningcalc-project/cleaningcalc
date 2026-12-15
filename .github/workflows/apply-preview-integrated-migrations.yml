@@ -4,7 +4,8 @@ on:
   push:
     branches:
       - fix/calculation-contact-snapshots
-      - integration/saas-order-hardening-v2\n      - integration/saas-release-candidate
+      - integration/saas-order-hardening-v2
+      - integration/saas-release-candidate
       - feature/public-quote-links
 
 permissions:
