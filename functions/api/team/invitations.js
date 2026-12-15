@@ -115,6 +115,8 @@ export async function onRequestPost({ request, env }) {
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      // Do not leave an invitation request hanging on a slow mail provider.
+      signal: AbortSignal.timeout(10000),
       headers: {
         "authorization": `Bearer ${env.RESEND_API_KEY}`,
         "content-type": "application/json",
