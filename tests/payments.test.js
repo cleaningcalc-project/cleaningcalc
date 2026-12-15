@@ -457,3 +457,18 @@ test("unknown membership roles cannot read finance, record payments or reverse p
   assert.equal(reverse.status, 403);
   assert.equal(reverseDb.batches.length, 0);
 });
+
+
+test("payment reversal fails closed when the database does not confirm one inserted row", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb();
+  db.batch = async () => [{}];
+  const response = await reversePayment({
+    request: request("/api/payments/reverse", "POST", {
+      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
+});
