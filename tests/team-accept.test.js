@@ -71,8 +71,8 @@ test("accepting a pending invitation never overwrites an already-active member r
   assert.equal(insertValues.length, 4);
   assert.equal(insertValues[0], USER.id);
   assert.equal(insertValues[1], "invite-1");
-  assert.match(membershipSql, /token_hash = \\?/);
-  assert.match(membershipSql, /email = \\? COLLATE NOCASE/);
+  assert.match(membershipSql, /token_hash = \?/);
+  assert.match(membershipSql, /email = \? COLLATE NOCASE/);
   assert.equal(insertValues[3], USER.email);
   assert.match(membershipSql, /ON CONFLICT\(company_id, user_id\) DO UPDATE SET/);
   assert.match(membershipSql, /WHERE company_memberships\.is_active = 0/);
