@@ -236,7 +236,7 @@ test("creating an order from a calculation inherits its customer and server tota
   assert.equal(db.batches[0][0].boundValues()[8], 12500);
   assert.equal(db.batches[0][0].boundValues()[9], "order-request-123456");
   assert.deepEqual(db.batches[0][0].boundValues().slice(10), [
-    COMPANY, COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+    COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
   ]);
   assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);
   assert.match(db.batches[0][0].sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
