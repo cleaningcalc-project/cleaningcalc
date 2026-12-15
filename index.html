@@ -982,7 +982,11 @@ button:disabled,.btn:disabled{
  <div class="calendar-nav-actions"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext">Следующая →</button></div>
 </div><div id="ordersCalendar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 </div>
-<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div></div>
+<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск среди последних 50 заказов</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<select id="orderFilterStatus" aria-label="Статус заказа" style="flex:1 1 155px"><option value="">Все статусы</option></select>
+<button type="button" class="btn ghost" id="resetOrderFilters" style="width:auto">Сбросить фильтры</button></div>
+<p class="sub" id="orderMatchCount" role="status"></p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div></div>
 </section>
 
 <section class="page" id="finance">
@@ -1430,7 +1434,31 @@ function toLocalDateTimeInput(timestamp){
  const pad=value=>String(value).padStart(2,'0');
  return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
 }
+const orderFilterIndex=new WeakMap();
+const normalizeOrderText=value=>String(value||'').toLowerCase().replace(/ё/g,'е').trim();
+function filterOrderCards(){
+ const query=normalizeOrderText($('orderSearch').value);
+ const digits=/^[+\d\s()-]+$/.test(query)?query.replace(/\D/g,''):'';
+ const status=$('orderFilterStatus').value;
+ let count=0,total=0;
+ for(const card of $('ordersList').children){
+  const item=orderFilterIndex.get(card);
+  if(!item)continue;
+  total++;
+  const match=(!status||status===item.status)&&(item.text.includes(query)||(digits&&item.phone.includes(digits)));
+  card.style.display=match?'':'none';
+  if(match)count++;
+ }
+ $('orderMatchCount').textContent=!total?'':count?'Показано '+count+' из '+total:'Совпадений нет. Измените запрос или сбросьте фильтры.';
+}
+for(const [value,label] of Object.entries(orderStatusLabels))$('orderFilterStatus').add(new Option(label,value));
+$('orderSearch').addEventListener('input',filterOrderCards);
+$('orderFilterStatus').addEventListener('change',filterOrderCards);
+$('resetOrderFilters').addEventListener('click',()=>{
+ $('orderSearch').value='';$('orderFilterStatus').value='';filterOrderCards();
+});
 function renderOrders(orders){
+ $('orderMatchCount').textContent='';
  const box=$('ordersList');if(!box)return;box.innerHTML='';
  if(!orders.length){box.innerHTML='<div class="empty">Заказов пока нет. Создайте первый заказ выше.</div>';return;}
  orders.forEach(order=>{
@@ -1506,8 +1534,14 @@ function renderOrders(orders){
    const button=document.createElement('button');button.type='button';button.textContent=orderStatusLabels[status];button.addEventListener('click',async()=>{button.disabled=true;try{await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,status})});await loadCloudOrders();toast('Статус заказа обновлён');}catch(error){toast('Не удалось изменить статус: '+error.message);button.disabled=false;}});
    controls.append(button);
   });
+  orderFilterIndex.set(card,{
+   status:order.status,
+   text:normalizeOrderText([order.customerName,order.customerPhone,order.address,order.executorName].join(' ')),
+   phone:String(order.customerPhone||'').replace(/\D/g,'')
+  });
   card.append(controls);box.append(card);
  });
+ filterOrderCards();
 }
 async function createCloudOrder(){
  const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Проверяем расчёт и создаём заказ...';
@@ -1796,7 +1830,7 @@ if(currentRole==='executor'){
  try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
  try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
 }
-try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
+try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('orderMatchCount').textContent='';$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
 if(currentRole!=='executor'&&!companySettingsLoaded){
  const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
