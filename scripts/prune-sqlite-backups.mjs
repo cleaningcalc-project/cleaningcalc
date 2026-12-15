@@ -2,7 +2,7 @@ import { readdir, stat, unlink } from "node:fs/promises";
 import { resolve, join, basename } from "node:path";
 
 const args = process.argv.slice(2);
-let directory = "./backups";
+let directory = process.env.SQLITE_BACKUP_DIR || "./backups";
 let keep = 14;
 let apply = false;
 
