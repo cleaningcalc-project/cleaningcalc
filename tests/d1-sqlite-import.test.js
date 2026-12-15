@@ -85,3 +85,62 @@ test("D1 importer rejects non-data SQL without changing the target database", as
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+async function withTarget(t, callback) {
+  const directory = await mkdtemp(join(tmpdir(), "cleaningcalc-import-check-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const database = join(directory, "target.sqlite");
+  const dump = join(directory, "fixture.sql");
+  const env = { ...process.env, SQLITE_PATH: database };
+  const migrated = run(MIGRATOR, [], env);
+  assert.equal(migrated.status, 0, migrated.stderr);
+  await writeFile(dump, "INSERT INTO companies(id,name) VALUES ('a','Demo; A'),('b','Demo B');");
+  const db = new DatabaseSync(database);
+  try {
+    await callback(db, (...args) => run(IMPORTER, [...args, dump], env), dump);
+  } finally {
+    db.close();
+  }
+}
+
+test("dry run counts imported rows then rolls back before a real import", t =>
+  withTarget(t, (db, invoke) => {
+    const trial = invoke("--dry-run");
+    assert.equal(trial.status, 0, trial.stderr);
+    const report = JSON.parse(trial.stdout);
+    assert.equal(report.committed, false);
+    assert.deepEqual(report.importedTables, [{ table: "companies", rows: 2 }]);
+    assert.equal(db.prepare("SELECT count(*) n FROM companies").get().n, 0);
+    const imported = invoke();
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(JSON.parse(imported.stdout).committed, true);
+    assert.equal(db.prepare("SELECT count(*) n FROM companies").get().n, 2);
+    assert.match(invoke().stderr, /non-empty table/);
+    assert.equal(db.prepare("SELECT count(*) n FROM companies").get().n, 2);
+  }));
+
+test("legacy structure is rejected even with a complete migration ledger", t =>
+  withTarget(t, (db, invoke) => {
+    db.exec("ALTER TABLE users ADD COLUMN legacy_flag TEXT");
+    assert.match(invoke().stderr, /Target schema differs/);
+    assert.equal(db.prepare("SELECT count(*) n FROM companies").get().n, 0);
+  }));
+
+test("missing ledger entry stops import before writing", t =>
+  withTarget(t, (db, invoke) => {
+    db.exec("DELETE FROM _schema_migrations WHERE filename LIKE '0017_%'");
+    assert.match(invoke().stderr, /migration ledger does not match/);
+    assert.equal(db.prepare("SELECT count(*) n FROM companies").get().n, 0);
+  }));
+
+test("a broken membership rolls back all previously imported company rows", t =>
+  withTarget(t, async (db, invoke, dump) => {
+    await writeFile(dump, `INSERT INTO companies(id,name) VALUES ('a','Demo');
+      INSERT INTO company_memberships(company_id,user_id,role) VALUES ('a','missing','owner');`);
+    for (const flags of [["--dry-run"], []]) {
+      const result = invoke(...flags);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /foreign-key violations/);
+      assert.equal(db.prepare("SELECT count(*) n FROM companies").get().n, 0);
+    }
+  }));
