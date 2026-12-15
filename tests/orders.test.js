@@ -11,9 +11,10 @@ const COMPANY = "company-1";
 
 function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = null, subscription = null, orderCount = 0 } = {}) {
   const calls = [];
+  const firstCalls = [];
   const batches = [];
   return {
-    calls, batches,
+    calls, firstCalls, batches,
     prepare(sql) {
       let values = [];
       const stmt = {
@@ -21,14 +22,15 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
         bind(...args) { values = args; return stmt; },
         boundValues() { return values; },
         async first() {
+          firstCalls.push({ sql, values });
           if (sql.includes("FROM company_subscriptions s")) return subscription;
           if (sql.includes("COUNT(*) AS orderCount")) return { orderCount };
           if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM orders o") && sql.includes("actor_m")) return order && values[0] === order.id && values[1] === COMPANY ? { activePaidAmount: 0, ...order } : null;
           if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
             if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
             return { role: "executor" };
           }
-          if (sql.includes("FROM orders o WHERE")) return order && values[0] === order.id && values[1] === COMPANY ? { activePaidAmount: 0, ...order } : null;
           if (sql.includes("FROM customers WHERE")) return customer;
           if (sql.includes("FROM calculations WHERE")) return calculation;
           return null;
@@ -694,4 +696,21 @@ test("order creation atomically rechecks active management membership and tenant
   assert.deepEqual(insert.boundValues().slice(-10), [
     "order-request-race-123", COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
   ]);
+});
+
+
+test("order patch state read rechecks active membership and current role", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "in_progress",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const stateRead = db.firstCalls.find(call => call.sql.includes("FROM orders o") && call.sql.includes("actor_m"));
+  assert.ok(stateRead, "order state must be read only while actor membership remains active");
+  assert.match(stateRead.sql, /actor_m\.is_active = 1/);
+  assert.match(stateRead.sql, /actor_m\.role = \?/);
+  assert.deepEqual(stateRead.values, ["order-1", COMPANY, USER.id, "manager"]);
 });
