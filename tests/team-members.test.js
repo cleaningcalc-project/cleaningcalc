@@ -15,3 +15,20 @@ function req(id="company-1"){return new Request(`https://preview.example.test/ap
 test("owner can list active members and pending invitations",async()=>{const r=await onRequestGet({request:req(),env:{DB:makeDb()}});assert.equal(r.status,200);const b=await r.json();assert.equal(b.members[0].role,"owner");assert.equal(b.invitations[0].email,"staff@example.test");});
 test("manager cannot read team roster",async()=>{const r=await onRequestGet({request:req(),env:{DB:makeDb("manager")}});assert.equal(r.status,403);});
 test("membership in another company does not grant roster access",async()=>{const r=await onRequestGet({request:req("other-company"),env:{DB:makeDb()}});assert.equal(r.status,403);});
+
+test("administrator can read the roster but manager and executor cannot", async () => {
+ for (const role of ["administrator"]) {
+  const response=await onRequestGet({request:req(),env:{DB:makeDb(role)}});
+  assert.equal(response.status,200);
+ }
+ for (const role of ["manager","executor"]) {
+  const response=await onRequestGet({request:req(),env:{DB:makeDb(role)}});
+  assert.equal(response.status,403);
+ }
+});
+
+test("team roster rejects missing company membership before querying members", async () => {
+ const database=makeDb();
+ const response=await onRequestGet({request:req("other-company"),env:{DB:database}});
+ assert.equal(response.status,403);
+});
