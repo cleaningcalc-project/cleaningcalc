@@ -6,13 +6,13 @@ import { onRequestGet, onRequestPut } from "../functions/api/settings.js";
 const USER = { id: "user-1", email: "owner@example.test", full_name: "Test Owner" };
 const COMPANY = "company-1";
 
-function makeDb({ rates = '{"regular":90}', extras = '{"windows":350}', role = "owner" } = {}) {
+function makeDb({ rates = '{"regular":90}', extras = '{"windows":350}', role = "owner", batchChanges = 1 } = {}) {
   const calls = [];
   const batches = [];
   return {
     calls,
     batches,
-    async batch(statements) { batches.push(statements); return statements.map(() => ({ meta: { changes: 1 } })); },
+    async batch(statements) { batches.push(statements); return statements.map(() => ({ meta: { changes: batchChanges } })); },
     prepare(sql) {
       let values = [];
       const statement = {
@@ -129,6 +129,17 @@ test("owner can save company settings and the API writes settings atomically", a
     assert.match(statement.sql, /actor_m\.role IN \('owner', 'administrator'\)/);
     assert.equal(statement.values.at(-1), USER.id, "actor id is rechecked in the write statement");
   }
+});
+
+test("settings mutation fails closed when the SQL actor guard prevents a write", async () => {
+  const db = makeDb({ batchChanges: 0 });
+  const response = await onRequestPut({
+    request: putRequest({ ...VALID_SETTINGS, company: { name: "Must not save" } }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "settings_update_conflict" });
+  assert.equal(db.batches.length, 1);
 });
 
 test("managers and executors cannot change company settings", async () => {
