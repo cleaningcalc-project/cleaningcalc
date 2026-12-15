@@ -35,6 +35,6 @@ export async function onRequestPost({ request, env }) {
            WHERE r.company_id = p.company_id AND r.payment_id = p.id
         )`
   ).bind(crypto.randomUUID(), auth.user.id, reason, paymentId, companyId)]);
-  if (result?.[0]?.meta?.changes === 0) return json({ error: "payment_not_found_or_already_reversed" }, 409);
+  if (Number(result?.[0]?.meta?.changes || 0) !== 1) return json({ error: "payment_not_found_or_already_reversed" }, 409);
   return json({ ok: true }, 201);
 }
