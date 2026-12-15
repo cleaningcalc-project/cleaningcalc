@@ -321,9 +321,9 @@ test("payment reversal rechecks active management membership in its atomic inser
   });
   assert.equal(response.status, 201);
   const insert = db.batches[0][0];
-  assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
-  assert.match(insert.sql, /actor_m\.is_active = 1/);
-  assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_membership/);
+  assert.match(insert.sql, /actor_membership\.is_active = 1/);
+  assert.match(insert.sql, /actor_membership\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(insert.boundValues().slice(-2), [USER.id, "manager"]);
 });
 
