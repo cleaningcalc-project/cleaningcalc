@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { openSqliteD1Database } from "../server/d1-adapter.js";
 import { createSession } from "../functions/api/_lib/auth.js";
 import { onRequestPost as recordPayment } from "../functions/api/payments.js";
+import { onRequestPost as reversePayment } from "../functions/api/payments/reverse.js";
 
 const COMPANY = "company-concurrency";
 const USER = "manager-concurrency";
@@ -63,6 +64,31 @@ async function submit(db, token, amount, key) {
   return recordPayment({ request: paymentRequest(token, amount, key), env: { DB: db } });
 }
 
+function reversalRequest(token, paymentId, reason, idempotencyKey) {
+  return new Request("https://preview.example.test/api/payments/reverse", {
+    method: "POST",
+    headers: {
+      Cookie: `__Host-ck_session=${token}`,
+      Origin: "https://preview.example.test",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ companyId: COMPANY, paymentId, reason, idempotencyKey }),
+  });
+}
+
+async function submitReversal(db, token, paymentId, reason, key) {
+  return reversePayment({
+    request: reversalRequest(token, paymentId, reason, key),
+    env: { DB: db },
+  });
+}
+
+async function seedPayment(db, paymentId = "payment-to-reverse") {
+  db.prepare(
+    "INSERT INTO order_payments (id, company_id, order_id, received_by, amount, payment_method) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(paymentId, COMPANY, ORDER, USER, 70, "transfer").run();
+}
+
 test("concurrent distinct payment intents cannot over-collect an order balance", async () => {
   const { db, directory, token } = await setup();
   try {
@@ -104,6 +130,51 @@ test("concurrent retries of the same payment intent create exactly one ledger ro
     ).bind(COMPANY, ORDER).first();
     assert.equal(ledger.count, 1);
     assert.equal(ledger.total, 70);
+  } finally {
+    db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("concurrent retries of the same reversal create one immutable audit row", async () => {
+  const { db, directory, token } = await setup();
+  try {
+    await seedPayment(db);
+    const responses = await Promise.all([
+      submitReversal(db, token, "payment-to-reverse", "Duplicate entry", "reversal-race-replay-0001"),
+      submitReversal(db, token, "payment-to-reverse", "Duplicate entry", "reversal-race-replay-0001"),
+    ]);
+    assert.deepEqual(responses.map((response) => response.status).sort(), [200, 201]);
+    const payloads = await Promise.all(responses.map((response) => response.clone().json()));
+    assert.equal(payloads.filter((payload) => payload.replayed === false).length, 1);
+    assert.equal(payloads.filter((payload) => payload.replayed === true).length, 1);
+    assert.equal(db.prepare(
+      "SELECT COUNT(*) AS count FROM order_payment_reversals WHERE company_id = ? AND payment_id = ?"
+    ).bind(COMPANY, "payment-to-reverse").first().count, 1);
+    assert.equal(db.prepare(
+      "SELECT amount FROM order_payments WHERE company_id = ? AND id = ?"
+    ).bind(COMPANY, "payment-to-reverse").first().amount, 70);
+  } finally {
+    db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("concurrent distinct reversal intents cannot reverse one payment twice", async () => {
+  const { db, directory, token } = await setup();
+  try {
+    await seedPayment(db);
+    const responses = await Promise.all([
+      submitReversal(db, token, "payment-to-reverse", "Duplicate entry", "reversal-race-distinct-0001"),
+      submitReversal(db, token, "payment-to-reverse", "Duplicate entry", "reversal-race-distinct-0002"),
+    ]);
+    assert.deepEqual(responses.map((response) => response.status).sort(), [201, 409]);
+    assert.equal(db.prepare(
+      "SELECT COUNT(*) AS count FROM order_payment_reversals WHERE company_id = ? AND payment_id = ?"
+    ).bind(COMPANY, "payment-to-reverse").first().count, 1);
+    assert.equal(db.prepare(
+      "SELECT amount FROM order_payments WHERE company_id = ? AND id = ?"
+    ).bind(COMPANY, "payment-to-reverse").first().amount, 70);
   } finally {
     db.close();
     await rm(directory, { recursive: true, force: true });
