@@ -9,7 +9,7 @@ import {
 const USER = { id: "user-1", email: "user@example.test", full_name: "Test User" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = [], subscription = null, orderCount = 0 } = {}) {
+function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = null, subscription = null, orderCount = 0 } = {}) {
   const calls = [];
   const batches = [];
   return {
@@ -38,7 +38,7 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return batchResults; },
+    async batch(statements) { batches.push(statements); return batchResults || statements.map(() => ({ meta: { changes: 1 } })); },
   };
 }
 
@@ -164,7 +164,7 @@ test("assignment SQL rechecks executor membership atomically to prevent a deacti
   assert.match(db.batches[0][0].sql, /EXISTS \(SELECT 1 FROM company_memberships/);
   assert.match(db.batches[0][0].sql, /m\.is_active = 1 AND m\.role = 'executor'/);
   assert.deepEqual(db.batches[0][0].boundValues(), [
-    "executor-2", "assigned", "order-1", COMPANY, "new", null, "executor-2", "executor-2",
+    "executor-2", "assigned", "order-1", COMPANY, "new", null, "executor-2", "executor-2", USER.id,
   ]);
 });
 
@@ -328,7 +328,8 @@ test("manager can clear an order address and notes explicitly", async () => {
   assert.equal(db.batches.length, 1);
   const update = db.batches[0][0];
   assert.match(update.sql, /CASE WHEN \? = 1 THEN \?/);
-  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY, "assigned", USER.id]);
+  assert.deepEqual(update.boundValues(), [1, null, 1, null, "order-1", COMPANY, "assigned", USER.id, USER.id]);
+  assert.match(update.sql, /actor_m\.is_active = 1/);
 });
 
 
@@ -342,7 +343,8 @@ test("manager can schedule an order and the change is recorded", async () => {
   assert.equal(db.batches.length, 1);
   assert.equal(db.batches[0].length, 2);
   assert.match(db.batches[0][0].sql, /SET scheduled_at = \?/);
-  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY, "assigned", USER.id]);
+  assert.deepEqual(db.batches[0][0].boundValues(), [1790000000, "order-1", COMPANY, "assigned", USER.id, USER.id]);
+  assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);
 });
 
 test("schedule update is conditional on the order remaining open and assigned as read", async () => {
@@ -357,7 +359,7 @@ test("schedule update is conditional on the order remaining open and assigned as
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
-  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
+  assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \? AND EXISTS/);
 });
 
 test("order detail update fails closed when the database omits change metadata", async () => {
@@ -388,6 +390,32 @@ test("details update is conditional on the order remaining open and assigned as 
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
   assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
+});
+
+test("combined order updates depend on the preceding state write and active manager membership", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id },
+    batchResults: [
+      { meta: { changes: 0 } }, { meta: { changes: 0 } },
+      { meta: { changes: 0 } }, { meta: { changes: 0 } },
+    ],
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "in_progress", scheduledAt: 1790000000,
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
+  const [stateUpdate, stateEvent, scheduleUpdate] = db.batches[0];
+  assert.match(stateUpdate.sql, /actor_m\.is_active = 1/);
+  assert.match(stateUpdate.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.match(scheduleUpdate.sql, /AND changes\(\) = 1/);
+  assert.match(scheduleUpdate.sql, /actor_m\.is_active = 1/);
+  assert.deepEqual(scheduleUpdate.boundValues().slice(-1), [USER.id]);
+  assert.match(stateEvent.sql, /WHERE changes\(\) = 1/);
 });
 
 test("manager can clear an order schedule", async () => {
