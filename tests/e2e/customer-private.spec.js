@@ -6,7 +6,7 @@ for (const width of [390,1440]) {
     await page.setViewportSize({width,height:844});
     const url="https://customer-preview.invalid/";
     let customer,release;
-    await page.route("**/*",route=>{
+    await page.route("**/*",async route=>{
       const req=route.request();
       if(req.url()===url) return route.fulfill({contentType:"text/html; charset=utf-8",body:readFileSync("index.html","utf8")});
       const path=new URL(req.url()).pathname;
