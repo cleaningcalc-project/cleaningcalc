@@ -62,7 +62,7 @@ test("identical provider event retry is acknowledged without applying a second u
   });
   const result = await applyVerifiedSubscriptionEvent(db, EVENT);
   assert.deepEqual(result, { ok: true, duplicate: true, applied: false });
-  assert.ok(db.calls.some(call => call.sql.includes("FROM subscription_events") && call.sql.includes("payload_hash")));
+  assert.ok(db.calls.some(call => call.type === "first" && call.sql.includes("FROM subscription_events") && call.sql.includes("payload_hash")));
 });
 
 test("reusing a provider event ID with different signed content is rejected", async () => {
