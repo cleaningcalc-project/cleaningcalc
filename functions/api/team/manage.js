@@ -55,9 +55,6 @@ export async function onRequestPost({ request, env }) {
                              AND m.user_id = orders.assigned_to AND m.role = 'executor')
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))
-              AND EXISTS (SELECT 1 FROM company_memberships actor_m
-                           WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                              AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
         ).bind(user.id, companyId, targetUserId, companyId, user.id));
         statements.push(env.DB.prepare(
@@ -121,7 +118,7 @@ export async function onRequestPost({ request, env }) {
               AND EXISTS (SELECT 1 FROM company_memberships actor_m
                             WHERE actor_m.company_id = ? AND actor_m.user_id = ?
                               AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
-      ).bind(user.id, companyId, targetUserId));
+      ).bind(user.id, companyId, targetUserId, companyId, user.id));
       statements.push(env.DB.prepare(
         `UPDATE orders SET assigned_to = NULL, status = 'new', updated_at = unixepoch()
           WHERE company_id = ? AND assigned_to = ? AND status IN ('assigned', 'in_progress')
