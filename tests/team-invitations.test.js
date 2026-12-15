@@ -192,7 +192,7 @@ test("atomic invitation insert rejects a duplicate created after the pre-check",
     assert.ok(insert);
     assert.match(insert.sql, /WHERE NOT EXISTS/);
     assert.deepEqual(insert.values.slice(7, 9), ["company-1", "staff@example.test"]);
-    assert.deepEqual(insert.values.slice(9), ["company-1", "company-1", "company-1", "company-1", "company-1"]);
+    assert.deepEqual(insert.values.slice(9), ["company-1", "company-1", "company-1", "company-1", "company-1", "company-1", "company-1", "company-1", "owner-1", "manager"]);
   } finally {
     globalThis.fetch = originalFetch;
   }
