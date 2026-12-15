@@ -55,7 +55,10 @@ const env = {
 test("verification resend applies both IP and normalized-email rate limits", async () => {
   const db = makeDb();
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ id: "email-1" }), { status: 200 });
+  globalThis.fetch = async (_url, options) => {
+    assert.ok(options.signal instanceof AbortSignal, "email delivery must have a bounded timeout");
+    return new Response(JSON.stringify({ id: "email-1" }), { status: 200 });
+  };
   try {
     const response = await resendVerification({ request: request(), env: { ...env, DB: db } });
     assert.equal(response.status, 202);
