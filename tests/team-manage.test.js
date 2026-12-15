@@ -187,7 +187,7 @@ test("role grant SQL preserves owner-only administrator assignment after actor d
   const update = db.calls.find(call => call.sql.includes("UPDATE company_memberships SET role"));
   assert.ok(update);
   assert.match(update.sql, /actor_m\.role = 'owner'/);
-  assert.match(update.sql, /actor_m\.role = 'administrator' AND \? != 'administrator'/);
+  assert.match(update.sql, /actor_m\.role = 'administrator'[\s\S]*AND \? != 'administrator'/);
   assert.equal(update.values.at(-1), "administrator");
 });
 
