@@ -288,7 +288,7 @@ test("only management roles may reverse a payment", async () => {
     const db = makeDb({ role });
     const response = await reversePayment({
       request: request("/api/payments/reverse", "POST", {
-        companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+        companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment", idempotencyKey: "reversal-request-123456",
       }),
       env: { DB: db },
     });
@@ -385,7 +385,7 @@ test("finance query rejects malformed company, order and month inputs", async ()
 
 test("payment reversal rejects missing database, unauthenticated users and inactive memberships", async () => {
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
-  const payload = { companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment" };
+  const payload = { companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment", idempotencyKey: "reversal-request-123456" };
   const unavailable = await reversePayment({
     request: request("/api/payments/reverse", "POST", payload),
     env: {},
@@ -421,7 +421,7 @@ test("payment reversal validates identifiers and reason before writing", async (
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
   for (const body of [
     { companyId: "", paymentId: "payment-1", reason: "Valid reason", idempotencyKey: "reversal-request-123456" },
-    { companyId: COMPANY, paymentId: "x".repeat(65), reason: "Valid reason" },
+    { companyId: COMPANY, paymentId: "x".repeat(65), reason: "Valid reason", idempotencyKey: "reversal-request-123456" },
     { companyId: COMPANY, paymentId: "payment-1", reason: "  ", idempotencyKey: "reversal-request-123456" },
     { companyId: COMPANY, paymentId: "payment-1", reason: "x".repeat(501), idempotencyKey: "reversal-request-123456" },
   ]) {
@@ -445,7 +445,7 @@ test("payment reversal rejects cross-origin requests before writing", async () =
       Cookie: "__Host-ck_session=session",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment" }),
+    body: JSON.stringify({ companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment", idempotencyKey: "reversal-request-123456" }),
   });
   const response = await reversePayment({ request: crossOrigin, env: { DB: db } });
   assert.equal(response.status, 403);
