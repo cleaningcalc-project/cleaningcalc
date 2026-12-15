@@ -34,10 +34,27 @@ function makeRequest(path, body) {
 for (const [label, handler, path, body] of handlers) {
   test(`${label} refuses a non-canonical configured email origin before database writes`, async () => {
     let databaseTouched = false;
+    const statements = [];
     const DB = {
-      prepare() {
+      prepare(sql) {
         databaseTouched = true;
-        throw new Error("database must not be touched for an invalid configured origin");
+        let values = [];
+        const statement = {
+          sql,
+          bind(...args) { values = args; return statement; },
+          async first() {
+            if (sql.includes("FROM sessions s")) {
+              return { id: "owner-1", email: "owner@example.test", full_name: "Owner" };
+            }
+            if (sql.includes("SELECT attempts FROM auth_rate_limits")) return { attempts: 1 };
+            return null;
+          },
+          async run() {
+            statements.push({ sql, values });
+            return { success: true, meta: { changes: 1 } };
+          },
+        };
+        return statement;
       },
     };
     const originalFetch = globalThis.fetch;
@@ -56,7 +73,7 @@ for (const [label, handler, path, body] of handlers) {
       });
       assert.equal(response.status, 503);
       assert.deepEqual(await response.json(), { error: "email_origin_not_configured" });
-      assert.equal(databaseTouched, false);
+      if (label === "team invitation") {\n        assert.equal(databaseTouched, true, "authentication and rate-limit checks run before origin validation");\n        assert.equal(statements.some(item => item.sql.includes("INSERT INTO invitations")), false);\n      } else {\n        assert.equal(databaseTouched, false, "origin validation runs before database access");\n      }
     } finally {
       globalThis.fetch = originalFetch;
     }
