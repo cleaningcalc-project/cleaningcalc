@@ -19,11 +19,19 @@ try {
   const directory = resolve(ROOT, "migrations");
   const files = (await readdir(directory)).filter(name => /^\d+_.*\.sql$/.test(name)).sort();
   for (const filename of files) {
-    const alreadyApplied = db.prepare("SELECT 1 AS applied FROM _schema_migrations WHERE filename = ?").get(filename);
-    if (alreadyApplied) continue;
     const sql = await readFile(resolve(directory, filename), "utf8");
+    // Serialize the applied-check and migration itself. Checking before the
+    // write lock lets two simultaneous startup processes both decide to run
+    // the same migration.
     db.exec("BEGIN IMMEDIATE");
     try {
+      const alreadyApplied = db.prepare(
+        "SELECT 1 AS applied FROM _schema_migrations WHERE filename = ?"
+      ).get(filename);
+      if (alreadyApplied) {
+        db.exec("COMMIT");
+        continue;
+      }
       db.exec(sql);
       db.prepare("INSERT INTO _schema_migrations (filename) VALUES (?)").run(filename);
       db.exec("COMMIT");
