@@ -174,3 +174,43 @@ test("customer updates reject non-string fields instead of silently clearing sav
   assert.deepEqual(await response.json(), { error: "invalid_customer" });
   assert.equal(db.calls.length, 0);
 });
+
+test("manager may update customer records while executor cannot", async () => {
+  const managerDb = makeDb({ role: "manager" });
+  const managerResponse = await updateCustomer({
+    request: request("/api/customers", "PUT", { ...profile, customerId: "customer-1", name: "Manager update" }),
+    env: { DB: managerDb },
+  });
+  assert.equal(managerResponse.status, 200);
+  assert.equal(managerDb.calls.length, 1);
+
+  const executorDb = makeDb({ role: "executor" });
+  const executorResponse = await updateCustomer({
+    request: request("/api/customers", "PUT", { ...profile, customerId: "customer-1", name: "Unauthorized update" }),
+    env: { DB: executorDb },
+  });
+  assert.equal(executorResponse.status, 403);
+  assert.equal(executorDb.calls.length, 0, "executor must not reach customer writes");
+});
+
+test("customer directory rejects a company without an active membership", async () => {
+  const db = makeDb({ companyId: "company-1" });
+  const response = await listCustomers({
+    request: request("/api/customers?companyId=another-company"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.length, 0, "foreign company membership must be checked before querying customer data");
+});
+
+test("customer update rejects a foreign company before writing", async () => {
+  const db = makeDb({ companyId: COMPANY });
+  const response = await updateCustomer({
+    request: request("/api/customers", "PUT", {
+      ...profile, companyId: "another-company", customerId: "customer-1",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.length, 0);
+});
