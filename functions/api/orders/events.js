@@ -41,9 +41,14 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN users old_u ON old_u.id = old_m.user_id
        LEFT JOIN company_memberships new_m ON new_m.company_id = e.company_id AND new_m.user_id = e.new_value
        LEFT JOIN users new_u ON new_u.id = new_m.user_id
-      WHERE e.company_id = ? AND e.order_id = ?${executorHistoryGuard}
+      WHERE e.company_id = ? AND e.order_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = e.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1 AND actor_m.role = ?
+        )${executorHistoryGuard}
       ORDER BY e.created_at DESC, e.rowid DESC
       LIMIT 100`
-  ).bind(...(executor ? [1, 1, 1, companyId, orderId, user.id] : [0, 0, 0, companyId, orderId])).all();
+  ).bind(...(executor ? [1, 1, 1, companyId, orderId, user.id, member.role, user.id] : [0, 0, 0, companyId, orderId, user.id, member.role])).all();
   return json({ events: result.results || [] });
 }

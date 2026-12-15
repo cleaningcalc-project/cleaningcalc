@@ -54,8 +54,9 @@ export async function onRequestGet({ request, env }) {
             COUNT(*) AS paymentCount
        FROM order_payments p
       LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-      WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL`
-  ).bind(companyId, range.start, range.end).first();
+      WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))`
+  ).bind(companyId, range.start, range.end, auth.user.id).first();
   const outstanding = await env.DB.prepare(
     `SELECT COALESCE(SUM(o.price_amount - COALESCE(p.paid, 0)), 0) AS outstandingAmount,
             COUNT(*) AS outstandingOrders
@@ -67,8 +68,9 @@ export async function onRequestGet({ request, env }) {
           WHERE p.company_id = ? AND r.id IS NULL GROUP BY p.company_id, p.order_id
        ) p ON p.company_id = o.company_id AND p.order_id = o.id
       WHERE o.company_id = ? AND o.status != 'cancelled'
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
         AND o.price_amount > COALESCE(p.paid, 0)`
-  ).bind(companyId, companyId).first();
+  ).bind(companyId, companyId, auth.user.id).first();
   const rows = await env.DB.prepare(
     `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
             p.note, p.paid_at AS paidAt, o.price_amount AS orderAmount,
@@ -81,8 +83,9 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
       WHERE p.company_id = ? AND (? = '' OR p.order_id = ?)
         AND (? = 1 OR (p.paid_at >= ? AND p.paid_at < ?))
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       ORDER BY p.paid_at DESC LIMIT 100`
-  ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end).all();
+  ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end, auth.user.id).all();
   const balances = await env.DB.prepare(
     `SELECT o.id AS orderId, o.price_amount AS orderAmount,
             COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
@@ -93,10 +96,11 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
        LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
       WHERE o.company_id = ? AND o.status != 'cancelled'
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       GROUP BY o.company_id, o.id
      HAVING balanceAmount > 0
       ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(companyId).all();
+  ).bind(companyId, auth.user.id).all();
   const employeeReport = await env.DB.prepare(
     `SELECT u.full_name AS employeeName, u.email AS employeeEmail,
             SUM(p.amount) AS receivedAmount, COUNT(*) AS paymentCount
@@ -104,8 +108,9 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
        LEFT JOIN users u ON u.id = p.received_by
       WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       GROUP BY p.received_by ORDER BY receivedAmount DESC LIMIT 100`
-  ).bind(companyId, range.start, range.end).all();
+  ).bind(companyId, range.start, range.end, auth.user.id).all();
   const orderReport = await env.DB.prepare(
     `SELECT o.id AS orderId, o.price_amount AS orderAmount,
             COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
@@ -118,8 +123,9 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
        LEFT JOIN users u ON u.id = m.user_id
       WHERE o.company_id = ? AND o.status != 'cancelled'
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       GROUP BY o.company_id, o.id ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(companyId).all();
+  ).bind(companyId, auth.user.id).all();
   return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
     payments: rows.results || [], balances: balances.results || [],
