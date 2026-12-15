@@ -11,7 +11,8 @@ if (databasePath !== ":memory:") {
 }
 const db = new DatabaseSync(databasePath);
 db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-const migrationLedger = db.prepare(
+try {
+  const migrationLedger = db.prepare(
   "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = '_schema_migrations'"
 ).get();
 if (!migrationLedger) {
@@ -28,7 +29,6 @@ db.exec(`CREATE TABLE IF NOT EXISTS _schema_migrations (
   filename TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 )`);
-try {
   const directory = resolve(ROOT, "migrations");
   const files = (await readdir(directory)).filter(name => /^\d+_.*\.sql$/.test(name)).sort();
   for (const filename of files) {
