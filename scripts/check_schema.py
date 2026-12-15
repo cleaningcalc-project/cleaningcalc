@@ -306,8 +306,46 @@ try:
     )
 except sqlite3.IntegrityError:
     pass
+
 else:
     raise SystemExit("Duplicate payment reversal was incorrectly accepted")
+
+# Reversal retry keys are unique within a company, independently of payment uniqueness.
+connection.execute(
+    """INSERT INTO order_payments
+       (id, company_id, order_id, received_by, amount, payment_method)
+       VALUES ('payment-b', 'company-a', 'order-a', 'user-a', 250, 'cash')"""
+)
+connection.execute(
+    """INSERT INTO order_payment_reversals
+       (id, company_id, payment_id, reversed_by, reason, idempotency_key)
+       VALUES ('reversal-b', 'company-a', 'payment-b', 'user-a', 'Duplicate test payment',
+               'reversal-key-company-a-0001')"""
+)
+connection.execute(
+    """INSERT INTO order_payments
+       (id, company_id, order_id, received_by, amount, payment_method)
+       VALUES ('payment-c', 'company-a', 'order-a', 'user-a', 150, 'cash')"""
+)
+try:
+    connection.execute(
+        """INSERT INTO order_payment_reversals
+           (id, company_id, payment_id, reversed_by, reason, idempotency_key)
+           VALUES ('reversal-c', 'company-a', 'payment-c', 'user-a', 'Another duplicate',
+                   'reversal-key-company-a-0001')"""
+    )
+except sqlite3.IntegrityError:
+    pass
+else:
+    raise SystemExit("Duplicate company-scoped reversal idempotency key was incorrectly accepted")
+
+# Legacy reversals with NULL keys remain valid; multiple NULLs must not collide.
+connection.execute(
+    """INSERT INTO order_payment_reversals
+       (id, company_id, payment_id, reversed_by, reason)
+       VALUES ('reversal-c-legacy', 'company-a', 'payment-c', 'user-a', 'Legacy reversal without key')"""
+)
+
 
 try:
     connection.execute(
