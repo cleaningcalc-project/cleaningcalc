@@ -94,7 +94,7 @@ test("manager can record a payment with an atomic outstanding-balance condition"
   assert.match(db.batches[0][0].sql, /o\.status != 'cancelled'/);
   assert.match(db.batches[0][0].sql, /LEFT JOIN order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /r\.id IS NULL/);
-  assert.match(db.batches[0][0].sql, /EXISTS \\(SELECT 1 FROM company_memberships actor_membership/);\n  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000, USER.id, "manager"]);
+  assert.match(db.batches[0][0].sql, /EXISTS \(SELECT 1 FROM company_memberships actor_membership/);\n  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, 5000, USER.id, "manager"]);
 });
 
 test("a newly inserted payment is not incorrectly reported as an idempotent replay", async () => {
@@ -190,7 +190,7 @@ test("payment reversal requires a reason and writes an immutable audit row", asy
   }), env: { DB: db } });
   assert.equal(response.status, 201);
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
-  assert.match(db.batches[0][0].sql, /NOT EXISTS/);\n  assert.match(db.batches[0][0].sql, /EXISTS \\(SELECT 1 FROM company_memberships actor_membership/);\n  assert.deepEqual(db.batches[0][0].boundValues().slice(-2), [USER.id, "manager"]);
+  assert.match(db.batches[0][0].sql, /NOT EXISTS/);\n  assert.match(db.batches[0][0].sql, /EXISTS \(SELECT 1 FROM company_memberships actor_membership/);\n  assert.deepEqual(db.batches[0][0].boundValues().slice(-2), [USER.id, "manager"]);
 });
 
 test("retrying a reversal with the same idempotency key returns the original reversal", async () => {
