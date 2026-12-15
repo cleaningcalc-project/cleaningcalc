@@ -170,6 +170,8 @@ test("production server startup fails before listening without trusted canonical
 test("Node runtime rejects absolute-form and network-path request targets", () => {
   assert.equal(resolveRequestUrl("https://attacker.example/api/orders", "app.example.ru", "https://app.example.ru"), null);
   assert.equal(resolveRequestUrl("//attacker.example/api/orders", "app.example.ru", "https://app.example.ru"), null);
+  assert.equal(resolveRequestUrl("/\\\\attacker.example/api/orders", "app.example.ru", "https://app.example.ru"), null);
+  assert.equal(resolveRequestUrl("/api/orders\\\\..\\\\admin", "app.example.ru", "https://app.example.ru"), null);
   assert.equal(resolveRequestUrl("*", "app.example.ru", "https://app.example.ru"), null);
 });
 
