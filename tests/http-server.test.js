@@ -105,3 +105,33 @@ test("Node HTTP adapter derives distinct rate-limit client IPs from the loopback
     assert.equal(rows.count, 3, "two distinct proxy IP buckets plus one shared account bucket must exist");
   });
 });
+
+
+test("Node runtime route registry covers every Pages API handler exactly once", async () => {
+  const { API_ROUTES } = await import("../server/http-server.js");
+  const apiRoot = resolve(process.cwd(), "functions/api");
+  const expected = [];
+  async function visit(directory, prefix = "") {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (entry.name === "_lib") continue;
+      const absolute = resolve(directory, entry.name);
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        await visit(absolute, relative);
+      } else if (entry.isFile() && entry.name.endsWith(".js")) {
+        const route = relative.endsWith("/index.js")
+          ? relative.slice(0, -"/index.js".length)
+          : relative.slice(0, -".js".length);
+        expected.push(`/api/${route}`);
+      }
+    }
+  }
+  await visit(apiRoot);
+  expected.sort();
+  const actual = [...API_ROUTES.keys()].sort();
+  assert.deepEqual(actual, expected, "every API handler must be explicitly reachable, with no stale or duplicate route mapping");
+  for (const [route, modulePath] of API_ROUTES) {
+    assert.ok(route.startsWith("/api/"));
+    assert.ok(modulePath.startsWith("../functions/api/"));
+  }
+});
