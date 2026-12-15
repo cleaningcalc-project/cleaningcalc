@@ -81,12 +81,13 @@ test("all finance aggregates exclude reversed ledger entries while history retai
   const paymentQueries = db.batches[0];
   assert.equal(paymentQueries.length, 7, "summary, outstanding, history, balances, employee, reversal and order reports share one batch");
   const [summary, outstanding, history, balances, employeeReport, reversalReport, orderReport] = paymentQueries;
-  assert.match(summary.sql, /SUM\\(p\\.amount\\), 0\\) AS grossReceivedAmount/);
+  assert.ok(summary.sql.includes("SUM(p.amount), 0) AS grossReceivedAmount"));
   assert.match(summary.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
   assert.match(outstanding.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
   assert.match(history.sql, /r\.reason AS reversalReason[\s\S]*r\.reversed_at AS reversedAt/);
   assert.match(balances.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
   assert.match(employeeReport.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
+  assert.match(reversalReport.sql, /r\.reversed_at >= \? AND r\.reversed_at < \?/);
   assert.match(orderReport.sql, /CASE WHEN r\.id IS NULL THEN p\.amount ELSE 0 END/);
 });
 
