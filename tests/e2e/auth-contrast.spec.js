@@ -6,7 +6,7 @@ for (const width of [390, 1440]) {
   test("blue sign-in, registration and legible calculator labels at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     // The branch preview can lag behind CI. Render the exact HTML under review.
-    await page.route("**/api/**", route => route.fulfill({ json: { authenticated: false } }));
+    await page.route("**/api/**", route => route.fulfill({ status: 401, json: { authenticated: false } }));
     for (const file of ["auth.html", "index.html"]) {
       const target = new URL("/" + file, url).href;
       await page.route(target, route => route.fulfill({
