@@ -173,3 +173,35 @@ test("SQLite backup health check verifies freshness, integrity, permissions and 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("SQLite backup refuses a dangling symlink destination without writing through it", async () => {
+  const { writeFile, readFile, symlink } = await import("node:fs/promises");
+  const directory = await mkdtemp(resolve(tmpdir(), "cleaningcalc-backup-symlink-test-"));
+  const database = resolve(directory, "source.sqlite");
+  const outsideTarget = resolve(directory, "outside-target.sqlite");
+  const destination = resolve(directory, "backup.sqlite");
+  const env = { ...process.env, SQLITE_PATH: database };
+  const run = (script, args = []) => spawnSync(NODE, [script, ...args], {
+    cwd: ROOT,
+    env,
+    encoding: "utf8",
+  });
+
+  try {
+    const migrate = run("scripts/migrate-sqlite.mjs");
+    assert.equal(migrate.status, 0, migrate.stderr || migrate.stdout);
+    await writeFile(destination, ""); // replaced below with a dangling symlink
+    await (await import("node:fs/promises")).unlink(destination);
+    await symlink(outsideTarget, destination);
+
+    const backup = run("scripts/backup-sqlite.mjs", [destination]);
+    assert.notEqual(backup.status, 0);
+    assert.match(backup.stderr, /Refusing to overwrite existing backup|EEXIST/);
+    await assert.rejects(readFile(outsideTarget));
+    const linkInfo = await (await import("node:fs/promises")).lstat(destination);
+    assert.equal(linkInfo.isSymbolicLink(), true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
