@@ -1337,7 +1337,7 @@ async function loadFinance(){
   const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');
   details.append(title,meta);row.append(details);
   if(payment.reversalReason){const reversed=document.createElement('small');reversed.textContent='Аннулировано: '+payment.reversalReason;row.append(reversed);}
-  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await apiRequest('/api/payments/reverse',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason:reason.trim()})});toast('Платёж аннулирован, запись сохранена в аудите');try{await loadFinance();}catch(refreshError){toast('Аннулирование сохранено, но экран не обновился: '+refreshError.message);}}catch(error){toast('Не удалось подтвердить аннулирование: '+error.message);reverse.disabled=false;}});row.append(reverse);}
+  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await reversePayment(payment,reason.trim());toast('Платёж аннулирован, запись сохранена в аудите');try{await loadFinance();}catch(refreshError){toast('Аннулирование сохранено, но экран не обновился: '+refreshError.message);}}catch(error){toast('Не удалось подтвердить аннулирование: '+error.message);reverse.disabled=false;}});row.append(reverse);}
   list.append(row);
  });
  const employeeBox=$('employeeFinanceReport');employeeBox.innerHTML='';
@@ -1346,6 +1346,20 @@ async function loadFinance(){
  const orderBox=$('orderFinanceReport');orderBox.innerHTML='';
  if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
  (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
+}
+function reversalIdempotencyStorageKey(){return 'ck_pending_reversal_'+String(currentCompanyId||'');}
+async function reversePayment(payment,reason){
+ const storageKey=reversalIdempotencyStorageKey();
+ const fingerprint=JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason});
+ let pending={};
+ try{const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');if(stored&&typeof stored==='object'&&!Array.isArray(stored)&&stored.keys&&typeof stored.keys==='object'&&!Array.isArray(stored.keys))pending={...stored.keys};}catch{pending={};}
+ const idempotencyKey=typeof pending[fingerprint]==='string'?pending[fingerprint]:crypto.randomUUID();
+ pending[fingerprint]=idempotencyKey;
+ localStorage.setItem(storageKey,JSON.stringify({keys:pending}));
+ await apiRequest('/api/payments/reverse',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason,idempotencyKey})});
+ delete pending[fingerprint];
+ if(Object.keys(pending).length)localStorage.setItem(storageKey,JSON.stringify({keys:pending}));
+ else localStorage.removeItem(storageKey);
 }
 function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
 async function recordPayment(){
