@@ -64,7 +64,7 @@ SaaS-платформа для клининговых компаний: расч
 The release-candidate branch also contains an isolated Node.js 22 runtime prototype for a future Russian-hosted pilot:
 
 - `npm start` applies pending SQLite migrations and starts the allowlisted HTTP server.
-- `SQLITE_PATH` selects the local SQLite file; `HOST` defaults to `127.0.0.1`; `PORT` defaults to `3000`; `PUBLIC_ORIGIN` should be the canonical HTTPS origin behind a reverse proxy.
+- `SQLITE_PATH` selects the local SQLite file; `HOST` defaults to `127.0.0.1`; `PORT` defaults to `3000`; `PUBLIC_ORIGIN` must be the canonical HTTPS origin behind Nginx; keep Node bound to loopback. The Nginx example overwrites `X-Real-IP`/`CF-Connecting-IP`, and the Node adapter derives the rate-limit IP only from the loopback proxy peer.
 - `npm run db:backup` creates a consistent SQLite backup without overwriting an existing file.
 - `npm run db:verify-backup -- <backup.sqlite>` performs read-only integrity, foreign-key and schema checks.
 - `npm run check` now syntax-checks the Node server as well as Functions and scripts.
