@@ -99,6 +99,9 @@ test("owner can invite an employee and email contains a safely escaped company n
     assert.equal(insert.values[1], "company-1");
     assert.equal(insert.values[2], "staff@example.test");
     assert.equal(insert.values[3], "manager");
+    assert.ok(insert.sql.includes("actor_m.is_active = 1"));
+    assert.ok(insert.sql.includes("actor_m.role IN"));
+    assert.deepEqual(insert.values.slice(-3), ["company-1", "owner-1", "manager"]);
   } finally {
     globalThis.fetch = originalFetch;
   }
