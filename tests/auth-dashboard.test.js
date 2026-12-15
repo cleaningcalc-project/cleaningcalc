@@ -270,7 +270,7 @@ test("payment retry key is reused only for an identical payment intent", () => {
   const end = appHtml.indexOf("\nlet calendarWeekStart", start);
   const handler = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.ok(handler.includes("const paymentFingerprint=JSON.stringify({"));
+  assert.ok(handler.includes("const paymentFingerprint=JSON.stringify(intent)"));
   assert.ok(handler.includes("orderId:balance.orderId,amount"));
   assert.ok(handler.includes("paymentMethod:$('paymentMethod').value"));
   assert.ok(handler.includes("note:$('paymentNote').value.trim()"));
@@ -289,8 +289,6 @@ test("payment retries preserve other ambiguous intents and remove only the confi
   assert.ok(handler.includes("pendingPayments[stored.fingerprint]=stored.idempotencyKey"));
   assert.ok(handler.includes("delete pendingPayments[paymentFingerprint]"));
   assert.ok(handler.includes("if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}))"));
-  assert.ok(handler.includes("if(error?.status>=400&&error.status<500&&paymentFingerprint)"));
-  assert.ok(handler.includes("Keep the key for network/5xx failures"));
   assert.ok(!appHtml.includes("let pendingPaymentIdempotencyKey=null"));
 });
 
@@ -307,7 +305,6 @@ test("order creation reuses the saved calculation and idempotency key after an a
   assert.ok(handler.includes("localStorage.setItem(keyStorage,JSON.stringify(pending))"));
   assert.ok(handler.includes("calculationId:pending.calculationId"));
   assert.ok(handler.includes("idempotencyKey:pending.idempotencyKey"));
-  assert.ok(handler.includes("if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage)"));
   assert.ok(handler.includes("localStorage.removeItem(keyStorage)"));
   assert.ok(handler.includes("Заказ создан. Не удалось обновить список:"));
 });
@@ -431,4 +428,43 @@ test("order creation form is hidden from executors while their order workspace r
   assert.ok(permissions.includes("$('orderCreateCard').style.display=canCalculate?'':'none'"));
   assert.ok(permissions.includes("$('ordersTab').style.display=cloudMode?'':'none'"));
   assert.ok(permissions.includes("const canCalculate=['owner','administrator','manager'].includes(currentRole)"));
+});
+
+test("only a matching receipt clears the pending payment or reversal", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const storage = new Map(), sent = [];
+  const fields = { paymentOrder: { value: "ord" }, paymentAmount: { value: "50" },
+    paymentNote: { value: "" }, paymentMethod: { value: "cash" }, recordPayment: {}, paymentStatus: {} };
+  let reply;
+  const context = {
+    currentCompanyId: "company", financeBalances: [{ orderId: "ord", balanceAmount: 100 }],
+    $: key => fields[key], crypto, toast() {}, loadFinance() {},
+    localStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
+    apiRequest: async (_, options) => {
+      sent.push(JSON.parse(options.body).idempotencyKey);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    }
+  };
+  const start = appHtml.indexOf("function reversalIdempotencyStorageKey");
+  const end = appHtml.indexOf("\nlet calendarWeekStart", start);
+  assert.ok(start >= 0 && end > start);
+  runInNewContext(appHtml.slice(start, end), context);
+  for (const reverse of [false, true]) {
+    sent.length = 0;
+    const run = () => reverse ? context.reversePayment({ id: "p" }, "duplicate") : context.recordPayment();
+    for (reply of [{}, { ok: true, payment: { id: "p", orderId: "wrong", amount: 50, paymentMethod: "cash" },
+      reversal: { id: "r", paymentId: "wrong" } }, Object.assign(new Error("unconfirmed"), { status: 409 })]) {
+      if (reverse) await assert.rejects(run);
+      else await run();
+      assert.equal(storage.size, 1);
+      assert.equal(fields.paymentAmount.value, reverse ? "" : "50");
+    }
+    reply = { ok: true, payment: { id: "p", orderId: "ord", amount: 50, paymentMethod: "cash" },
+      reversal: { id: "r", paymentId: "p" } };
+    await run();
+    assert.equal(storage.size, 0);
+    assert.equal(sent.length, 4);
+    assert.equal(new Set(sent).size, 1);
+  }
 });
