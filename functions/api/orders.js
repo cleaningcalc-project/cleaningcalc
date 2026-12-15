@@ -247,8 +247,14 @@ export async function onRequestPatch({ request, env }) {
                WHERE p.company_id = o.company_id AND p.order_id = o.id
                  AND r.id IS NULL
             ), 0) AS activePaidAmount
-       FROM orders o WHERE o.id = ? AND o.company_id = ?`
-  ).bind(orderId, companyId).first();
+       FROM orders o
+      WHERE o.id = ? AND o.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1 AND actor_m.role = ?
+        )`
+  ).bind(orderId, companyId, auth.user.id, auth.role).first();
   if (!current) return json({ error: "order_not_found" }, 404);
 
   if (MANAGERS.has(auth.role) && ["completed", "cancelled"].includes(current.status) &&
