@@ -564,3 +564,26 @@ test("expired subscriptions cannot create orders through direct API calls", asyn
   assert.equal(db.batches.length, 0);
 });
 
+
+
+test("unknown membership roles cannot read the company order list", async () => {
+  const db = makeDb({ role: "unexpected-role" });
+  const response = await listOrders({
+    request: request("/api/orders?companyId=company-1"),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.calls.length, 0, "unknown roles must be rejected before order or payment data is queried");
+});
+
+test("unknown membership roles cannot inspect or modify an order", async () => {
+  const db = makeDb({ role: "unexpected-role" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "cancelled",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
+});
