@@ -73,7 +73,12 @@ for (const [label, handler, path, body] of handlers) {
       });
       assert.equal(response.status, 503);
       assert.deepEqual(await response.json(), { error: "email_origin_not_configured" });
-      if (label === "team invitation") {\n        assert.equal(databaseTouched, true, "authentication and rate-limit checks run before origin validation");\n        assert.equal(statements.some(item => item.sql.includes("INSERT INTO invitations")), false);\n      } else {\n        assert.equal(databaseTouched, false, "origin validation runs before database access");\n      }
+      if (label === "team invitation") {
+        assert.equal(databaseTouched, true, "authentication and rate-limit checks run before origin validation");
+        assert.equal(statements.some(item => item.sql.includes("INSERT INTO invitations")), false);
+      } else {
+        assert.equal(databaseTouched, false, "origin validation runs before database access");
+      }
     } finally {
       globalThis.fetch = originalFetch;
     }
