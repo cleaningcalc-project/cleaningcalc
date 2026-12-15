@@ -11,7 +11,7 @@ function db({role="manager",assignedTo="user-1",orderExists=true}={}){
   async first(){
    firstCalls.push({sql,values});
    if(sql.includes("FROM sessions s"))return USER;
-   if(sql.includes("FROM company_memberships")&&sql.includes("is_active = 1"))return {role};
+   if(sql.startsWith("SELECT role FROM company_memberships")&&sql.includes("is_active = 1"))return {role};
    if(sql.includes("FROM orders o"))return orderExists?{assignedTo}:null;
    return null;
   },
