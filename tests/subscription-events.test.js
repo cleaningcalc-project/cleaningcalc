@@ -14,15 +14,20 @@ const EVENT = {
   payloadHash: "a".repeat(64),
 };
 
-function makeDb({ subscription = { companyId: COMPANY, providerEventAt: 1_800_000_000, updatedAt: 1_800_000_200 }, insertChanges = 1, updateChanges = 1 } = {}) {
+function makeDb({ subscription = { companyId: COMPANY, providerEventAt: 1_800_000_000, updatedAt: 1_800_000_200 }, insertChanges = 1, updateChanges = 1, existingEvent = null } = {}) {
   const calls = [];
+  let firstCount = 0;
   const db = {
     calls,
     prepare(sql) {
       const statement = {
         sql, values: [],
         bind(...values) { this.values = values; return this; },
-        async first() { calls.push({ type: "first", sql, values: this.values }); return subscription; },
+        async first() {
+          calls.push({ type: "first", sql, values: this.values });
+          firstCount += 1;
+          return sql.includes("FROM subscription_events") ? existingEvent : subscription;
+        },
       };
       calls.push({ type: "prepare", sql });
       return statement;
@@ -50,10 +55,33 @@ test("verified renewal resolves company from provider subscription and updates p
   assert.deepEqual(batch.statements[0].values.slice(1, 4), ["testpay", "evt-100", COMPANY]);
 });
 
-test("duplicate provider event is acknowledged without applying a second update", async () => {
-  const db = makeDb({ insertChanges: 0 });
+test("identical provider event retry is acknowledged without applying a second update", async () => {
+  const db = makeDb({
+    insertChanges: 0,
+    existingEvent: {
+      companyId: COMPANY, eventType: EVENT.type, payloadHash: EVENT.payloadHash,
+    },
+  });
   const result = await applyVerifiedSubscriptionEvent(db, EVENT);
   assert.deepEqual(result, { ok: true, duplicate: true, applied: false });
+  assert.ok(db.calls.some(call => call.sql.includes("FROM subscription_events") && call.sql.includes("payload_hash")));
+});
+
+test("reusing a provider event ID with different signed content is rejected", async () => {
+  const db = makeDb({
+    insertChanges: 0,
+    existingEvent: {
+      companyId: COMPANY, eventType: EVENT.type, payloadHash: "b".repeat(64),
+    },
+  });
+  const result = await applyVerifiedSubscriptionEvent(db, EVENT);
+  assert.deepEqual(result, { ok: false, error: "event_id_conflict" });
+});
+
+test("duplicate event without a retrievable ledger row fails closed", async () => {
+  const db = makeDb({ insertChanges: 0 });
+  const result = await applyVerifiedSubscriptionEvent(db, EVENT);
+  assert.deepEqual(result, { ok: false, error: "event_record_unavailable" });
 });
 
 test("unknown provider subscription is rejected without inserting an event", async () => {
