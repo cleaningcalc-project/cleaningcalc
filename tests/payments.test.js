@@ -412,3 +412,48 @@ test("payment reversal rejects cross-origin requests before writing", async () =
   assert.equal(response.status, 403);
   assert.equal(db.batches.length, 0);
 });
+
+
+test("finance month rejects years that JavaScript Date.UTC silently remaps", async () => {
+  for (const month of ["0000-01", "0001-12", "0099-06"]) {
+    const db = makeDb();
+    const response = await onRequestGet({
+      request: request(`/api/payments?companyId=company-1&month=${month}`),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 400, month);
+    assert.equal(db.calls.some(call => call.sql.includes("FROM order_payments p")), false);
+  }
+});
+
+test("unknown membership roles cannot read finance, record payments or reverse payments", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const getDb = makeDb({ role: "unexpected-role" });
+  const get = await onRequestGet({
+    request: request("/api/payments?companyId=company-1"),
+    env: { DB: getDb },
+  });
+  assert.equal(get.status, 403);
+  assert.equal(getDb.calls.some(call => call.sql.includes("FROM order_payments p")), false);
+
+  const postDb = makeDb({ role: "unexpected-role" });
+  const post = await onRequestPost({
+    request: request("/api/payments", "POST", {
+      companyId: COMPANY, orderId: "order-1", amount: 100,
+      paymentMethod: "cash", idempotencyKey: "unknown-role-payment-123",
+    }),
+    env: { DB: postDb },
+  });
+  assert.equal(post.status, 403);
+  assert.equal(postDb.batches.length, 0);
+
+  const reverseDb = makeDb({ role: "unexpected-role" });
+  const reverse = await reversePayment({
+    request: request("/api/payments/reverse", "POST", {
+      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+    }),
+    env: { DB: reverseDb },
+  });
+  assert.equal(reverse.status, 403);
+  assert.equal(reverseDb.batches.length, 0);
+});
