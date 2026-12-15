@@ -586,3 +586,51 @@ test("payment reversal fails closed when the database does not confirm one inser
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
 });
+
+
+test("payment reversal retry returns the original reversal when the first response was lost", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb({
+    changes: 0,
+    existingPayment: { id: "reversal-1", reversedBy: USER.id, reason: "Duplicate payment" },
+  });
+  const response = await reversePayment({
+    request: request("/api/payments/reverse", "POST", {
+      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, replayed: true });
+  assert.match(db.batches[0][1].sql, /FROM order_payment_reversals/);
+});
+
+test("payment reversal retry with a different reason remains a conflict", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb({
+    changes: 0,
+    existingPayment: { id: "reversal-1", reversedBy: USER.id, reason: "Original reason" },
+  });
+  const response = await reversePayment({
+    request: request("/api/payments/reverse", "POST", {
+      companyId: COMPANY, paymentId: "payment-1", reason: "Different reason",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
+});
+
+test("payment reversal fails closed when insert metadata is missing", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb();
+  db.batch = async () => [{}, { results: [] }];
+  const response = await reversePayment({
+    request: request("/api/payments/reverse", "POST", {
+      companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "payment_reversal_write_unconfirmed" });
+});
