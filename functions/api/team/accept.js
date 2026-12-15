@@ -60,6 +60,22 @@ export async function onRequestPost({ request, env }) {
                  )
             )
           )
+          AND (
+            NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = invitations.company_id)
+            OR (SELECT p.max_active_seats FROM company_subscriptions s
+                  JOIN subscription_plans p ON p.id = s.plan_id
+                 WHERE s.company_id = invitations.company_id) IS NULL
+            OR (
+              (SELECT COUNT(*) FROM company_memberships
+                WHERE company_id = invitations.company_id AND is_active = 1) +
+              (SELECT COUNT(*) FROM invitations pending
+                WHERE pending.company_id = invitations.company_id
+                  AND pending.id != invitations.id
+                  AND pending.accepted_at IS NULL AND pending.expires_at > unixepoch())
+            ) < (SELECT p.max_active_seats FROM company_subscriptions s
+                   JOIN subscription_plans p ON p.id = s.plan_id
+                  WHERE s.company_id = invitations.company_id)
+          )
        ON CONFLICT(company_id, user_id) DO UPDATE SET
          role = excluded.role, is_active = 1
        -- A pending invitation must never overwrite the role of an active member.
