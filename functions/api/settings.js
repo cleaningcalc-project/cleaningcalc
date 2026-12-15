@@ -26,7 +26,14 @@ export async function onRequestGet({ request, env }) {
             s.rates_json AS rates, s.extras_json AS extras, s.valid_days AS validDays
        FROM companies c
        JOIN company_settings s ON s.company_id = c.id
-      WHERE c.id = ? LIMIT 1`
+      WHERE c.id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = c.id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
+      LIMIT 1`
   ).bind(companyId).first();
 
   if (!row) return json({ error: "company_not_found" }, 404);
