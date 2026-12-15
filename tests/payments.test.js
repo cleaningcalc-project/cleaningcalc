@@ -112,7 +112,7 @@ test("manager can record a payment with an atomic outstanding-balance condition"
   assert.match(db.batches[0][0].sql, /o\.status != 'cancelled'/);
   assert.match(db.batches[0][0].sql, /LEFT JOIN order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /r\.id IS NULL/);
-  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, COMPANY, USER.id, 5000]);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, USER.id, 5000]);
 });
 
 test("idempotent payment lookup rechecks active management membership", async () => {
@@ -129,7 +129,7 @@ test("idempotent payment lookup rechecks active management membership", async ()
   assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
   assert.match(lookup.sql, /actor_m\.is_active = 1/);
   assert.match(lookup.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
-  assert.deepEqual(lookup.boundValues(), [COMPANY, "payment-request-replay-123", COMPANY, USER.id]);
+  assert.deepEqual(lookup.boundValues(), [COMPANY, "payment-request-replay-123", USER.id]);
 });
 
 test("a newly inserted payment is not incorrectly reported as an idempotent replay", async () => {
