@@ -32,7 +32,7 @@ export async function onRequestPost({ request, env }) {
   const reversalId = crypto.randomUUID();
   const results = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO order_payment_reversals
+      `INSERT OR IGNORE INTO order_payment_reversals
          (id, company_id, payment_id, reversed_by, reason, idempotency_key)
        SELECT ?, p.company_id, p.id, ?, ?, ?
          FROM order_payments p
@@ -45,8 +45,7 @@ export async function onRequestPost({ request, env }) {
                        WHERE actor_membership.company_id = p.company_id
                          AND actor_membership.user_id = ? AND actor_membership.is_active = 1
                          AND actor_membership.role = ?)
-       ON CONFLICT(company_id, idempotency_key)
-         WHERE idempotency_key IS NOT NULL DO NOTHING`
+     `
     ).bind(reversalId, auth.user.id, reason, idempotencyKey, paymentId, companyId, auth.user.id, auth.role),
     env.DB.prepare(
       `SELECT id, payment_id AS paymentId, reversed_by AS reversedBy, reason
