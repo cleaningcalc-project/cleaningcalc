@@ -144,26 +144,49 @@ export async function onRequestPost({ request, env }) {
   }
 
   const statements = [];
-  if (customerId && !useExistingCustomer) {
+  const createsCustomer = Boolean(customerId && !useExistingCustomer);
+  if (createsCustomer) {
     statements.push(env.DB.prepare(
       "INSERT INTO customers (id, company_id, name, phone, city, created_by) VALUES (?, ?, ?, ?, ?, ?)"
     ).bind(customerId, companyId, client || null, phone || null, city || null, user.id));
   }
-  statements.push(env.DB.prepare(
-    `INSERT INTO calculations
-      (id, company_id, created_by, customer_id, cleaning_type, area, rooms, bathrooms,
-       windows_count, base_amount, extras_amount, adjustment_amount,
-       total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).bind(
+  const calculationInsert = createsCustomer
+    ? `INSERT INTO calculations
+        (id, company_id, created_by, customer_id, cleaning_type, area, rooms, bathrooms,
+         windows_count, base_amount, extras_amount, adjustment_amount,
+         total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE changes() = 1`
+    : `INSERT INTO calculations
+        (id, company_id, created_by, customer_id, cleaning_type, area, rooms, bathrooms,
+         windows_count, base_amount, extras_amount, adjustment_amount,
+         total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  statements.push(env.DB.prepare(calculationInsert).bind(
     calculationId, companyId, user.id, customerId, type, area, rooms, bathrooms,
     windowsCount, baseAmount, extrasAmount, adjustmentAmount,
     totalAmount, JSON.stringify({ extras: items }), client, phone, city
   ));
+  if (createsCustomer) {
+    // If the calculation INSERT is a no-op, remove the customer inserted just
+    // before it. D1 batch runs these statements transactionally and in order.
+    statements.push(env.DB.prepare(
+      `DELETE FROM customers
+        WHERE id = ? AND company_id = ?
+          AND NOT EXISTS (
+            SELECT 1 FROM calculations
+             WHERE company_id = ? AND customer_id = ?
+          )`
+    ).bind(customerId, companyId, companyId, customerId));
+  }
   const results = await env.DB.batch(statements);
-  if (!Array.isArray(results) || results.length < statements.length ||
-      statements.some((_, index) => !results[index]?.meta ||
-        Number(results[index].meta.changes) !== 1)) {
+  const writeIndexes = createsCustomer ? [0, 1] : [0];
+  const writesConfirmed = Array.isArray(results) && results.length === statements.length &&
+    writeIndexes.every(index => results[index]?.meta &&
+      Number(results[index].meta.changes) === 1);
+  const cleanupConfirmed = !createsCustomer ||
+    (results[2]?.meta && Number(results[2].meta.changes) === 0);
+  if (!writesConfirmed || !cleanupConfirmed) {
     return json({ error: "calculation_write_unconfirmed" }, 409);
   }
 
