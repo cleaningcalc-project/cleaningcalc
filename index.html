@@ -1327,7 +1327,7 @@ async function loadFinance(){
  if(requestId!==financeLoadRequest)return;
  $('financeReceived').textContent=rub(data.summary?.grossReceivedAmount||0);
  $('financeReversed').textContent=rub(data.summary?.reversedAmount||0);
- $('financeNet').textContent=rub(data.summary?.netCashFlowAmount||0);
+ $('financeNet').textContent=rub(data.summary?.netReceiptsAfterReversals||0);
  $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
  $('financeCounts').textContent='Активных платежей по датам поступления: '+(data.summary?.paymentCount||0)+' · Аннулирований за месяц: '+(data.summary?.reversalCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
  financeBalances=data.balances||[];
