@@ -34,18 +34,20 @@ function request(path) {
   });
 }
 
-test("manager can list active executors only for the selected company", async () => {
-  const db = makeDb();
-  const response = await listAssignees({
-    request: request("/api/orders/assignees?companyId=company-1"),
-    env: { DB: db },
-  });
-  assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).executors, [{ userId: "executor-1", fullName: "Executor", email: "executor@example.test" }]);
-  assert.deepEqual(db.calls[0].values, [COMPANY]);
-  assert.match(db.calls[0].sql, /m\.company_id = \?/);
-  assert.match(db.calls[0].sql, /m\.is_active = 1/);
-  assert.match(db.calls[0].sql, /m\.role = 'executor'/);
+test("owner, administrator and manager can list active executors for their company", async () => {
+  for (const role of ["owner", "administrator", "manager"]) {
+    const db = makeDb({ role });
+    const response = await listAssignees({
+      request: request("/api/orders/assignees?companyId=company-1"),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 200, role);
+    assert.deepEqual((await response.json()).executors, [{ userId: "executor-1", fullName: "Executor", email: "executor@example.test" }]);
+    assert.deepEqual(db.calls[0].values, [COMPANY]);
+    assert.match(db.calls[0].sql, /m\.company_id = \?/);
+    assert.match(db.calls[0].sql, /m\.is_active = 1/);
+    assert.match(db.calls[0].sql, /m\.role = 'executor'/);
+  }
 });
 
 test("executors cannot retrieve the assignment roster", async () => {
