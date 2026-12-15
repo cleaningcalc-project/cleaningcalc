@@ -71,7 +71,9 @@ if (!dumpPath) {
     const inserts = [];
     let skippedMigrationRows = 0;
     for (const statement of splitStatements(sqlDump)) {
-      const match = /^INSERT\s+INTO\s+(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*))\b/i.exec(statement);
+      const normalized = statement.replace(/^(?:(?:--[^\\n]*\\n)|(?:\\/\\*[\\s\\S]*?\\*\\/)\\s*)*/, "").trim();
+      if (/^(?:PRAGMA\\s+foreign_keys\\s*=\\s*(?:ON|OFF)|BEGIN(?:\\s+TRANSACTION)?|COMMIT|END(?:\\s+TRANSACTION)?)$/i.test(normalized)) continue;
+      const match = /^INSERT\\s+INTO\\s+(?:"([^"]+)"|`([^`]+)`|\\[([^\\]]+)\\]|([A-Za-z_][A-Za-z0-9_]*))(?![A-Za-z0-9_])/i.exec(normalized);
       if (!match) throw new Error("D1 data export contains a non-INSERT statement; refusing to execute untrusted SQL");
       const table = match.slice(1).find(Boolean);
       if (table === "d1_migrations") { skippedMigrationRows += 1; continue; }
