@@ -123,6 +123,12 @@ test("owner can save company settings and the API writes settings atomically", a
   assert.equal(db.batches[0].length, 2);
   assert.match(db.batches[0][0].sql, /UPDATE company_settings/);
   assert.match(db.batches[0][1].sql, /UPDATE companies/);
+  for (const statement of db.batches[0]) {
+    assert.match(statement.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
+    assert.match(statement.sql, /actor_m\.is_active = 1/);
+    assert.match(statement.sql, /actor_m\.role IN \('owner', 'administrator'\)/);
+    assert.equal(statement.values.at(-1), USER.id, "actor id is rechecked in the write statement");
+  }
 });
 
 test("managers and executors cannot change company settings", async () => {
@@ -147,7 +153,7 @@ test("partial company profile updates preserve omitted city and phone fields", a
   const companyUpdate = db.batches[0][1];
   assert.match(companyUpdate.sql, /city = CASE WHEN \? = 1 THEN \? ELSE city END/);
   assert.match(companyUpdate.sql, /phone = CASE WHEN \? = 1 THEN \? ELSE phone END/);
-  assert.deepEqual(companyUpdate.values, ["Renamed company", 0, null, 0, null, COMPANY]);
+  assert.deepEqual(companyUpdate.values, ["Renamed company", 0, null, 0, null, COMPANY, USER.id]);
 });
 
 test("company profile fields can still be explicitly cleared", async () => {
@@ -158,7 +164,7 @@ test("company profile fields can still be explicitly cleared", async () => {
   });
   assert.equal(response.status, 200);
   const companyUpdate = db.batches[0][1];
-  assert.deepEqual(companyUpdate.values, ["Renamed company", 1, null, 1, null, COMPANY]);
+  assert.deepEqual(companyUpdate.values, ["Renamed company", 1, null, 1, null, COMPANY, USER.id]);
 });
 
 test("settings writes reject requests without a same-origin header", async () => {
@@ -184,5 +190,5 @@ test("partial company profile updates can change city or phone without resending
   const companyUpdate = db.batches[0][1];
   assert.match(companyUpdate.sql, /SET city = CASE WHEN \? = 1 THEN \? ELSE city END/);
   assert.match(companyUpdate.sql, /phone = CASE WHEN \? = 1 THEN \? ELSE phone END/);
-  assert.deepEqual(companyUpdate.values, [1, "Пушкин", 0, null, COMPANY]);
+  assert.deepEqual(companyUpdate.values, [1, "Пушкин", 0, null, COMPANY, USER.id]);
 });
