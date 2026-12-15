@@ -127,7 +127,7 @@ test("idempotent payment lookup rechecks active management membership", async ()
   assert.equal(response.status, 200);
   const lookup = db.batches[0][1];
   assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
-  assert.match(lookup.sql, /actor_membership.is_active = 1/);
+  assert.match(lookup.sql, /actor_m\.is_active = 1/);
   assert.match(lookup.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(lookup.boundValues(), [COMPANY, "payment-request-replay-123", COMPANY, USER.id]);
 });
@@ -200,7 +200,7 @@ test("payment insertion rechecks active management membership in the atomic writ
   assert.equal(response.status, 201);
   const insert = db.batches[0][0];
   assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
-  assert.match(insert.sql, /actor_membership.is_active = 1/);
+  assert.match(insert.sql, /actor_m\.is_active = 1/);
   assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(insert.boundValues().slice(-3), [COMPANY, USER.id, 5000]);
 });
