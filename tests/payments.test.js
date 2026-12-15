@@ -63,7 +63,7 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(db.batches[0].length, 6);
   assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600, USER.id]);
   assert.match(db.batches[0][1].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY]);
+  assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY, USER.id]);
 });
 
 test("all finance aggregates exclude reversed ledger entries while history retains audit rows", async () => {
