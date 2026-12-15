@@ -109,7 +109,23 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
 
   const results = await db.batch(statements);
   const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
-  if (!inserted) return { ok: true, duplicate: true, applied: false };
+  if (!inserted) {
+    // A provider event ID is immutable. A retry must match the original
+    // normalized event type and payload digest; never silently acknowledge
+    // reuse of the same ID for different signed content.
+    const existing = await db.prepare(
+      `SELECT company_id AS companyId, event_type AS eventType,
+              payload_hash AS payloadHash
+         FROM subscription_events
+        WHERE provider = ? AND provider_event_id = ? LIMIT 1`
+    ).bind(event.provider, event.providerEventId).first();
+    if (!existing) return { ok: false, error: "event_record_unavailable" };
+    const sameEvent = existing.companyId === subscription.companyId &&
+      existing.eventType === event.type &&
+      String(existing.payloadHash || "").toLowerCase() === event.payloadHash.toLowerCase();
+    if (!sameEvent) return { ok: false, error: "event_id_conflict" };
+    return { ok: true, duplicate: true, applied: false };
+  }
   const applied = transition !== undefined && !stale &&
     Number(results?.[1]?.meta?.changes || 0) === 1;
   return { ok: true, duplicate: false, applied, ignored: !applied };
