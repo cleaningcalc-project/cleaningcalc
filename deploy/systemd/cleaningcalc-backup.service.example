@@ -11,6 +11,7 @@ WorkingDirectory=/opt/cleaningcalc
 EnvironmentFile=/etc/cleaningcalc/cleaningcalc.env
 Environment=SQLITE_BACKUP_DIR=/var/backups/cleaningcalc
 ExecStart=/usr/bin/npm run db:backup
+ExecStartPost=/usr/bin/npm run db:check-backup-health
 ExecStartPost=/usr/bin/npm run db:prune-backups -- --apply --keep 14
 UMask=0077
 NoNewPrivileges=true
