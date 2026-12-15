@@ -82,9 +82,12 @@ export async function onRequestPost({ request, env }) {
   if (!validProfile(name, phone, city)) return json({ error: "invalid_customer" }, 400);
 
   const id = crypto.randomUUID();
-  await env.DB.prepare(
+  const inserted = await env.DB.prepare(
     "INSERT INTO customers (id, company_id, name, phone, city, created_by) VALUES (?, ?, ?, ?, ?, ?)"
   ).bind(id, companyId, name, phone, city, access.user.id).run();
+  if (!inserted?.meta || Number(inserted.meta.changes) !== 1) {
+    return json({ error: "customer_write_unconfirmed" }, 409);
+  }
 
   return json({ ok: true, customer: { id, name, phone, city } }, 201);
 }
