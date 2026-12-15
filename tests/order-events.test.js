@@ -61,3 +61,20 @@ test("order history resolves executor ids to names and returns readable event va
  assert.match(database.calls[0].sql,/oldLabel/);
  assert.match(database.calls[0].sql,/newLabel/);
 });
+
+test("order history requires an authenticated session and active company membership",async()=>{
+ const unauthenticated={prepare(sql){const stmt={bind(){return stmt;},async first(){return null;},async all(){assert.fail("history query must not run");}};return stmt;}};
+ const noMembership={prepare(sql){const stmt={bind(){return stmt;},async first(){if(sql.includes("FROM sessions s"))return USER;return null;},async all(){assert.fail("history query must not run");}};return stmt;}};
+ const request=req("/api/orders/events?companyId=company-1&orderId=order-1");
+ const unauth=await onRequestGet({request,env:{DB:unauthenticated}});
+ assert.equal(unauth.status,401);
+ const forbidden=await onRequestGet({request,env:{DB:noMembership}});
+ assert.equal(forbidden.status,403);
+});
+
+test("order history requires both company and order identifiers",async()=>{
+ for(const query of ["orderId=order-1","companyId=company-1",""]) {
+  const response=await onRequestGet({request:req("/api/orders/events?"+query),env:{DB:db()}});
+  assert.equal(response.status,400,query);
+ }
+});
