@@ -5,8 +5,10 @@ import { onRequestPost as invite } from "../functions/api/team/invitations.js";
 
 function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation = null, raceAtInsert = false, company = { name: 'Clean <Team> "A"' }, failInsert = false, subscription = null, seatUsage = 0 } = {}) {
   const writes = [];
+  const rateLimitBuckets = [];
   return {
     writes,
+    rateLimitBuckets,
     prepare(sql) {
       let values = [];
       const statement = {
@@ -29,6 +31,7 @@ function makeDb({ actorRole = "owner", existingMember = null, pendingInvitation 
         },
         async run() {
           writes.push({ sql, values });
+          if (sql.includes("INSERT INTO auth_rate_limits")) rateLimitBuckets.push(values[0]);
           if (failInsert && sql.includes("INSERT INTO invitations")) throw new Error("duplicate");
           if (raceAtInsert && sql.includes("INSERT INTO invitations")) return { success: true, meta: { changes: 0 } };
           return { success: true, meta: { changes: 1 } };
@@ -72,6 +75,8 @@ test("owner can invite an employee and email contains a safely escaped company n
       },
     });
     assert.equal(response.status, 201);
+    assert.equal(db.rateLimitBuckets.length, 2, "invitation creation must have both IP and actor-account limits");
+    assert.notEqual(db.rateLimitBuckets[0], db.rateLimitBuckets[1]);
     assert.equal(sent.url, "https://api.resend.com/emails");
     assert.deepEqual(sent.body.to, ["staff@example.test"]);
     assert.equal(sent.authorization, "Bearer test-key");
