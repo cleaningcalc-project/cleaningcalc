@@ -87,7 +87,7 @@ test("Node HTTP adapter rejects malformed percent-encoding without an internal e
 
 
 test("Node HTTP adapter derives distinct rate-limit client IPs from the loopback reverse proxy", async () => {
-  await withServer(async base => {
+  await withServer(async (base, db) => {
     for (const ip of ["192.0.2.10", "192.0.2.11"]) {
       const response = await fetch(`${base}/api/auth/login`, {
         method: "POST",
