@@ -77,3 +77,38 @@ test("changing an executor to a manager returns their active orders to the queue
  assert.ok(db.calls.some(call=>call.sql.includes("UPDATE orders SET assigned_to = NULL")));
  assert.ok(db.calls.some(call=>call.sql.includes("UPDATE company_memberships SET role")));
 });
+
+test("manager cannot change roles or deactivate company members", async () => {
+  for (const action of [
+    { action: "change_role", userId: "worker-1", role: "executor" },
+    { action: "deactivate_member", userId: "worker-1" },
+    { action: "cancel_invitation", invitationId: "invite-1" },
+  ]) {
+    const db = makeDb({ actorRole: "manager" });
+    const response = await onRequestPost({
+      request: req(action),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 403, action.action);
+    assert.equal(db.calls.some(call => /^(UPDATE company_memberships|DELETE FROM invitations|DELETE FROM users)/.test(call.sql)), false);
+  }
+});
+
+test("administrator may promote an executor to manager but cannot grant owner privileges", async () => {
+  const db = makeDb({ actorRole: "administrator", targetRole: "executor" });
+  const allowed = await onRequestPost({
+    request: req({ action: "change_role", userId: "worker-1", role: "manager" }),
+    env: { DB: db },
+  });
+  assert.equal(allowed.status, 200);
+  assert.match(db.calls.at(-1).sql, /UPDATE company_memberships SET role/);
+
+  const deniedDb = makeDb({ actorRole: "administrator", targetRole: "manager" });
+  const denied = await onRequestPost({
+    request: req({ action: "change_role", userId: "worker-1", role: "owner" }),
+    env: { DB: deniedDb },
+  });
+  assert.equal(denied.status, 400);
+  assert.equal(deniedDb.calls.some(call => call.sql.includes("UPDATE company_memberships SET role")), false);
+});
+
