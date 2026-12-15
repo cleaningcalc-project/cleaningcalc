@@ -8,7 +8,7 @@ async function access(request, env, companyId) {
     "SELECT role FROM company_memberships WHERE company_id = ? AND user_id = ? AND is_active = 1 LIMIT 1"
   ).bind(companyId, user.id).first();
   if (!member || !MANAGERS.has(member.role)) return { response: json({ error: "forbidden" }, 403) };
-  return { user };
+  return { user, role: member.role };
 }
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
@@ -41,9 +41,13 @@ export async function onRequestPost({ request, env }) {
             SELECT 1 FROM order_payment_reversals r
              WHERE r.company_id = p.company_id AND r.payment_id = p.id
           )
+          AND EXISTS (SELECT 1 FROM company_memberships actor_membership
+                       WHERE actor_membership.company_id = p.company_id
+                         AND actor_membership.user_id = ? AND actor_membership.is_active = 1
+                         AND actor_membership.role = ?)
        ON CONFLICT(company_id, idempotency_key)
          WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(reversalId, auth.user.id, reason, idempotencyKey, paymentId, companyId),
+    ).bind(reversalId, auth.user.id, reason, idempotencyKey, paymentId, companyId, auth.user.id, auth.role),
     env.DB.prepare(
       `SELECT id, payment_id AS paymentId, reversed_by AS reversedBy, reason
          FROM order_payment_reversals
