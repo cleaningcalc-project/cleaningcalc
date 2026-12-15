@@ -22,9 +22,15 @@ export async function onRequestGet({ request, env }) {
             processed_at AS processedAt
        FROM subscription_events
       WHERE company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = subscription_events.company_id
+             AND actor_m.user_id = ? AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator')
+        )
       ORDER BY received_at DESC, id DESC
       LIMIT 50`
-  ).bind(companyId).all();
+  ).bind(companyId, user.id).all();
 
   return json({ events: (result.results || []).map(event => ({
     eventType: event.eventType,
