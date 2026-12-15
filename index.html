@@ -991,10 +991,13 @@ button:disabled,.btn:disabled{
 <h2>Финансы компании</h2><p class="sub">Учёт поступивших оплат по заказам и контроль задолженности.</p>
 <div class="field" style="max-width:240px"><label for="financeMonth">Месяц отчёта</label><input id="financeMonth" type="month"></div>
 <div class="grid2" style="margin-top:14px">
- <div class="record"><div><small>Получено за месяц</small><h2 id="financeReceived">—</h2></div></div>
+ <div class="record"><div><small>Валовые поступления за месяц</small><h2 id="financeReceived">—</h2></div></div>
+ <div class="record"><div><small>Аннулирования за месяц</small><h2 id="financeReversed">—</h2></div></div>
+ <div class="record"><div><small>Поступления за вычетом аннулирований</small><h2 id="financeNet">—</h2></div></div>
  <div class="record"><div><small>Остаток к получению по заказам</small><h2 id="financeOutstanding">—</h2></div></div>
 </div>
 <p class="note" id="financeCounts" aria-live="polite"></p>
+<p class="note">Аннулирование корректирует запись об оплате и расчёт задолженности; оно само по себе не подтверждает фактический возврат денег клиенту.</p>
 </div>
 <div class="card">
 <h2>Зарегистрировать оплату</h2><p class="sub">Можно вносить предоплату и несколько платежей по одному заказу.</p>
@@ -1007,8 +1010,8 @@ button:disabled,.btn:disabled{
 <button class="btn" id="recordPayment">Записать оплату</button><p class="success" id="paymentStatus" aria-live="polite"></p>
 </div>
 <div class="card"><h2>Поступления за выбранный месяц</h2><div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
-<div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
-<div class="card"><h2>Оплаты и задолженность по заказам</h2><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+<div class="card"><h2>Действующие поступления по сотрудникам</h2><p class="sub">Суммы за выбранный месяц с учётом всех последующих аннулирований этих платежей.</p><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+<div class="card"><h2>Текущие оплаты и задолженность по заказам</h2><p class="sub">Остатки пересчитываются по действующим (неаннулированным) оплатам на момент просмотра отчёта.</p><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 </section>
 
 <section class="page" id="history">
@@ -1323,9 +1326,11 @@ async function loadFinance(){
  const data=await apiRequest('/api/payments'+query);
  // Month changes and payment refreshes can overlap; only the newest report may render.
  if(requestId!==financeLoadRequest)return;
- $('financeReceived').textContent=rub(data.summary?.receivedAmount||0);
+ $('financeReceived').textContent=rub(data.summary?.grossReceivedAmount||0);
+ $('financeReversed').textContent=rub(data.summary?.reversedAmount||0);
+ $('financeNet').textContent=rub(data.summary?.netReceiptsAfterReversals||0);
  $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
- $('financeCounts').textContent='Платежей за месяц: '+(data.summary?.paymentCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
+ $('financeCounts').textContent='Записей об оплате по дате поступления: '+(data.summary?.paymentCount||0)+' · Аннулирований за месяц: '+(data.summary?.reversalCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
  financeBalances=data.balances||[];
  const select=$('paymentOrder');select.innerHTML='<option value="">Выберите заказ</option>';
  financeBalances.forEach(item=>{const option=document.createElement('option');option.value=item.orderId;option.textContent=(item.customerName||'Без клиента')+' · остаток '+rub(item.balanceAmount);select.append(option);});
