@@ -18,8 +18,8 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
   if (!db) return { ok: false, error: "database_unavailable" };
   if (!event || typeof event !== "object" ||
       typeof event.provider !== "string" || !/^[a-z0-9_-]{2,40}$/i.test(event.provider) ||
-      typeof event.providerEventId !== "string" || event.providerEventId.length < 1 ||
-      event.providerEventId.length > 200 ||
+      typeof event.providerEventId !== "string" ||
+      !/^[\\x21-\\x7e]{1,200}$/.test(event.providerEventId) ||
       typeof event.providerSubscriptionId !== "string" ||
       event.providerSubscriptionId.length < 1 || event.providerSubscriptionId.length > 200 ||
       !isInteger(event.occurredAt) || !isHexDigest(event.payloadHash) ||
