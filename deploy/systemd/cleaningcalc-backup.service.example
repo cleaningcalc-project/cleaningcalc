@@ -1,0 +1,20 @@
+[Unit]
+Description=КлинингКальк SQLite backup and retention
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cleaningcalc
+Group=cleaningcalc
+WorkingDirectory=/opt/cleaningcalc
+EnvironmentFile=/etc/cleaningcalc/cleaningcalc.env
+Environment=SQLITE_BACKUP_DIR=/var/backups/cleaningcalc
+ExecStart=/usr/bin/npm run db:backup
+ExecStartPost=/usr/bin/npm run db:prune-backups -- --apply --keep 14
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cleaningcalc /var/backups/cleaningcalc
