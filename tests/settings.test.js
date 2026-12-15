@@ -20,6 +20,7 @@ function makeDb({ rates = '{"regular":90}', extras = '{"windows":350}', role = "
         values,
         bind(...args) { values = args; statement.values = args; return statement; },
         async first() {
+          calls.push({ sql, values });
           if (sql.includes("FROM sessions s")) return USER;
           if (sql.includes("FROM company_memberships")) return values[0] === USER.id && values[1] === COMPANY ? { role } : null;
           if (sql.includes("FROM companies c")) return {
@@ -46,6 +47,11 @@ test("settings endpoint returns valid company rates and extras", async () => {
   const body = await response.json();
   assert.equal(body.settings.rates.regular, 90);
   assert.equal(body.settings.extras.windows, 350);
+  const companyRead = db.calls.find(call => call.sql.includes("FROM companies c"));
+  assert.ok(companyRead);
+  assert.match(companyRead.sql, /actor_m\\.is_active = 1/);
+  assert.match(companyRead.sql, /actor_m\\.role IN \\('owner', 'administrator', 'manager'\\)/);
+  assert.deepEqual(companyRead.values, [COMPANY, USER.id]);
 });
 
 test("executors cannot read company pricing settings", async () => {
