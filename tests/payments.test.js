@@ -127,7 +127,7 @@ test("idempotent payment lookup rechecks active management membership", async ()
   assert.equal(response.status, 200);
   const lookup = db.batches[0][1];
   assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
-  assert.match(lookup.sql, /actor_m\.is_active = 1/);
+  assert.match(lookup.sql, /actor_membership.is_active = 1/);
   assert.match(lookup.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(lookup.boundValues(), [COMPANY, "payment-request-replay-123", COMPANY, USER.id]);
 });
@@ -200,7 +200,7 @@ test("payment insertion rechecks active management membership in the atomic writ
   assert.equal(response.status, 201);
   const insert = db.batches[0][0];
   assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
-  assert.match(insert.sql, /actor_m\.is_active = 1/);
+  assert.match(insert.sql, /actor_membership.is_active = 1/);
   assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(insert.boundValues().slice(-3), [COMPANY, USER.id, 5000]);
 });
@@ -322,7 +322,7 @@ test("payment reversal rechecks active management membership in its atomic inser
   assert.equal(response.status, 201);
   const insert = db.batches[0][0];
   assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
-  assert.match(insert.sql, /actor_m\.is_active = 1/);
+  assert.match(insert.sql, /actor_membership.is_active = 1/);
   assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(insert.boundValues().slice(-2), [COMPANY, USER.id]);
 });
@@ -470,7 +470,7 @@ test("finance query rejects malformed company, order and month inputs", async ()
 
 test("payment reversal rejects missing database, unauthenticated users and inactive memberships", async () => {
   const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
-  const payload = { companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment" };
+  const payload = { companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment", idempotencyKey: "reversal-request-123456" };
   const unavailable = await reversePayment({
     request: request("/api/payments/reverse", "POST", payload),
     env: {},
