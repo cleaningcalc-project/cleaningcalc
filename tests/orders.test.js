@@ -485,7 +485,7 @@ test("executor status changes recheck active executor membership inside the upda
   const update = db.batches[0][0];
   assert.match(update.sql, /actor_m\.is_active = 1/);
   assert.match(update.sql, /actor_m\.role = 'executor'/);
-  assert.deepEqual(update.boundValues(), ["completed", "order-1", COMPANY, "in_progress", USER.id]);
+  assert.deepEqual(update.boundValues(), ["completed", "order-1", COMPANY, "in_progress", USER.id, USER.id]);
 });
 
 test("manager cannot cancel an order while active payments remain", async () => {
@@ -556,7 +556,7 @@ test("client cannot override the server total when creating an order from a save
     env: { DB: db },
   });
   assert.equal(response.status, 201);
-  assert.equal(db.batches[0][0].boundValues().at(-2), 12500);
+  assert.equal(db.batches[0][0].boundValues()[8], 12500);
 });
 
 test("executor order list omits payment totals and payment status in SQL projection", async () => {
