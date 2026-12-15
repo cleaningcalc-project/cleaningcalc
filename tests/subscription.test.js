@@ -110,3 +110,23 @@ test("subscription overview rejects a company without active membership", async 
  const response=await getSubscription({request:request("another-company"),env:{DB:db}});
  assert.equal(response.status,403);
 });
+
+
+test("subscription and usage reads revalidate active billing membership in SQL", async () => {
+  const db = makeDb();
+  const response = await getSubscription({ request: request("company-a"), env: { DB: db } });
+  assert.equal(response.status, 200);
+
+  const subscriptionRead = db.calls.find(call => call.sql.includes("FROM company_subscriptions s"));
+  const usageRead = db.calls.find(call => call.sql.includes("AS activeSeats"));
+  assert.ok(subscriptionRead);
+  assert.ok(usageRead);
+  for (const call of [subscriptionRead, usageRead]) {
+    assert.match(call.sql, /EXISTS\s*\(\s*SELECT 1 FROM company_memberships actor_m/);
+    assert.match(call.sql, /actor_m\.is_active = 1/);
+    assert.match(call.sql, /actor_m\.role IN \('owner', 'administrator'\)/);
+    assert.equal(call.values.at(-1), USER.id);
+  }
+  assert.deepEqual(subscriptionRead.values, ["company-a", USER.id]);
+  assert.deepEqual(usageRead.values, ["company-a", "company-a", "company-a", 0, "company-a", USER.id]);
+});
