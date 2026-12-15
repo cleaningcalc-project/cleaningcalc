@@ -99,10 +99,16 @@ export class SqliteD1Database {
         const columns = prepared.columns();
         if (columns.length > 0) {
           const rows = prepared.all(...statement.values).map(plainRow);
+          const isReturningWrite = /^(?:INSERT|UPDATE|DELETE|REPLACE)\\b/i.test(
+            statement.sql.trimStart().replace(/^(?:--[^\\n]*\\n|\\/\\*[\\s\\S]*?\\*\\/\\s*)+/, "")
+          ) && /\\bRETURNING\\b/i.test(statement.sql);
+          const writeMeta = isReturningWrite
+            ? this.connection.prepare("SELECT changes() AS changes, last_insert_rowid() AS lastInsertRowid").get()
+            : {};
           return {
             success: true,
             results: rows,
-            meta: { ...resultMeta(), rows_read: rows.length },
+            meta: { ...resultMeta(writeMeta), rows_read: rows.length },
           };
         }
         const result = prepared.run(...statement.values);
