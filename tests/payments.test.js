@@ -59,9 +59,11 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(body.summary.receivedAmount, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
-  assert.deepEqual(db.calls[2].values, [COMPANY, 1796083200, 1798761600]);
-  assert.match(db.calls[3].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.calls[3].values, [COMPANY, COMPANY]);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 6);
+  assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600]);
+  assert.match(db.batches[0][1].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
+  assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY]);
 });
 
 test("all finance aggregates exclude reversed ledger entries while history retains audit rows", async () => {
@@ -71,8 +73,8 @@ test("all finance aggregates exclude reversed ledger entries while history retai
     env: { DB: db },
   });
   assert.equal(response.status, 200);
-  const paymentQueries = db.calls.filter(call => call.sql.includes("order_payments"));
-  assert.ok(paymentQueries.length >= 5, "summary, outstanding, history, balances and reports are queried");
+  const paymentQueries = db.batches[0];
+  assert.equal(paymentQueries.length, 6, "summary, outstanding, history, balances and reports share one batch");
   const [summary, outstanding, history, balances, employeeReport, orderReport] = paymentQueries;
   assert.match(summary.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
   assert.match(outstanding.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
