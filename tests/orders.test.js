@@ -360,6 +360,21 @@ test("schedule update is conditional on the order remaining open and assigned as
   assert.match(db.batches[0][0].sql, /AND status = \? AND assigned_to IS \?$/);
 });
 
+test("order detail update fails closed when the database omits change metadata", async () => {
+  const db = makeDb({
+    role: "manager",
+    order: { id: "order-1", status: "assigned", assignedTo: USER.id },
+    batchResults: [{} , {}],
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", { companyId: COMPANY, orderId: "order-1", notes: "Updated" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "order_changed_concurrently" });
+  assert.equal(db.batches.length, 1);
+});
+
 test("details update is conditional on the order remaining open and assigned as read", async () => {
   const db = makeDb({
     role: "manager",
