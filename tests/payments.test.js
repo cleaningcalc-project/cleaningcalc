@@ -126,9 +126,9 @@ test("idempotent payment lookup rechecks active management membership", async ()
   }), env: { DB: db } });
   assert.equal(response.status, 200);
   const lookup = db.batches[0][1];
-  assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_membership/);
-  assert.match(lookup.sql, /actor_membership\.is_active = 1/);
-  assert.match(lookup.sql, /actor_membership\.role = \?/);
+  assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
+  assert.match(lookup.sql, /actor_m\.is_active = 1/);
+  assert.match(lookup.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.deepEqual(lookup.boundValues(), [COMPANY, "payment-request-replay-123", COMPANY, USER.id]);
 });
 
@@ -508,7 +508,7 @@ test("payment reversal validates identifiers and reason before writing", async (
     { companyId: "", paymentId: "payment-1", reason: "Valid reason", idempotencyKey: "reversal-request-123456" },
     { companyId: COMPANY, paymentId: "x".repeat(65), reason: "Valid reason", idempotencyKey: "reversal-request-123456" },
     { companyId: COMPANY, paymentId: "payment-1", reason: "  ", idempotencyKey: "reversal-request-123456" },
-    { companyId: COMPANY, paymentId: "payment-1", reason: "x", idempotencyKey: "reversal-request-123456".repeat(501) },
+    { companyId: COMPANY, paymentId: "payment-1", reason: "x".repeat(501), idempotencyKey: "reversal-request-123456" },
   ]) {
     const db = makeDb();
     const response = await reversePayment({
