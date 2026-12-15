@@ -50,9 +50,13 @@ export async function onRequestPost({ request, env }) {
     ).bind(reversalId, auth.user.id, reason, idempotencyKey, paymentId, companyId, auth.user.id, auth.role),
     env.DB.prepare(
       `SELECT id, payment_id AS paymentId, reversed_by AS reversedBy, reason
-         FROM order_payment_reversals
-        WHERE company_id = ? AND idempotency_key = ? LIMIT 1`
-    ).bind(companyId, idempotencyKey),
+         FROM order_payment_reversals r
+        WHERE r.company_id = ? AND r.idempotency_key = ?
+          AND EXISTS (SELECT 1 FROM company_memberships actor_membership
+                       WHERE actor_membership.company_id = r.company_id
+                         AND actor_membership.user_id = ? AND actor_membership.is_active = 1
+                         AND actor_membership.role = ?) LIMIT 1`
+    ).bind(companyId, idempotencyKey, auth.user.id, auth.role),
   ]);
   const reversal = results?.[1]?.results?.[0] || results?.[1]?.[0] || null;
   const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
