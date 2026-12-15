@@ -79,7 +79,7 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
           )
           AND EXISTS (
             SELECT 1 FROM subscription_events
-             WHERE provider = ? AND provider_event_id = ? AND processing_status = 'received'
+             WHERE id = ? AND provider = ? AND provider_event_id = ? AND processing_status = 'received'
           )`
     ).bind(
       transition, event.occurredAt, event.providerEventId, periodEvent ? 1 : 0, event.periodStartedAt ?? null,
@@ -87,7 +87,7 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
       event.cancelAtPeriodEnd === undefined ? 0 : 1,
       event.cancelAtPeriodEnd ? 1 : 0,
       subscription.companyId, event.provider, event.providerSubscriptionId,
-      event.occurredAt, event.occurredAt, event.providerEventId, event.provider, event.providerEventId
+      event.occurredAt, event.occurredAt, event.providerEventId, eventId, event.provider, event.providerEventId
     ));
     statements.push(db.prepare(
       `UPDATE subscription_events
@@ -97,14 +97,14 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
                    AND provider_event_at = ? AND last_provider_event_id = ?
               ) THEN 'processed' ELSE 'ignored' END,
               processed_at = unixepoch()
-        WHERE provider = ? AND provider_event_id = ? AND processing_status = 'received'`
+        WHERE id = ? AND provider = ? AND provider_event_id = ? AND processing_status = 'received'`
     ).bind(subscription.companyId, event.provider, event.providerSubscriptionId,
-      event.occurredAt, event.providerEventId, event.provider, event.providerEventId));
+      event.occurredAt, event.providerEventId, eventId, event.provider, event.providerEventId));
   } else {
     statements.push(db.prepare(
       `UPDATE subscription_events SET processing_status = 'ignored', processed_at = unixepoch()
-        WHERE provider = ? AND provider_event_id = ? AND processing_status = 'received'`
-    ).bind(event.provider, event.providerEventId));
+        WHERE id = ? AND provider = ? AND provider_event_id = ? AND processing_status = 'received'`
+    ).bind(eventId, event.provider, event.providerEventId));
   }
 
   const results = await db.batch(statements);
