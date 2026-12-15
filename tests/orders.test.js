@@ -245,7 +245,7 @@ test("retrying an order with the same idempotency key returns the original order
     calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
     batchResults: [
       { meta: { changes: 0 } }, { meta: { changes: 0 } },
-      { results: [{ id: "order-original", customerId: "customer-1", calculationId: "calc-1",
+      { results: [{ id: "order-original", status: "assigned", customerId: "customer-1", calculationId: "calc-1",
         createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500 }] },
     ],
   });
@@ -254,7 +254,7 @@ test("retrying an order with the same idempotency key returns the original order
   }), env: { DB: db } });
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.deepEqual(body.order, { id: "order-original", status: "new" });
+  assert.deepEqual(body.order, { id: "order-original", status: "assigned" });
   assert.equal(body.replayed, true);
 });
 
@@ -604,7 +604,7 @@ test("idempotent order retry returns the original order after subscription expir
       cancelAtPeriodEnd: 0, planActive: 1, maxOrdersPerPeriod: 10,
     },
     priorOrder: {
-      id: "order-original", customerId: "customer-1", calculationId: "calc-1",
+      id: "order-original", status: "completed", customerId: "customer-1", calculationId: "calc-1",
       createdBy: USER.id, scheduledAt: null, address: "СПб", notes: null, priceAmount: 12500,
     },
   });
@@ -614,7 +614,7 @@ test("idempotent order retry returns the original order after subscription expir
   }), env: { DB: db } });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    ok: true, order: { id: "order-original", status: "new" }, replayed: true,
+    ok: true, order: { id: "order-original", status: "completed" }, replayed: true,
   });
   assert.equal(db.batches.length, 0, "a replay must not attempt a second insert");
 });
