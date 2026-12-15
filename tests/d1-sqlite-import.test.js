@@ -51,7 +51,7 @@ COMMIT;
       assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM company_memberships").get().count), 2);
       assert.equal(db.prepare("SELECT name FROM companies WHERE id = 'tenant-a'").get().name, "Company; A");
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-      assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM _schema_migrations").get().count), 16);
+      assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM _schema_migrations").get().count), 17);
     } finally {
       db.close();
     }

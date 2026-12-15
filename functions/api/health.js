@@ -22,6 +22,14 @@ const REQUIRED_TABLES = [
   "subscription_events",
 ];
 
+const REQUIRED_COLUMN_QUERIES = [
+  "SELECT role, is_active FROM company_memberships LIMIT 0",
+  "SELECT paid_at, idempotency_key FROM order_payments LIMIT 0",
+  "SELECT payment_id, reversed_at, idempotency_key FROM order_payment_reversals LIMIT 0",
+  "SELECT token_hash, expires_at, revoked_at FROM public_quote_links LIMIT 0",
+  "SELECT provider_event_at, last_provider_event_id FROM company_subscriptions LIMIT 0",
+];
+
 export async function onRequestGet({ env }) {
   const headers = {
     "content-type": "application/json; charset=utf-8",
@@ -48,7 +56,18 @@ export async function onRequestGet({ env }) {
       "SELECT name FROM sqlite_master WHERE type = 'table'"
     ).all();
     const present = new Set((schema.results || []).map((row) => row.name));
-    const schemaReady = REQUIRED_TABLES.every((name) => present.has(name));
+    let schemaReady = REQUIRED_TABLES.every((name) => present.has(name));
+    if (schemaReady) {
+      for (const query of REQUIRED_COLUMN_QUERIES) {
+        try {
+          // A zero-row SELECT verifies required columns without depending on PRAGMA support.
+          await env.DB.prepare(query).all();
+        } catch {
+          schemaReady = false;
+          break;
+        }
+      }
+    }
 
     return new Response(
       JSON.stringify({

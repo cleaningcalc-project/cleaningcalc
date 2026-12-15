@@ -49,3 +49,33 @@ test("team roster enforces an independent per-account rate limit", async () => {
  assert.equal(db.rateLimitBuckets.length,2,"IP and account buckets must both be checked");
  assert.notEqual(db.rateLimitBuckets[0],db.rateLimitBuckets[1],"account bucket must differ from IP bucket");
 });
+
+test("team roster and invitations re-check active administrator access in each data query", async () => {
+ const statements=[];
+ const database={prepare(sql){
+  let values=[];
+  const statement={
+   async run(){ return {success:true}; },
+   bind(...args){values=args;return statement;},
+   async first(){
+    if(sql.includes("FROM sessions s")) return USER;
+    if(sql.includes("FROM company_memberships")) return {role:"owner"};
+    return null;
+   },
+   async all(){
+    statements.push({sql,values});
+    return {results:[]};
+   }
+  };
+  return statement;
+ }};
+ const response=await onRequestGet({request:req(),env:{DB:database}});
+ assert.equal(response.status,200);
+ assert.equal(statements.length,2);
+ for(const query of statements){
+  assert.match(query.sql,/EXISTS\s*\(\s*SELECT 1 FROM company_memberships actor_m/i);
+  assert.match(query.sql,/actor_m\.is_active = 1/);
+  assert.match(query.sql,/actor_m\.role IN \('owner', 'administrator'\)/);
+  assert.deepEqual(query.values,["company-1","owner-1"]);
+ }
+});

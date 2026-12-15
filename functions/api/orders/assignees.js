@@ -16,7 +16,13 @@ export async function onRequestGet({ request, env }) {
     `SELECT u.id AS userId, u.full_name AS fullName, u.email
        FROM company_memberships m JOIN users u ON u.id = m.user_id
       WHERE m.company_id = ? AND m.is_active = 1 AND m.role = 'executor'
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = m.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
       ORDER BY u.full_name COLLATE NOCASE, u.email COLLATE NOCASE`
-  ).bind(companyId).all();
+  ).bind(companyId, user.id).all();
   return json({ executors: result.results || [] });
 }

@@ -5,12 +5,14 @@ import { onRequestGet } from "../functions/api/orders/events.js";
 const USER={id:"user-1",email:"user@example.test",full_name:"Test User"};
 function db({role="manager",assignedTo="user-1",orderExists=true}={}){
  const calls=[];
- return {calls,prepare(sql){let values=[];const stmt={
+ const firstCalls=[];
+ return {calls,firstCalls,prepare(sql){let values=[];const stmt={
   bind(...args){values=args;return stmt;},
   async first(){
+   firstCalls.push({sql,values});
    if(sql.includes("FROM sessions s"))return USER;
-   if(sql.includes("FROM company_memberships")&&sql.includes("is_active = 1"))return {role};
-   if(sql.includes("FROM orders WHERE"))return orderExists?{assignedTo}:null;
+   if(sql.startsWith("SELECT role FROM company_memberships")&&sql.includes("is_active = 1"))return {role};
+   if(sql.includes("FROM orders o"))return orderExists?{assignedTo}:null;
    return null;
   },
   async all(){calls.push({sql,values});return {results:[{id:"event-1",eventType:"created"}]};}
@@ -25,7 +27,7 @@ test("owner, administrator and manager can read activity history for orders in t
   assert.equal(response.status,200,role);
   assert.equal((await response.json()).events[0].eventType,"created");
   assert.match(database.calls[0].sql,/e\.company_id = \? AND e\.order_id = \?/);
-  assert.deepEqual(database.calls[0].values,[0,0,0,"company-1","order-1"]);
+  assert.deepEqual(database.calls[0].values,[0,0,0,"company-1","order-1","user-1",role]);
  }
 });
 
@@ -42,7 +44,7 @@ test("executor history query rechecks current assignment atomically against reas
  assert.equal(response.status,200);
  assert.match(database.calls[0].sql,/EXISTS \(SELECT 1 FROM orders current_order/);
  assert.match(database.calls[0].sql,/current_order\.assigned_to = \?/);
- assert.deepEqual(database.calls[0].values,[1,1,1,"company-1","order-1","user-1"]);
+ assert.deepEqual(database.calls[0].values,[1,1,1,"company-1","order-1","user-1","executor","user-1"]);
  assert.match(database.calls[0].sql,/CASE WHEN \? = 1 THEN NULL ELSE u\.email END AS actorEmail/);
  assert.match(database.calls[0].sql,/e\.event_type = 'assigned'[\s\S]*THEN COALESCE\(old_u\.full_name/);
 });
@@ -88,4 +90,25 @@ test("order history denies unknown membership roles before reading order data", 
   });
   assert.equal(response.status, 403);
   assert.equal(database.calls.length, 0);
+});
+
+
+test("order history query rechecks active membership and role after the initial access check",async()=>{
+ const database=db({role:"manager"});
+ const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
+ assert.equal(response.status,200);
+ const query=database.calls[0];
+ assert.match(query.sql,/EXISTS \(\s*SELECT 1 FROM company_memberships actor_m[\s\S]*actor_m\.is_active = 1 AND actor_m\.role = \?/);
+ assert.deepEqual(query.values.slice(-2),["user-1","manager"]);
+});
+
+
+test("order existence lookup rechecks active membership and current role",async()=>{
+ const database=db({role:"manager"});
+ const response=await onRequestGet({request:req("/api/orders/events?companyId=company-1&orderId=order-1"),env:{DB:database}});
+ assert.equal(response.status,200);
+ const lookup=database.firstCalls.find(call=>call.sql.includes("FROM orders o"));
+ assert.ok(lookup);
+ assert.match(lookup.sql,/actor_m\.is_active = 1 AND actor_m\.role = \?/);
+ assert.deepEqual(lookup.values,["order-1","company-1","user-1","manager"]);
 });

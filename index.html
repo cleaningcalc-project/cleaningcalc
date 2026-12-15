@@ -1081,6 +1081,8 @@ headers:{'content-type':'application/json',...(options.headers||{})}
 const data=await response.json().catch(()=>({}));
 if(!response.ok){
 const messages={
+payment_write_unconfirmed:'Сервер не подтвердил запись оплаты. Повторите отправку без изменения данных.',
+reversal_write_unconfirmed:'Повторите аннулирование с той же причиной.',
 order_changed_concurrently:'Заказ уже изменён другим сотрудником. Обновите список заказов и повторите действие.',
 order_has_active_payments:'Заказ нельзя отменить: по нему уже есть действующие платежи. Сначала оформите возврат оплаты.',
 payment_exceeds_balance_or_order_unavailable:'Сумма превышает остаток заказа или заказ уже недоступен.',
@@ -1341,7 +1343,7 @@ async function loadFinance(){
   const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');
   details.append(title,meta);row.append(details);
   if(payment.reversalReason){const reversed=document.createElement('small');reversed.textContent='Аннулировано: '+payment.reversalReason;row.append(reversed);}
-  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await apiRequest('/api/payments/reverse',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason:reason.trim()})});toast('Платёж аннулирован, запись сохранена в аудите');try{await loadFinance();}catch(refreshError){toast('Аннулирование сохранено, но экран не обновился: '+refreshError.message);}}catch(error){toast('Не удалось подтвердить аннулирование: '+error.message);reverse.disabled=false;}});row.append(reverse);}
+  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await reversePayment(payment,reason.trim());toast('Платёж аннулирован, запись сохранена в аудите');try{await loadFinance();}catch(refreshError){toast('Аннулирование сохранено, но экран не обновился: '+refreshError.message);}}catch(error){toast('Не удалось подтвердить аннулирование: '+error.message);reverse.disabled=false;}});row.append(reverse);}
   list.append(row);
  });
  const employeeBox=$('employeeFinanceReport');employeeBox.innerHTML='';
@@ -1351,11 +1353,28 @@ async function loadFinance(){
  if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
  (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
 }
+function reversalIdempotencyStorageKey(){return 'ck_pending_reversal_'+String(currentCompanyId||'');}
+async function reversePayment(payment,reason){
+ const storageKey=reversalIdempotencyStorageKey();
+ const fingerprint=JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason});
+ let pending={};
+ try{const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');if(stored&&typeof stored==='object'&&!Array.isArray(stored)&&stored.keys&&typeof stored.keys==='object'&&!Array.isArray(stored.keys))pending={...stored.keys};}catch{pending={};}
+ const idempotencyKey=typeof pending[fingerprint]==='string'?pending[fingerprint]:crypto.randomUUID();
+ pending[fingerprint]=idempotencyKey;
+ localStorage.setItem(storageKey,JSON.stringify({keys:pending}));
+ const result=await apiRequest('/api/payments/reverse',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,paymentId:payment.id,reason,idempotencyKey})});
+ if(result?.ok!==true||typeof result.reversal?.id!=='string'||!result.reversal.id.trim()||result.reversal.paymentId!==payment.id){
+  throw new Error('Повторите аннулирование с той же причиной.');
+ }
+ delete pending[fingerprint];
+ if(Object.keys(pending).length)localStorage.setItem(storageKey,JSON.stringify({keys:pending}));
+ else localStorage.removeItem(storageKey);
+}
 function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
  const storageKey=paymentIdempotencyStorageKey();
- let paymentFingerprint=null,pendingPayments={};
+ let pendingPayments={};
  try{
   const amount=Number($('paymentAmount').value);
   const balance=financeBalances.find(item=>item.orderId===$('paymentOrder').value);
@@ -1364,10 +1383,11 @@ async function recordPayment(){
   if(amount>Number(balance.balanceAmount))throw new Error('Сумма превышает остаток по заказу: '+rub(balance.balanceAmount));
   // Reuse a key only when the full payment intent is unchanged. This safely
   // retries ambiguous writes without treating a later, identical payment as a replay.
-  const paymentFingerprint=JSON.stringify({
+  const intent={
    companyId:currentCompanyId,orderId:balance.orderId,amount,
    paymentMethod:$('paymentMethod').value,note:$('paymentNote').value.trim()
-  });
+  };
+  const paymentFingerprint=JSON.stringify(intent);
   try{
    const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');
    if(stored&&typeof stored==='object'&&!Array.isArray(stored)){
@@ -1380,10 +1400,12 @@ async function recordPayment(){
    ?pendingPayments[paymentFingerprint]:crypto.randomUUID();
   pendingPayments[paymentFingerprint]=idempotencyKey;
   localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
-  await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({
-   companyId:currentCompanyId,orderId:balance.orderId,amount,paymentMethod:$('paymentMethod').value,
-   note:$('paymentNote').value.trim(),idempotencyKey
-  })});
+  const result=await apiRequest('/api/payments',{method:'POST',body:JSON.stringify({...intent,idempotencyKey})});
+  const saved=result?.payment;
+  if(result?.ok!==true||typeof saved?.id!=='string'||!saved.id.trim()||
+     saved.orderId!==intent.orderId||saved.amount!==intent.amount||saved.paymentMethod!==intent.paymentMethod){
+   throw new Error('Ответ сервера не соответствует отправленной оплате.');
+  }
   delete pendingPayments[paymentFingerprint];
   if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
   else localStorage.removeItem(storageKey);
@@ -1392,15 +1414,11 @@ async function recordPayment(){
   try{await loadFinance();}
   catch(refreshError){$('paymentStatus').textContent='Оплата сохранена. Не удалось обновить финансовый экран: '+refreshError.message;}
  }catch(error){
-  // A definite 4xx response means the API rejected the write, so a corrected
-  // payment may use a fresh key. Keep the key for network/5xx failures because
-  // the server may have committed the payment before the response was lost.
-  if(error?.status>=400&&error.status<500&&paymentFingerprint){
-   delete pendingPayments[paymentFingerprint];
-   if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
-   else localStorage.removeItem(storageKey);
-  }
-  $('paymentStatus').textContent='Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных: '+error.message;
+  // Even a rejected retry cannot rule out a previously committed request.
+  // Keep the key until a matching payment has been confirmed.
+  const rejected=error?.status>=400&&error.status<500;
+  $('paymentStatus').textContent=rejected?error.message:
+   'Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных. '+error.message;
  }
  finally{button.disabled=false;}
 }
