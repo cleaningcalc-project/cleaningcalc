@@ -104,6 +104,8 @@ test("malformed period, hash and event identifiers are rejected before database 
     { ...EVENT, periodEndsAt: EVENT.periodStartedAt },
     { ...EVENT, payloadHash: "not-a-hash" },
     { ...EVENT, providerEventId: "" },
+    { ...EVENT, providerEventId: "evt-\u0001control" },
+    { ...EVENT, providerEventId: "evt-\u{1F680}" },
   ]) {
     assert.deepEqual(await applyVerifiedSubscriptionEvent(db, invalid), { ok: false, error: invalid.periodEndsAt === EVENT.periodStartedAt ? "invalid_billing_period" : invalid.payloadHash === "not-a-hash" ? "invalid_event" : "invalid_event" });
   }
