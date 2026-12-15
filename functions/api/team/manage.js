@@ -87,10 +87,8 @@ export async function onRequestPost({ request, env }) {
                              AND actor_m.is_active = 1
                              AND (actor_m.role = 'owner' OR
                                   (actor_m.role = 'administrator' AND ? != 'administrator'))
-                           )
-                           AND (? != 'administrator' OR actor_m.role = 'owner')
           )`
-      ).bind(role, companyId, targetUserId, target.role, role, role, companyId, user.id));
+      ).bind(role, companyId, targetUserId, target.role, companyId, user.id, role));
       const results = await env.DB.batch(statements);
       const result = results?.[results.length - 1];
       if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "member_not_found" }, 404);
@@ -184,7 +182,7 @@ export async function onRequestPost({ request, env }) {
                                     SELECT 1 FROM invitations allowed_i
                                      WHERE allowed_i.id = ? AND allowed_i.company_id = ?
                                        AND allowed_i.role != 'administrator'
-                                  )))`
+                                  ))))`
       ).bind(invitationId, companyId, companyId, invitationId, companyId, user.id),
       env.DB.prepare(
         `DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL
