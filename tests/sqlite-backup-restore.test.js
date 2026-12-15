@@ -52,10 +52,8 @@ test("fresh SQLite database survives backup and restore with tenant data and sch
     try {
       assert.equal(copy.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
       assert.deepEqual(copy.prepare("PRAGMA foreign_key_check").all(), []);
-      assert.deepEqual(
-        copy.prepare("SELECT c.id, c.name, u.email, m.role FROM companies c JOIN company_memberships m ON m.company_id = c.id JOIN users u ON u.id = m.user_id").get(),
-        { id: "tenant-a", name: "Synthetic Company", email: "owner@example.test", role: "owner" },
-      );
+      const tenant = copy.prepare("SELECT c.id, c.name, u.email, m.role FROM companies c JOIN company_memberships m ON m.company_id = c.id JOIN users u ON u.id = m.user_id").get();
+      assert.deepEqual({ ...tenant }, { id: "tenant-a", name: "Synthetic Company", email: "owner@example.test", role: "owner" });
       assert.ok(copy.prepare("SELECT 1 FROM company_settings WHERE company_id = ?").get("tenant-a"));
       assert.ok(copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'prevent_order_payment_update'").get());
     } finally {
