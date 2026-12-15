@@ -1,5 +1,5 @@
 import {
-  json, sameOrigin, readJson, hashPassword, configuredPasswordIterations, randomToken, sha256, rateLimit
+  json, sameOrigin, readJson, hashPassword, configuredPasswordIterations, randomToken, sha256, rateLimit, getEmailOrigin
 } from "../_lib/auth.js";
 
 function validEmail(value) {
@@ -73,6 +73,8 @@ async function registerRequest({ request, env }) {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
     return json({ error: "email_service_not_configured" }, 503);
   }
+  const origin = getEmailOrigin(request, env);
+  if (!origin) return json({ error: "email_origin_not_configured" }, 503);
   if (!(await rateLimit(env.DB, request, "register", 5, 3600))) {
     return json({ error: "too_many_requests" }, 429);
   }
@@ -254,7 +256,6 @@ async function registerRequest({ request, env }) {
     return json({ error: "registration_could_not_be_completed" }, 409);
   }
 
-  const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
   let emailSent = false;
   try {
     emailSent = await sendVerification(
