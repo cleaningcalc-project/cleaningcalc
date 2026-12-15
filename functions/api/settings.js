@@ -162,7 +162,11 @@ export async function onRequestPut({ request, env }) {
       user.id
     ));
   }
-  await env.DB.batch(statements);
+  const results = await env.DB.batch(statements);
+  if (!Array.isArray(results) || results.length !== statements.length ||
+      results.some(result => Number(result?.meta?.changes) !== 1)) {
+    return json({ error: "settings_update_conflict" }, 409);
+  }
 
   return json({ ok: true, settings: { rates: cleanRates, extras: cleanExtras, validDays } });
 }
