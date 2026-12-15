@@ -41,9 +41,9 @@ export async function onRequestGet({ request, env }) {
        (SELECT COUNT(*) FROM invitations
          WHERE company_id = ? AND accepted_at IS NULL AND expires_at > unixepoch()) AS pendingInvitations,
        (SELECT COUNT(*) FROM orders
-         WHERE company_id = ? AND created_at >= COALESCE(?, 0)
+         WHERE company_id = ? AND created_at >= COALESCE(?, ?, unixepoch())
            AND status != 'cancelled') AS ordersInPeriod`
-  ).bind(companyId, companyId, companyId, subscription?.periodStartedAt ?? subscription?.trialStartedAt ?? 0).first();
+  ).bind(companyId, companyId, companyId, subscription?.periodStartedAt ?? null, subscription?.trialStartedAt ?? null).first();
 
   let features = {};
   if (subscription?.featuresJson) {
