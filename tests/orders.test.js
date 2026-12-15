@@ -227,11 +227,15 @@ test("creating an order from a calculation inherits its customer and server tota
   assert.equal(db.batches[0].length, 3);
   assert.match(db.batches[0][0].sql, /INSERT INTO orders/);
   assert.match(db.batches[0][0].sql, /ON CONFLICT/);
+  assert.match(db.batches[0][0].sql, /p\.max_orders_per_period IS NULL/);
+  assert.match(db.batches[0][0].sql, /existing\.created_at >= COALESCE/);
+  assert.match(db.batches[0][0].sql, /s\.status = 'trialing'/);
   assert.deepEqual(db.batches[0][0].boundValues().slice(1, 5), [
     COMPANY, "customer-1", "calc-1", USER.id,
   ]);
-  assert.equal(db.batches[0][0].boundValues().at(-2), 12500);
-  assert.equal(db.batches[0][0].boundValues().at(-1), "order-request-123456");
+  assert.equal(db.batches[0][0].boundValues()[8], 12500);
+  assert.equal(db.batches[0][0].boundValues()[9], "order-request-123456");
+  assert.deepEqual(db.batches[0][0].boundValues().slice(10), [COMPANY, COMPANY]);
 });
 
 test("retrying an order with the same idempotency key returns the original order", async () => {
