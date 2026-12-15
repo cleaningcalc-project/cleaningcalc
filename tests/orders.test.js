@@ -692,6 +692,6 @@ test("order creation atomically rechecks active management membership and tenant
   assert.match(insert.sql, /c\.company_id = \? AND c\.id = \? AND c\.customer_id IS \?/);
   assert.match(insert.sql, /customer_row\.company_id = \? AND customer_row\.id = \?/);
   assert.deepEqual(insert.boundValues().slice(-10), [
-    COMPANY, COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+    "order-request-race-123", COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
   ]);
 });
