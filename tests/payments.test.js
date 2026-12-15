@@ -48,9 +48,11 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(body.summary.receivedAmount, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
-  assert.deepEqual(db.calls[2].values, [COMPANY, 1796083200, 1798761600]);
-  assert.match(db.calls[3].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.calls[3].values, [COMPANY, COMPANY]);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 6);
+  assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600]);
+  assert.match(db.batches[0][1].sql, /WHERE p\\.company_id = \\? AND r\\.id IS NULL GROUP BY/);
+  assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY]);
 });
 
 test("finance summary rejects invalid month", async () => {
@@ -340,7 +342,7 @@ test("finance query rejects malformed company, order and month inputs", async ()
     const db = makeDb();
     const response = await onRequestGet({ request: request(path), env: { DB: db } });
     assert.equal(response.status, 400, path);
-    assert.equal(db.calls.some(call => call.sql.includes("FROM order_payments p")), false);
+    assert.equal(db.batches.length, 0);
   }
 });
 
