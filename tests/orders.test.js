@@ -60,7 +60,7 @@ test("owner, administrator and manager can list all company orders", async () =>
     assert.equal(response.status, 200, role);
     assert.deepEqual(await response.json(), { orders: [{ id: "order-1" }] });
     assert.match(db.calls[0].sql, /WHERE o\.company_id = \?/);
-    assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, "", "", 0, USER.id, 50]);
+    assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, USER.id, "manager", "", "", 0, USER.id, 50]);
   }
 });
 
@@ -70,7 +70,7 @@ test("executor order list is restricted to their own assignment", async () => {
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.assigned_to = \?/);
   assert.match(db.calls[0].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.calls[0].values, [1, 1, 1, 1, COMPANY, COMPANY, "", "", 1, USER.id, 50]);
+  assert.deepEqual(db.calls[0].values, [1, 1, 1, 1, COMPANY, COMPANY, USER.id, "executor", "", "", 1, USER.id, 50]);
 });
 
 test("executor cannot update an order assigned to another employee", async () => {
@@ -651,4 +651,14 @@ test("unknown membership roles cannot inspect or modify an order", async () => {
   });
   assert.equal(response.status, 403);
   assert.equal(db.batches.length, 0);
+});
+
+
+test("order list query rechecks active membership and current role in the data read", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const query = db.calls[0];
+  assert.match(query.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m[\s\S]*actor_m\.is_active = 1 AND actor_m\.role = \?/);
+  assert.deepEqual(query.values.slice(5, 8), [COMPANY, USER.id, "manager"]);
 });
