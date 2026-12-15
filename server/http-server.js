@@ -21,7 +21,7 @@ const MIME_TYPES = {
   ".woff2": "font/woff2",
 };
 
-const API_ROUTES = new Map([
+export const API_ROUTES = new Map([
   ["/api/auth/login", "../functions/api/auth/login.js"],
   ["/api/auth/logout", "../functions/api/auth/logout.js"],
   ["/api/auth/me", "../functions/api/auth/me.js"],
