@@ -60,10 +60,12 @@ test("deactivating an executor returns assigned and in-progress orders to the ma
  assert.equal(eventWrites.length,2);
  assert.ok(eventWrites.every(call=>call.sql.includes("status IN ('assigned', 'in_progress')")));
  assert.ok(eventWrites.every(call=>call.sql.includes("m.role = 'executor'")),"order release events must re-check the current executor role");
+ assert.ok(eventWrites.every(call=>call.sql.includes("m.is_active = 1")),"inactive executor memberships must not produce release events");
  const reset=db.calls.find(call=>call.sql.includes("UPDATE orders SET assigned_to = NULL"));
  assert.ok(reset);
  assert.match(reset.sql,/status = 'new'/);
  assert.match(reset.sql,/m\.role = 'executor'/,"order release must be conditional on the current role");
+ assert.match(reset.sql,/m\.is_active = 1/,"inactive executor memberships must not release orders");
  assert.match(reset.sql,/actor_m\.is_active = 1/,"order release must re-check actor authority");
  assert.equal(reset.values.length,4,"order update must bind actor company and user");
  const deactivate=db.calls.find(call=>call.sql.includes("UPDATE company_memberships SET is_active = 0"));
@@ -82,6 +84,7 @@ test("changing an executor to a manager returns their active orders to the queue
  const reset=db.calls.find(call=>call.sql.includes("UPDATE orders SET assigned_to = NULL"));
  assert.ok(reset);
  assert.match(reset.sql,/actor_m\.is_active = 1/,"role-change cleanup must re-check actor authority");
+ assert.match(reset.sql,/m\.is_active = 1/,"role-change cleanup must require an active executor membership");
  assert.equal(reset.values.length,4);
  const roleUpdate=db.calls.find(call=>call.sql.includes("UPDATE company_memberships SET role"));
  assert.ok(roleUpdate);
