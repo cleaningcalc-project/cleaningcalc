@@ -197,7 +197,7 @@ export async function onRequestPost({ request, env }) {
            WHERE customer_row.company_id = ? AND customer_row.id = ?
         ))
        ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId),
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
     env.DB.prepare("SELECT id, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
       .bind(companyId, idempotencyKey, auth.user.id),
