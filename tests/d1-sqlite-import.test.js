@@ -30,6 +30,7 @@ test("D1 data export imports into a fresh migrated SQLite database and preserves
 
     await writeFile(dump, `-- Wrangler D1 data export
 PRAGMA foreign_keys=OFF;
+PRAGMA defer_foreign_keys=TRUE;
 BEGIN TRANSACTION;
 INSERT INTO "companies" ("id", "name", "city") VALUES ('tenant-a', 'Company; A', 'City A');
 INSERT INTO "companies" ("id", "name", "city") VALUES ('tenant-b', 'Company B', 'City B');
