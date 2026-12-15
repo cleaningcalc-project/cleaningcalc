@@ -20,7 +20,7 @@ const TOKEN_ROW = {
 function makeDb({ role = "owner", quote = TOKEN_ROW, links = [], validDays = 7, changes = 1, calculationExists = true } = {}) {
   const writes = [], reads = [];
   const db = {
-    writes,
+    writes, reads,
     prepare(sql) {
       let values = [];
       const statement = {
