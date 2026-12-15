@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdir, chmod, stat } from "node:fs/promises";
+import { mkdir, chmod, stat, unlink } from "node:fs/promises";
 import { dirname, resolve, basename } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -31,16 +31,42 @@ try {
 await chmod(outputPath, 0o600);
 
 const backup = new DatabaseSync(outputPath, { readOnly: true });
+let backupClosed = false;
 try {
   const integrity = backup.prepare("PRAGMA integrity_check").get();
   if (integrity?.integrity_check !== "ok") throw new Error("Backup integrity_check failed");
-  const required = ["companies", "users"];
-  const tables = new Set(backup.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => row.name));
-  for (const table of required) {
+
+  const foreignKeyErrors = backup.prepare("PRAGMA foreign_key_check").all();
+  if (foreignKeyErrors.length) {
+    throw new Error(`Backup has ${foreignKeyErrors.length} foreign-key violations`);
+  }
+
+  const requiredTables = [
+    "companies", "users", "orders", "subscription_plans",
+    "company_subscriptions", "subscription_events",
+  ];
+  const tables = new Set(backup.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table'"
+  ).all().map(row => row.name));
+  for (const table of requiredTables) {
     if (!tables.has(table)) throw new Error(`Backup is missing required table: ${table}`);
   }
-} finally {
+
+  const subscriptionColumns = new Set(backup.prepare(
+    "PRAGMA table_info(company_subscriptions)"
+  ).all().map(row => row.name));
+  for (const column of ["provider_event_at", "last_provider_event_id"]) {
+    if (!subscriptionColumns.has(column)) {
+      throw new Error(`Backup is missing required column: company_subscriptions.${column}`);
+    }
+  }
+} catch (error) {
   backup.close();
+  backupClosed = true;
+  await unlink(outputPath).catch(() => {});
+  throw error;
+} finally {
+  if (!backupClosed) backup.close();
 }
 
 const outputStat = await stat(outputPath);
