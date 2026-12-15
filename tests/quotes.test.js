@@ -18,9 +18,9 @@ const TOKEN_ROW = {
 };
 
 function makeDb({ role = "owner", quote = TOKEN_ROW, links = [], validDays = 7, changes = 1, calculationExists = true } = {}) {
-  const writes = [];
+  const writes = [], reads = [];
   const db = {
-    writes,
+    writes, reads,
     prepare(sql) {
       let values = [];
       const statement = {
@@ -37,6 +37,7 @@ function makeDb({ role = "owner", quote = TOKEN_ROW, links = [], validDays = 7, 
           return null;
         },
         async all() {
+          reads.push({ sql, values });
           if (sql.includes("FROM public_quote_links q")) return { results: links };
           return { results: [] };
         },
@@ -189,6 +190,19 @@ test("only company managers can list quote links", async () => {
     env: { DB: db },
   });
   assert.equal(response.status, 403);
+});
+
+test("quote link listing revalidates the active manager role inside the read query", async () => {
+  const db = makeDb({ role: "administrator", links: [{ id: "link-1" }] });
+  const response = await listQuoteLinks({
+    request: new Request("https://preview.example.test/api/quotes?companyId=" + COMPANY, {
+      headers: { Cookie: "__Host-ck_session=test-session" },
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  assert.match(db.reads[0].sql, /EXISTS\s*\(\s*SELECT 1 FROM company_memberships actor_membership/);
+  assert.deepEqual(db.reads[0].values, [COMPANY, USER.id, "administrator"]);
 });
 
 test("quote link revocation is company-scoped and manager-only", async () => {
