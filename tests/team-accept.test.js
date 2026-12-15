@@ -5,7 +5,7 @@ import { onRequestPost as acceptInvitation } from "../functions/api/team/accept.
 
 const USER = { id: "user-1", email: "worker@example.test", full_name: "Worker" };
 
-function makeDb({ validInvitation = true, attempts = [1, 1], subscription = null, seatUsage = 0 } = {}) {
+function makeDb({ validInvitation = true, attempts = [1, 1], subscription = null, seatUsage = 0, batchResults = [{ meta: { changes: 1 } }, { meta: { changes: 1 } }] } = {}) {
   const batched = [];
   const rateLimitBuckets = [];
   let rateLimitReads = 0;
@@ -38,7 +38,7 @@ function makeDb({ validInvitation = true, attempts = [1, 1], subscription = null
     },
     async batch(statements) {
       batched.push(...statements);
-      return [{ meta: { changes: 0 } }, { meta: { changes: 1 } }];
+      return batchResults;
     },
   };
 }
@@ -70,6 +70,14 @@ test("accepting a pending invitation never overwrites an already-active member r
   assert.match(membershipSql, /WHERE company_memberships\.is_active = 0/);
   assert.equal(db.rateLimitBuckets.length, 2, "both IP and account limits are recorded");
   assert.notEqual(db.rateLimitBuckets[0], db.rateLimitBuckets[1]);
+});
+
+test("an invitation is not consumed when membership insertion did not create a membership", async () => {
+  const db = makeDb({ batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }] });
+  const response = await acceptInvitation({ request: request(), env: { DB: db } });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invitation_invalid_or_expired" });
+  assert.match(db.batched[1].sql, /AND changes\\(\\) = 1/);
 });
 
 test("expired, consumed, or email-mismatched invitations are rejected before membership writes", async () => {
