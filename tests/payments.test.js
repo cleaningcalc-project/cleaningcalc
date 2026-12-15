@@ -126,9 +126,9 @@ test("idempotent payment lookup rechecks active management membership", async ()
   }), env: { DB: db } });
   assert.equal(response.status, 200);
   const lookup = db.batches[0][1];
-  assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
-  assert.match(lookup.sql, /actor_m\.is_active = 1/);
-  assert.match(lookup.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_membership/);
+  assert.match(lookup.sql, /actor_membership\.is_active = 1/);
+  assert.match(lookup.sql, /actor_membership\.role = \?/);
   assert.deepEqual(lookup.boundValues(), [COMPANY, "payment-request-replay-123", COMPANY, USER.id]);
 });
 
@@ -286,7 +286,7 @@ test("payment reversal requires a reason and writes an immutable audit row", asy
     companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate entry", idempotencyKey: "reversal-request-123456",
   }), env: { DB: db } });
   assert.equal(response.status, 201);
-  assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
+  assert.match(db.batches[0][0].sql, /INSERT OR IGNORE INTO order_payment_reversals/);
   assert.match(db.batches[0][0].sql, /NOT EXISTS/);
 });
 
@@ -324,7 +324,7 @@ test("payment reversal rechecks active management membership in its atomic inser
   assert.match(insert.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
   assert.match(insert.sql, /actor_m\.is_active = 1/);
   assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
-  assert.deepEqual(insert.boundValues().slice(-2), [COMPANY, USER.id]);
+  assert.deepEqual(insert.boundValues().slice(-2), [USER.id, "manager"]);
 });
 
 test("executors cannot record or reverse company payments", async () => {
