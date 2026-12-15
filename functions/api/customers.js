@@ -53,12 +53,18 @@ export async function onRequestGet({ request, env }) {
        FROM customers c
        LEFT JOIN calculations x ON x.company_id = c.company_id AND x.customer_id = c.id
       WHERE c.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = c.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
         AND (? = '' OR c.name LIKE ? ESCAPE '\\'
           OR c.phone LIKE ? ESCAPE '\\' OR c.city LIKE ? ESCAPE '\\')
       GROUP BY c.id, c.name, c.phone, c.city, c.created_at
       ORDER BY COALESCE(MAX(x.created_at), c.created_at) DESC
       LIMIT ?`
-  ).bind(companyId, query, pattern, pattern, pattern, limit).all();
+  ).bind(companyId, access.user.id, query, pattern, pattern, pattern, limit).all();
 
   return json({ customers: result.results || [] });
 }
@@ -83,8 +89,8 @@ export async function onRequestPost({ request, env }) {
 
   const id = crypto.randomUUID();
   const inserted = await env.DB.prepare(
-    "INSERT INTO customers (id, company_id, name, phone, city, created_by) VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(id, companyId, name, phone, city, access.user.id).run();
+    "INSERT INTO customers (id, company_id, name, phone, city, created_by) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))"
+  ).bind(id, companyId, name, phone, city, access.user.id, companyId, access.user.id).run();
   if (!inserted?.meta || Number(inserted.meta.changes) !== 1) {
     return json({ error: "customer_write_unconfirmed" }, 409);
   }
@@ -114,8 +120,12 @@ export async function onRequestPut({ request, env }) {
 
   const result = await env.DB.prepare(
     `UPDATE customers SET name = ?, phone = ?, city = ?
-      WHERE id = ? AND company_id = ?`
-  ).bind(name, phone, city, customerId, companyId).run();
+      WHERE id = ? AND company_id = ?
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m
+          WHERE actor_m.company_id = customers.company_id AND actor_m.user_id = ?
+            AND actor_m.is_active = 1
+            AND actor_m.role IN ('owner', 'administrator', 'manager'))`
+  ).bind(name, phone, city, customerId, companyId, access.user.id).run();
   if (Number(result?.meta?.changes || 0) !== 1) {
     return json({ error: "customer_not_found" }, 404);
   }
