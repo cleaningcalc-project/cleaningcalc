@@ -22,7 +22,7 @@ function makeDb({ role = "owner", customer = null, includeChangeMetadata = true,
         async all() { return { results: calculations }; },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) {
+          if (sql.includes("SELECT role FROM company_memberships")) {
             return values[1] === COMPANY ? { role } : null;
           }
           if (sql.includes("FROM company_settings")) {
