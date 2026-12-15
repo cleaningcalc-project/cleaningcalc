@@ -91,6 +91,23 @@ export async function onRequestPost({ request, env }) {
         )
           AND (
             NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = ?)
+            OR EXISTS (
+              SELECT 1
+                FROM company_subscriptions s
+                JOIN subscription_plans p ON p.id = s.plan_id
+               WHERE s.company_id = ? AND p.is_active = 1
+                 AND (
+                   (s.status = 'trialing' AND s.trial_ends_at > unixepoch())
+                   OR (s.status = 'active' AND
+                       (s.current_period_ends_at IS NULL OR s.current_period_ends_at > unixepoch()))
+                   OR (s.status = 'past_due' AND s.current_period_ends_at > unixepoch())
+                   OR (s.status = 'canceled' AND s.cancel_at_period_end = 1
+                       AND s.current_period_ends_at > unixepoch())
+                 )
+            )
+          )
+          AND (
+            NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = ?)
             OR (SELECT p.max_active_seats FROM company_subscriptions s
                   JOIN subscription_plans p ON p.id = s.plan_id
                  WHERE s.company_id = ?) IS NULL
@@ -103,7 +120,7 @@ export async function onRequestPost({ request, env }) {
                    JOIN subscription_plans p ON p.id = s.plan_id
                   WHERE s.company_id = ?)
           )`
-    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email, companyId, companyId, companyId, companyId, companyId).run();
+    ).bind(id, companyId, email, role, tokenHash, user.id, expiresAt, companyId, email, companyId, companyId, companyId, companyId, companyId, companyId, companyId).run();
     if (Number(result?.meta?.changes || 0) !== 1) {
       return json({ error: "invitation_already_pending" }, 409);
     }
