@@ -20,16 +20,16 @@ async function setup() {
     const files = (await readdir(migrations)).filter((name) => name.endsWith(".sql")).sort();
     for (const file of files) db.exec(await readFile(resolve(migrations, file), "utf8"));
 
-    db.prepare("INSERT INTO companies (id, name) VALUES (?, ?)").run(COMPANY, "Concurrency Test");
+    db.prepare("INSERT INTO companies (id, name) VALUES (?, ?)").bind(COMPANY, "Concurrency Test").run();
     db.prepare(
       "INSERT INTO users (id, email, password_hash, full_name, email_verified_at) VALUES (?, ?, ?, ?, unixepoch())"
-    ).run(USER, "manager-concurrency@example.test", "unused-test-hash", "Test Manager");
+    ).bind(USER, "manager-concurrency@example.test", "unused-test-hash", "Test Manager").run();
     db.prepare(
       "INSERT INTO company_memberships (company_id, user_id, role, is_active) VALUES (?, ?, 'manager', 1)"
-    ).run(COMPANY, USER);
+    ).bind(COMPANY, USER).run();
     db.prepare(
       "INSERT INTO orders (id, company_id, created_by, status, price_amount) VALUES (?, ?, ?, 'new', ?)"
-    ).run(ORDER, COMPANY, USER, PRICE);
+    ).bind(ORDER, COMPANY, USER, PRICE).run();
 
     const token = await createSession(db, USER);
     return { db, directory, token };
