@@ -160,7 +160,12 @@ export async function onRequestPost({ request, env }) {
     windowsCount, baseAmount, extrasAmount, adjustmentAmount,
     totalAmount, JSON.stringify({ extras: items }), client, phone, city
   ));
-  await env.DB.batch(statements);
+  const results = await env.DB.batch(statements);
+  if (!Array.isArray(results) || results.length < statements.length ||
+      statements.some((_, index) => !results[index]?.meta ||
+        Number(results[index].meta.changes) !== 1)) {
+    return json({ error: "calculation_write_unconfirmed" }, 409);
+  }
 
   return json({
     ok: true,
