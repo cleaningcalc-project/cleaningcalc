@@ -43,11 +43,28 @@ export async function onRequestPost({ request, env }) {
        SELECT company_id, ?, role, 1
          FROM invitations
         WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+          AND (
+            NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = invitations.company_id)
+            OR EXISTS (
+              SELECT 1
+                FROM company_subscriptions s
+                JOIN subscription_plans p ON p.id = s.plan_id
+               WHERE s.company_id = invitations.company_id AND p.is_active = 1
+                 AND (
+                   (s.status = 'trialing' AND s.trial_ends_at > unixepoch())
+                   OR (s.status = 'active' AND
+                       (s.current_period_ends_at IS NULL OR s.current_period_ends_at > unixepoch()))
+                   OR (s.status = 'past_due' AND s.current_period_ends_at > unixepoch())
+                   OR (s.status = 'canceled' AND s.cancel_at_period_end = 1
+                       AND s.current_period_ends_at > unixepoch())
+                 )
+            )
+          )
        ON CONFLICT(company_id, user_id) DO UPDATE SET
          role = excluded.role, is_active = 1
        -- A pending invitation must never overwrite the role of an active member.
        WHERE company_memberships.is_active = 0`
-    ).bind(user.id, invitation.id),
+    ).bind(user.id, invitation.id, invitation.company_id),
     env.DB.prepare(
       `UPDATE invitations
           SET accepted_at = unixepoch()
