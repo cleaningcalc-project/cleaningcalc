@@ -343,3 +343,72 @@ test("finance query rejects malformed company, order and month inputs", async ()
     assert.equal(db.calls.some(call => call.sql.includes("FROM order_payments p")), false);
   }
 });
+
+test("payment reversal rejects missing database, unauthenticated users and inactive memberships", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const payload = { companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment" };
+  const unavailable = await reversePayment({
+    request: request("/api/payments/reverse", "POST", payload),
+    env: {},
+  });
+  assert.equal(unavailable.status, 503);
+
+  const unauthenticatedDb = {
+    prepare(sql) {
+      const statement = {
+        bind() { return statement; },
+        async first() { return null; },
+        async run() { return { success: true, meta: { changes: 1 } }; },
+      };
+      return statement;
+    },
+  };
+  const unauthenticated = await reversePayment({
+    request: request("/api/payments/reverse", "POST", payload),
+    env: { DB: unauthenticatedDb },
+  });
+  assert.equal(unauthenticated.status, 401);
+
+  const inactiveDb = makeDb({ membership: false });
+  const forbidden = await reversePayment({
+    request: request("/api/payments/reverse", "POST", payload),
+    env: { DB: inactiveDb },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(inactiveDb.batches.length, 0);
+});
+
+test("payment reversal validates identifiers and reason before writing", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  for (const body of [
+    { companyId: "", paymentId: "payment-1", reason: "Valid reason" },
+    { companyId: COMPANY, paymentId: "x".repeat(65), reason: "Valid reason" },
+    { companyId: COMPANY, paymentId: "payment-1", reason: "  " },
+    { companyId: COMPANY, paymentId: "payment-1", reason: "x".repeat(501) },
+  ]) {
+    const db = makeDb();
+    const response = await reversePayment({
+      request: request("/api/payments/reverse", "POST", body),
+      env: { DB: db },
+    });
+    assert.equal(response.status, 400);
+    assert.equal(db.batches.length, 0);
+  }
+});
+
+test("payment reversal rejects cross-origin requests before writing", async () => {
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const db = makeDb();
+  const crossOrigin = new Request("https://preview.example.test/api/payments/reverse", {
+    method: "POST",
+    headers: {
+      Origin: "https://attacker.example",
+      Cookie: "__Host-ck_session=session",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment" }),
+  });
+  const response = await reversePayment({ request: crossOrigin, env: { DB: db } });
+  assert.equal(response.status, 403);
+  assert.equal(db.batches.length, 0);
+});
