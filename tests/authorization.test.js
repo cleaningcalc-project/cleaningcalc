@@ -22,7 +22,7 @@ function fakeDb(role, companyId = COMPANY) {
         },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) {
+          if (sql.startsWith("SELECT role FROM company_memberships")) {
             return values[1] === companyId && values[0] === USER.id ? { role } : null;
           }
           if (sql.includes("FROM companies c")) {
@@ -409,10 +409,10 @@ function orderAccessDb(role, { companyId = COMPANY, assignedTo = USER.id } = {})
         bind(...args) { values = args; return statement; },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) {
+          if (sql.includes("FROM orders o")) return { assignedTo };
+          if (sql.startsWith("SELECT role FROM company_memberships")) {
             return values[0] === companyId && values[1] === USER.id ? { role } : null;
           }
-          if (sql.includes("FROM orders WHERE id")) return { assignedTo };
           return null;
         },
         async all() {

@@ -84,3 +84,36 @@ test("D1 adapter applies the complete repository migration chain", async () => {
     db.close();
   }
 });
+
+
+test("D1 batch preserves write metadata for INSERT RETURNING", () => {
+  const db = openSqliteD1Database();
+  try {
+    db.exec("CREATE TABLE returning_rows (id INTEGER PRIMARY KEY, label TEXT NOT NULL)");
+    const results = db.batch([
+      db.prepare("INSERT INTO returning_rows (label) VALUES (?) RETURNING id, label").bind("created"),
+    ]);
+    assert.deepEqual(results[0].results, [{ id: 1, label: "created" }]);
+    assert.equal(results[0].meta.changes, 1);
+    assert.equal(results[0].meta.last_row_id, 1);
+    assert.equal(results[0].meta.rows_written, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test("D1 batch reports zero write metadata for ordinary SELECT after a write", () => {
+  const db = openSqliteD1Database();
+  try {
+    db.exec("CREATE TABLE read_rows (id INTEGER PRIMARY KEY, label TEXT NOT NULL)");
+    const results = db.batch([
+      db.prepare("INSERT INTO read_rows (label) VALUES (?)").bind("created"),
+      db.prepare("SELECT id, label FROM read_rows"),
+    ]);
+    assert.equal(results[0].meta.changes, 1);
+    assert.equal(results[1].meta.changes, 0);
+    assert.equal(results[1].meta.rows_read, 1);
+  } finally {
+    db.close();
+  }
+});

@@ -191,3 +191,59 @@ test("team management enforces an independent per-account rate limit", async () 
  assert.equal(db.calls.some(call=>call.sql.includes("UPDATE company_memberships SET role")),false,
   "rate-limited account must not mutate team membership");
 });
+
+test("role grant SQL preserves owner-only administrator assignment after actor demotion", async () => {
+  const db = makeDb({ actorRole: "owner", targetRole: "manager" });
+  const response = await onRequestPost({
+    request: req({ action: "change_role", userId: "worker-1", role: "administrator" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const update = db.calls.find(call => call.sql.includes("UPDATE company_memberships SET role"));
+  assert.ok(update);
+  assert.match(update.sql, /actor_m\.role = 'owner'/);
+  assert.match(update.sql, /actor_m\.role = 'administrator'[\s\S]*AND \? != 'administrator'/);
+  assert.equal(update.values.at(-1), "administrator");
+});
+
+test("administrator cannot deactivate a manager after target privilege changes to administrator", async () => {
+  const db = makeDb({ actorRole: "administrator", targetRole: "manager" });
+  const response = await onRequestPost({
+    request: req({ action: "deactivate_member", userId: "worker-1" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const update = db.calls.find(call => call.sql.includes("UPDATE company_memberships SET is_active = 0"));
+  assert.ok(update);
+  assert.match(update.sql, /company_memberships\.role IN \('manager', 'executor'\)/);
+});
+
+test("administrator invitation cancellation rechecks invitation privilege in the DELETE", async () => {
+  const db = makeDb({ actorRole: "owner", invitationRole: "administrator" });
+  const response = await onRequestPost({
+    request: req({ action: "cancel_invitation", invitationId: "invite-1" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const deleteInvitation = db.calls.find(call => call.sql.includes("DELETE FROM invitations"));
+  assert.ok(deleteInvitation);
+  assert.match(deleteInvitation.sql, /invitations\.role != 'administrator'/);
+  const cleanup = db.calls.find(call => call.sql.includes("DELETE FROM users"));
+  assert.ok(cleanup);
+  assert.match(cleanup.sql, /allowed_i\.role != 'administrator'/);
+  assert.equal(cleanup.values.at(-3), "invite-1");
+});
+
+
+test("administrator role update atomically rechecks the target's current role", async () => {
+  const db = makeDb({ actorRole: "administrator", targetRole: "manager" });
+  const response = await onRequestPost({
+    request: req({ action: "change_role", userId: "worker-1", role: "executor" }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const update = db.calls.find(call => call.sql.includes("UPDATE company_memberships SET role"));
+  assert.ok(update);
+  assert.match(update.sql, /company_memberships\.role IN \('manager', 'executor'\)/);
+  assert.match(update.sql, /actor_m\.role = 'administrator'/);
+});

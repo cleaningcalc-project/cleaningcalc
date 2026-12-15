@@ -42,7 +42,8 @@ export async function onRequestPost({ request, env }) {
       `INSERT INTO company_memberships (company_id, user_id, role, is_active)
        SELECT company_id, ?, role, 1
          FROM invitations
-        WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+        WHERE id = ? AND token_hash = ? AND email = ? COLLATE NOCASE
+          AND accepted_at IS NULL AND expires_at > unixepoch()
           AND (
             NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = invitations.company_id)
             OR EXISTS (
@@ -80,7 +81,7 @@ export async function onRequestPost({ request, env }) {
          role = excluded.role, is_active = 1
        -- A pending invitation must never overwrite the role of an active member.
        WHERE company_memberships.is_active = 0`
-    ).bind(user.id, invitation.id, invitation.company_id),
+    ).bind(user.id, invitation.id, tokenHash, user.email),
     env.DB.prepare(
       `UPDATE invitations
           SET accepted_at = unixepoch()

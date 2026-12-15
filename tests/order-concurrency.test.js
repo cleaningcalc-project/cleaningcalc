@@ -17,8 +17,7 @@ function makeDb({ updateChanges = 0 } = {}) {
         boundValues() { return values; },
         async first() {
           if (sql.includes("FROM sessions s")) return USER;
-          if (sql.includes("FROM company_memberships")) return { role: "manager" };
-          if (sql.includes("FROM orders o WHERE")) {
+          if (sql.includes("FROM orders o") && sql.includes("actor_m")) {
             return {
               id: "order-1",
               status: "assigned",
@@ -27,6 +26,8 @@ function makeDb({ updateChanges = 0 } = {}) {
               activePaidAmount: 0,
             };
           }
+          if (sql.includes("FROM company_memberships")) return { role: "manager" };
+
           if (sql.includes("SELECT attempts FROM auth_rate_limits")) return null;
           return null;
         },

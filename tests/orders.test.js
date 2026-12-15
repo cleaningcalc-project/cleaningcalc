@@ -11,9 +11,10 @@ const COMPANY = "company-1";
 
 function makeDb({ role = "manager", order = { id: "order-1", status: "assigned", assignedTo: USER.id }, customer = null, calculation = null, batchResults = null, subscription = null, orderCount = 0, priorOrder = null } = {}) {
   const calls = [];
+  const firstCalls = [];
   const batches = [];
   return {
-    calls, batches,
+    calls, firstCalls, batches,
     prepare(sql) {
       let values = [];
       const stmt = {
@@ -21,15 +22,16 @@ function makeDb({ role = "manager", order = { id: "order-1", status: "assigned",
         bind(...args) { values = args; return stmt; },
         boundValues() { return values; },
         async first() {
+          firstCalls.push({ sql, values });
           if (sql.includes("FROM company_subscriptions s")) return subscription;
           if (sql.includes("COUNT(*) AS orderCount")) return { orderCount };
           if (sql.includes("FROM orders WHERE company_id = ? AND idempotency_key = ?")) return priorOrder;
           if (sql.includes("FROM sessions s")) return USER;
+          if (sql.includes("FROM orders o") && sql.includes("actor_m")) return order && values[0] === order.id && values[1] === COMPANY ? { activePaidAmount: 0, ...order } : null;
           if (sql.includes("FROM company_memberships") && sql.includes("user_id = ?")) {
             if (sql.includes("SELECT role")) return values[0] === COMPANY ? (values[1] === USER.id ? { role } : { role: "executor" }) : null;
             return { role: "executor" };
           }
-          if (sql.includes("FROM orders o WHERE")) return order && values[0] === order.id && values[1] === COMPANY ? { activePaidAmount: 0, ...order } : null;
           if (sql.includes("FROM customers WHERE")) return customer;
           if (sql.includes("FROM calculations WHERE")) return calculation;
           return null;
@@ -61,7 +63,7 @@ test("owner, administrator and manager can list all company orders", async () =>
     assert.equal(response.status, 200, role);
     assert.deepEqual(await response.json(), { orders: [{ id: "order-1" }] });
     assert.match(db.calls[0].sql, /WHERE o\.company_id = \?/);
-    assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, "", "", 0, USER.id, 50]);
+    assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, USER.id, role, "", "", 0, USER.id, 50]);
   }
 });
 
@@ -71,7 +73,7 @@ test("executor order list is restricted to their own assignment", async () => {
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.assigned_to = \?/);
   assert.match(db.calls[0].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.calls[0].values, [1, 1, 1, 1, COMPANY, COMPANY, "", "", 1, USER.id, 50]);
+  assert.deepEqual(db.calls[0].values, [1, 1, 1, 1, COMPANY, COMPANY, USER.id, "executor", "", "", 1, USER.id, 50]);
 });
 
 test("executor cannot update an order assigned to another employee", async () => {
@@ -178,7 +180,7 @@ test("calendar order query is bounded to the requested half-open schedule range"
   });
   assert.equal(response.status, 200);
   assert.match(db.calls[0].sql, /o\.scheduled_at >= \? AND o\.scheduled_at < \?/);
-  assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, "", "", 0, USER.id, 1790000000, 1790604800, 100]);
+  assert.deepEqual(db.calls[0].values, [0, 0, 0, 0, COMPANY, COMPANY, USER.id, "manager", "", "", 0, USER.id, 1790000000, 1790604800, 100]);
 });
 
 test("calendar order query rejects incomplete or reversed schedule ranges", async () => {
@@ -236,7 +238,14 @@ test("creating an order from a calculation inherits its customer and server tota
   ]);
   assert.equal(db.batches[0][0].boundValues()[8], 12500);
   assert.equal(db.batches[0][0].boundValues()[9], "order-request-123456");
-  assert.deepEqual(db.batches[0][0].boundValues().slice(10), [COMPANY, COMPANY]);
+  assert.deepEqual(db.batches[0][0].boundValues().slice(10), [
+    COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+  ]);
+  assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);
+  assert.match(db.batches[0][0].sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.match(db.batches[0][0].sql, /c\.customer_id IS \?/);
+  assert.match(db.batches[0][0].sql, /customer_row\.company_id = \?/);
+  assert.match(db.batches[0][0].sql, /WHERE \([\s\S]*NOT EXISTS[\s\S]*OR EXISTS[\s\S]*\)[\s\S]*AND EXISTS/);
 });
 
 test("retrying an order with the same idempotency key returns the original order", async () => {
@@ -253,6 +262,8 @@ test("retrying an order with the same idempotency key returns the original order
     companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-123456", address: "СПб",
   }), env: { DB: db } });
   assert.equal(response.status, 200);
+  assert.match(db.batches[0][2].sql, /actor_m\.is_active = 1/);
+  assert.deepEqual(db.batches[0][2].boundValues(), [COMPANY, "order-request-123456", USER.id]);
   const body = await response.json();
   assert.deepEqual(body.order, { id: "order-original", status: "assigned" });
   assert.equal(body.replayed, true);
@@ -680,4 +691,55 @@ test("unknown membership roles cannot inspect or modify an order", async () => {
   });
   assert.equal(response.status, 403);
   assert.equal(db.batches.length, 0);
+});
+
+
+test("order list query rechecks active membership and current role in the data read", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await listOrders({ request: request("/api/orders?companyId=company-1"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const query = db.calls[0];
+  assert.match(query.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m[\s\S]*actor_m\.is_active = 1 AND actor_m\.role = \?/);
+  assert.deepEqual(query.values.slice(5, 8), [COMPANY, USER.id, "manager"]);
+});
+
+
+test("order creation atomically rechecks active management membership and tenant-owned records", async () => {
+  const db = makeDb({
+    role: "manager",
+    calculation: { id: "calc-1", customer_id: "customer-1", total_amount: 12500 },
+    batchResults: [{ meta: { changes: 0 } }, { meta: { changes: 0 } }, { results: [] }],
+  });
+  const response = await createOrder({
+    request: request("/api/orders", "POST", {
+      companyId: COMPANY, calculationId: "calc-1", idempotencyKey: "order-request-race-123",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 500);
+  const insert = db.batches[0][0];
+  assert.match(insert.sql, /actor_m\.is_active = 1/);
+  assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.match(insert.sql, /c\.company_id = \? AND c\.id = \? AND c\.customer_id IS \?/);
+  assert.match(insert.sql, /customer_row\.company_id = \? AND customer_row\.id = \?/);
+  assert.deepEqual(insert.boundValues().slice(-10), [
+    "order-request-race-123", COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+  ]);
+});
+
+
+test("order patch state read rechecks active membership and current role", async () => {
+  const db = makeDb({ role: "manager" });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "in_progress",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const stateRead = db.firstCalls.find(call => call.sql.includes("FROM orders o") && call.sql.includes("actor_m"));
+  assert.ok(stateRead, "order state must be read only while actor membership remains active");
+  assert.match(stateRead.sql, /actor_m\.is_active = 1/);
+  assert.match(stateRead.sql, /actor_m\.role = \?/);
+  assert.deepEqual(stateRead.values, ["order-1", COMPANY, USER.id, "manager"]);
 });

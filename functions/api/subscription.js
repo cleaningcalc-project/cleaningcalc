@@ -31,8 +31,14 @@ export async function onRequestGet({ request, env }) {
             p.features_json AS featuresJson
        FROM company_subscriptions s
        JOIN subscription_plans p ON p.id = s.plan_id
-      WHERE s.company_id = ? LIMIT 1`
-  ).bind(companyId).first();
+      WHERE s.company_id = ?
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = s.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator')
+        )
+      LIMIT 1`
+  ).bind(companyId, user.id).first();
 
   const usage = await env.DB.prepare(
     `SELECT
@@ -42,8 +48,13 @@ export async function onRequestGet({ request, env }) {
          WHERE company_id = ? AND accepted_at IS NULL AND expires_at > unixepoch()) AS pendingInvitations,
        (SELECT COUNT(*) FROM orders
          WHERE company_id = ? AND created_at >= COALESCE(?, ?, unixepoch())
-           AND status != 'cancelled') AS ordersInPeriod`
-  ).bind(companyId, companyId, companyId, subscription?.periodStartedAt ?? null, subscription?.trialStartedAt ?? null).first();
+           AND status != 'cancelled') AS ordersInPeriod
+     WHERE EXISTS (
+       SELECT 1 FROM company_memberships actor_m
+        WHERE actor_m.company_id = ? AND actor_m.user_id = ?
+          AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator')
+     )`
+  ).bind(companyId, companyId, companyId, subscription?.periodStartedAt ?? null, subscription?.trialStartedAt ?? null, companyId, user.id).first();
 
   let features = {};
   if (subscription?.featuresJson) {

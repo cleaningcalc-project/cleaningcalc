@@ -217,6 +217,16 @@ BEGIN
   SELECT RAISE(ABORT, 'calculation_contact_snapshot_is_immutable');
 END`);
 
+// Migration 0017 keeps legacy rows and protects new reversal retries.
+await ensureColumn("order_payment_reversals", "idempotency_key", "TEXT");
+await query("CREATE UNIQUE INDEX IF NOT EXISTS idx_order_payment_reversals_company_idempotency ON order_payment_reversals(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL");
+const reversalIndex = (await query("PRAGMA index_list(order_payment_reversals)"))
+  .find(row => row.name === "idx_order_payment_reversals_company_idempotency");
+if (!reversalIndex?.unique || !reversalIndex.partial ||
+    (await query("PRAGMA index_info(idx_order_payment_reversals_company_idempotency)")).map(row => row.name).join(",") !== "company_id,idempotency_key") {
+  throw new Error("Missing or incompatible reversal retry index");
+}
+
 const calculationColumns = new Set(
   (await query("PRAGMA table_info(calculations)")).map((column) => column.name),
 );
@@ -288,4 +298,4 @@ if (
   );
 }
 
-console.log("Preview D1 migrations 0008–0016 applied and verified.");
+console.log("Preview D1 migrations 0008–0017 applied and verified.");

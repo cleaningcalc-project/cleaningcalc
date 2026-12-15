@@ -85,8 +85,13 @@ export async function onRequestPost({ request, env }) {
         `UPDATE company_memberships SET role = ? WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
           AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
-      ).bind(role, companyId, targetUserId, target.role, companyId, user.id));
+                             AND actor_m.is_active = 1
+                             AND (actor_m.role = 'owner' OR
+                                  (actor_m.role = 'administrator'
+                                   AND company_memberships.role IN ('manager', 'executor')
+                                   AND ? != 'administrator'))
+          )`
+      ).bind(role, companyId, targetUserId, target.role, companyId, user.id, role));
       const results = await env.DB.batch(statements);
       const result = results?.[results.length - 1];
       if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "member_not_found" }, 404);
@@ -135,7 +140,9 @@ export async function onRequestPost({ request, env }) {
       `UPDATE company_memberships SET is_active = 0 WHERE company_id = ? AND user_id = ? AND is_active = 1 AND role = ?
           AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
+                             AND actor_m.is_active = 1
+                             AND (actor_m.role = 'owner' OR
+                                  (actor_m.role = 'administrator' AND company_memberships.role IN ('manager', 'executor'))))`
     ).bind(companyId, targetUserId, target.role, companyId, user.id));
     const results = await env.DB.batch(statements);
     const result = results?.[results.length - 1];
@@ -172,13 +179,21 @@ export async function onRequestPost({ request, env }) {
             )
             AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
-      ).bind(invitationId, companyId, companyId, user.id),
+                             AND actor_m.is_active = 1
+                             AND (actor_m.role = 'owner' OR
+                                  (actor_m.role = 'administrator' AND EXISTS (
+                                    SELECT 1 FROM invitations allowed_i
+                                     WHERE allowed_i.id = ? AND allowed_i.company_id = ?
+                                       AND allowed_i.role != 'administrator'
+                                  ))))`
+      ).bind(invitationId, companyId, companyId, invitationId, companyId, user.id),
       env.DB.prepare(
         `DELETE FROM invitations WHERE id = ? AND company_id = ? AND accepted_at IS NULL
           AND EXISTS (SELECT 1 FROM company_memberships actor_m
                            WHERE actor_m.company_id = ? AND actor_m.user_id = ?
-                             AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator'))`
+                             AND actor_m.is_active = 1
+                             AND (actor_m.role = 'owner' OR
+                                  (actor_m.role = 'administrator' AND invitations.role != 'administrator')))`
       ).bind(invitationId, companyId, companyId, user.id),
     ]);
     if (Number(results?.[1]?.meta?.changes || 0) !== 1) {

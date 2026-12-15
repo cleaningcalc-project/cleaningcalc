@@ -46,7 +46,10 @@ test("owner and administrator can read sanitized subscription event history for 
     assert.equal(response.status, 200, role);
     assert.deepEqual(await response.json(), { events });
     const query = db.calls.find(call => call.type === "all");
-    assert.deepEqual(query.values, ["company-a"]);
+    assert.deepEqual(query.values, ["company-a", USER.id]);
+    assert.match(query.sql, /EXISTS\s*\(\s*SELECT 1 FROM company_memberships actor_m/i);
+    assert.match(query.sql, /actor_m\.is_active = 1/);
+    assert.match(query.sql, /actor_m\.role IN \('owner', 'administrator'\)/);
     assert.match(query.sql, /LIMIT 50/);
     assert.doesNotMatch(query.sql, /payload_hash|provider_customer_id|provider_subscription_id/i);
   }
