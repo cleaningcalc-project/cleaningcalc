@@ -470,6 +470,24 @@ test("reopening an assigned order clears its executor and records reassignment",
 });
 
 
+test("executor status changes recheck active executor membership inside the update", async () => {
+  const db = makeDb({
+    role: "executor",
+    order: { id: "order-1", status: "in_progress", assignedTo: USER.id },
+  });
+  const response = await updateOrder({
+    request: request("/api/orders", "PATCH", {
+      companyId: COMPANY, orderId: "order-1", status: "completed",
+    }),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 200);
+  const update = db.batches[0][0];
+  assert.match(update.sql, /actor_m\.is_active = 1/);
+  assert.match(update.sql, /actor_m\.role = 'executor'/);
+  assert.deepEqual(update.boundValues(), ["completed", "order-1", COMPANY, "in_progress", USER.id]);
+});
+
 test("manager cannot cancel an order while active payments remain", async () => {
   const db = makeDb({
     role: "manager",
