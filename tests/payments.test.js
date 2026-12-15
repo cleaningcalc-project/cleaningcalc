@@ -105,6 +105,23 @@ test("manager can record a payment with an atomic outstanding-balance condition"
   assert.deepEqual(db.batches[0][0].boundValues().slice(1), [COMPANY, USER.id, 5000, "transfer", "Аванс", "payment-request-123456", "order-1", COMPANY, COMPANY, USER.id, 5000]);
 });
 
+test("idempotent payment lookup rechecks active management membership", async () => {
+  const db = makeDb({ changes: 0, existingPayment: {
+    id: "payment-existing", orderId: "order-1", amount: 5000,
+    paymentMethod: "transfer", note: null, receivedBy: USER.id,
+  } });
+  const response = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 5000, paymentMethod: "transfer",
+    idempotencyKey: "payment-request-replay-123",
+  }), env: { DB: db } });
+  assert.equal(response.status, 200);
+  const lookup = db.batches[0][1];
+  assert.match(lookup.sql, /EXISTS \(\s*SELECT 1 FROM company_memberships actor_m/);
+  assert.match(lookup.sql, /actor_m\.is_active = 1/);
+  assert.match(lookup.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
+  assert.deepEqual(lookup.boundValues(), [COMPANY, "payment-request-replay-123", COMPANY, USER.id]);
+});
+
 test("a newly inserted payment is not incorrectly reported as an idempotent replay", async () => {
   const db = makeDb({ changes: 1, existingPayment: {
     id: "payment-new", orderId: "order-1", amount: 5000, paymentMethod: "transfer",
