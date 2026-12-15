@@ -19,7 +19,7 @@ export async function applyVerifiedSubscriptionEvent(db, event) {
   if (!event || typeof event !== "object" ||
       typeof event.provider !== "string" || !/^[a-z0-9_-]{2,40}$/i.test(event.provider) ||
       typeof event.providerEventId !== "string" ||
-      !/^[\\x21-\\x7e]{1,200}$/.test(event.providerEventId) ||
+      !/^[!-~]{1,200}$/.test(event.providerEventId) ||
       typeof event.providerSubscriptionId !== "string" ||
       event.providerSubscriptionId.length < 1 || event.providerSubscriptionId.length > 200 ||
       !isInteger(event.occurredAt) || !isHexDigest(event.payloadHash) ||
