@@ -34,7 +34,7 @@ export async function onRequestGet({ request, env }) {
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
       LIMIT 1`
-  ).bind(companyId).first();
+  ).bind(companyId, user.id).first();
 
   if (!row) return json({ error: "company_not_found" }, 404);
   let rates;
