@@ -96,6 +96,7 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
        LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
       WHERE o.company_id = ? AND o.status != 'cancelled'
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       GROUP BY o.company_id, o.id
      HAVING balanceAmount > 0
       ORDER BY o.created_at DESC LIMIT 100`
@@ -122,8 +123,9 @@ export async function onRequestGet({ request, env }) {
        LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
        LEFT JOIN users u ON u.id = m.user_id
       WHERE o.company_id = ? AND o.status != 'cancelled'
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       GROUP BY o.company_id, o.id ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(companyId).all();
+  ).bind(companyId, auth.user.id).all();
   return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
     payments: rows.results || [], balances: balances.results || [],
