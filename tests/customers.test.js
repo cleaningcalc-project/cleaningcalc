@@ -10,7 +10,7 @@ import {
 const USER = { id: "user-1", email: "owner@example.test", full_name: "Test Owner" };
 const COMPANY = "company-1";
 
-function makeDb({ role = "owner", companyId = COMPANY, changes = 1 } = {}) {
+function makeDb({ role = "owner", companyId = COMPANY, changes = 1, includeChangeMetadata = true } = {}) {
   const calls = [];
   return {
     calls,
@@ -35,7 +35,7 @@ function makeDb({ role = "owner", companyId = COMPANY, changes = 1 } = {}) {
         async run() {
           if (sql.includes("auth_rate_limits")) return { success: true, meta: { changes: 1 } };
           calls.push({ kind: "run", sql, values });
-          return { success: true, meta: { changes } };
+          return includeChangeMetadata ? { success: true, meta: { changes } } : { success: true };
         },
       };
       return statement;
@@ -81,6 +81,16 @@ test("customer creation stores a normalized profile in the authenticated company
   assert.equal(body.customer.name, "Test Client");
   assert.equal(db.calls[0].values[1], COMPANY);
   assert.equal(db.calls[0].values[5], USER.id);
+});
+
+test("customer creation fails closed when the database omits change metadata", async () => {
+  const db = makeDb({ includeChangeMetadata: false });
+  const response = await createCustomer({
+    request: request("/api/customers", "POST", profile),
+    env: { DB: db },
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "customer_write_unconfirmed" });
 });
 
 test("customer creation requires a name or phone", async () => {
