@@ -151,6 +151,7 @@ test("invitation acceptance rejects requests without an authenticated session", 
           if (sql.includes("FROM sessions s")) return null;
           return null;
         },
+        async run() { return { success: true, meta: { changes: 1 } }; },
       };
       return statement;
     },
@@ -172,6 +173,7 @@ test("invitation acceptance rejects malformed tokens without querying invitation
           if (sql.includes("FROM invitations")) invitationLookup = true;
           return null;
         },
+        async run() { return { success: true, meta: { changes: 1 } }; },
       };
       return statement;
     },
