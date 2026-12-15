@@ -1,30 +1,45 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { readFile } from "node:fs/promises";
+import { access, readFile, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const databasePath = process.env.SQLITE_PATH || "./data/cleaningcalc.sqlite";
-const dumpPath = process.argv[2];
+const args = process.argv.slice(2);
+const dryRun = args.includes("--dry-run");
+const files = args.filter(arg => arg !== "--dry-run");
+const dumpPath = files.length === 1 && !files[0].startsWith("-") ? files[0] : null;
+
+async function expectedSchema() {
+  const directory = resolve(ROOT, "migrations");
+  const filenames = (await readdir(directory)).filter(name => /^\d+_.*\.sql$/.test(name)).sort();
+  const reference = new DatabaseSync(":memory:");
+  try {
+    for (const name of filenames) reference.exec(await readFile(resolve(directory, name), "utf8"));
+    return { filenames, objects: schemaObjects(reference) };
+  } finally {
+    reference.close();
+  }
+}
+
+function schemaObjects(database) {
+  return database.prepare(`SELECT type, name, sql FROM sqlite_master
+    WHERE name NOT GLOB 'sqlite_*' AND name <> '_schema_migrations'
+    ORDER BY type, name`).all();
+}
 
 if (!dumpPath) {
-  console.error("Usage: node scripts/import-d1-sqlite.mjs <wrangler-d1-data-export.sql>");
+  console.error("Usage: node scripts/import-d1-sqlite.mjs [--dry-run] <wrangler-d1-data-export.sql>");
   process.exitCode = 2;
 } else {
   const sqlDump = await readFile(resolve(dumpPath), "utf8");
+  await access(databasePath);
+  const expected = await expectedSchema();
   const db = new DatabaseSync(databasePath);
   try {
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    const ledger = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_schema_migrations'").get();
-    assert.ok(ledger, "Target database must first be initialized with npm run db:migrate");
-
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '_schema_migrations'").all().map(row => row.name);
-    assert.ok(tables.length > 0, "Target database schema is missing");
-    for (const table of tables) {
-      const count = db.prepare(`SELECT COUNT(*) AS count FROM "${table.replaceAll('"', '""')}"`).get().count;
-      assert.equal(Number(count), 0, `Refusing to import into non-empty table: ${table}`);
-    }
+    const tables = expected.objects.filter(row => row.type === "table").map(row => row.name);
 
     function splitStatements(source) {
       const statements = [];
@@ -47,8 +62,6 @@ if (!dumpPath) {
           if (char === quote) {
             if (source[i + 1] === quote) { i += 1; continue; }
             quote = null;
-          } else if (char === "\\" && (quote === "'" || quote === '"')) {
-            i += 1;
           }
           continue;
         }
@@ -87,23 +100,42 @@ if (!dumpPath) {
     }
     assert.ok(inserts.length > 0, "D1 data export contains no application rows");
 
+    let summary;
     db.exec("BEGIN IMMEDIATE");
     try {
+      // Validate the same target snapshot that receives the data.
+      const ledger = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='_schema_migrations'").get();
+      assert.ok(ledger, "Target database must first be initialized with npm run db:migrate");
+      const applied = db.prepare("SELECT filename FROM _schema_migrations ORDER BY filename").all().map(row => row.filename);
+      assert.deepEqual(applied, expected.filenames, "Target migration ledger does not match this release");
+      if (JSON.stringify(schemaObjects(db)) !== JSON.stringify(expected.objects)) {
+        throw new Error("Target schema differs from the migrated reference database");
+      }
+      for (const table of tables) {
+        const occupied = db.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get();
+        if (occupied) throw new Error(`Refusing to import into non-empty table: ${table}`);
+      }
       db.exec("PRAGMA defer_foreign_keys = ON");
-      for (const statement of inserts) db.exec(statement);
+      for (const statement of inserts) {
+        const insert = db.prepare(statement);
+        if (insert.sourceSQL.trim() !== statement) throw new Error("Incomplete INSERT statement");
+        insert.run();
+      }
       const violations = db.prepare("PRAGMA foreign_key_check").all();
       assert.equal(violations.length, 0, `Imported data has foreign-key violations: ${JSON.stringify(violations.slice(0, 5))}`);
-      db.exec("COMMIT");
+      summary = tables.map(table => ({
+        table,
+        rows: Number(db.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count),
+      })).filter(item => item.rows > 0);
+      db.exec(dryRun ? "ROLLBACK" : "COMMIT");
     } catch (error) {
-      db.exec("ROLLBACK");
+      if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
 
-    const summary = tables.map(table => ({
-      table,
-      rows: Number(db.prepare(`SELECT COUNT(*) AS count FROM "${table.replaceAll('"', '""')}"`).get().count),
-    })).filter(item => item.rows > 0);
     console.log(JSON.stringify({
+      dryRun,
+      committed: !dryRun,
       importedStatements: inserts.length,
       skippedD1MigrationLedgerStatements: skippedMigrationRows,
       skippedSqliteMetadataStatements: skippedSqliteMetadataRows,
