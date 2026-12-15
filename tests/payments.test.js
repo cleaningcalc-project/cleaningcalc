@@ -203,4 +203,31 @@ test("payment reversal rejects duplicate or foreign payment without modifying or
   assert.match(db.batches[0][0].sql, /INSERT INTO order_payment_reversals/);
 });
 
+test("executors cannot record or reverse company payments", async () => {
+  const db = makeDb({ role: "executor" });
+  const create = await onRequestPost({ request: request("/api/payments", "POST", {
+    companyId: COMPANY, orderId: "order-1", amount: 1000, paymentMethod: "cash",
+    idempotencyKey: "executor-payment-request-123",
+  }), env: { DB: db } });
+  assert.equal(create.status, 403);
+  assert.equal(db.batches.length, 0, "executor payment attempt must not write");
 
+  const { onRequestPost: reversePayment } = await import("../functions/api/payments/reverse.js");
+  const reverse = await reversePayment({ request: request("/api/payments/reverse", "POST", {
+    companyId: COMPANY, paymentId: "payment-1", reason: "Duplicate payment",
+  }), env: { DB: db } });
+  assert.equal(reverse.status, 403);
+  assert.equal(db.batches.length, 0, "executor reversal attempt must not write");
+});
+
+test("all management roles may record company payments", async () => {
+  for (const role of ["owner", "administrator", "manager"]) {
+    const db = makeDb({ role });
+    const response = await onRequestPost({ request: request("/api/payments", "POST", {
+      companyId: COMPANY, orderId: "order-1", amount: 1000, paymentMethod: "cash",
+      idempotencyKey: `role-payment-request-${role}-123`,
+    }), env: { DB: db } });
+    assert.equal(response.status, 201, `${role} should be able to record payments`);
+    assert.equal(db.batches.length, 1);
+  }
+});
