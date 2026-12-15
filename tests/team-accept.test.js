@@ -17,6 +17,7 @@ function makeDb({ validInvitation = true, attempts = [1, 1], subscription = null
       const statement = {
         sql,
         bind(...args) { values = args; return statement; },
+        boundValues() { return values; },
         async first() {
           if (sql.includes("FROM company_subscriptions s")) return subscription;
           if (sql.includes("AS seatsUsed")) return { seatsUsed: seatUsage };
@@ -66,6 +67,13 @@ test("accepting a pending invitation never overwrites an already-active member r
   });
 
   const membershipSql = db.batched[0].sql;
+  const insertValues = db.batched[0].boundValues();
+  assert.equal(insertValues.length, 4);
+  assert.equal(insertValues[0], USER.id);
+  assert.equal(insertValues[1], "invite-1");
+  assert.match(membershipSql, /token_hash = \?/);
+  assert.match(membershipSql, /email = \? COLLATE NOCASE/);
+  assert.equal(insertValues[3], USER.email);
   assert.match(membershipSql, /ON CONFLICT\(company_id, user_id\) DO UPDATE SET/);
   assert.match(membershipSql, /WHERE company_memberships\.is_active = 0/);
   assert.match(membershipSql, /max_active_seats/);
