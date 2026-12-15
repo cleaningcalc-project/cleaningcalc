@@ -19,7 +19,6 @@ if (!migrationLedger) {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
   ).all().map(row => row.name);
   if (existingTables.length) {
-    db.close();
     throw new Error(
       `Refusing to apply the full migration chain to a non-empty database without _schema_migrations (found: ${existingTables.join(", ")}). Create a fresh SQLite database and perform a separately reviewed data import.`
     );
