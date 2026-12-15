@@ -158,12 +158,21 @@ export async function onRequestPost({ request, env }) {
                  ON r.company_id = p.company_id AND r.payment_id = p.id
               WHERE p.company_id = o.company_id AND p.order_id = o.id
                 AND r.id IS NULL) + ? <= o.price_amount
+        AND EXISTS (SELECT 1 FROM company_memberships actor_membership
+                     WHERE actor_membership.company_id = o.company_id
+                       AND actor_membership.user_id = ? AND actor_membership.is_active = 1
+                       AND actor_membership.role = ?)
      ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-  ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, amount);
+  ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, amount, auth.user.id, auth.role);
   const lookup = env.DB.prepare(
     `SELECT id, order_id AS orderId, amount, payment_method AS paymentMethod, note, received_by AS receivedBy
-       FROM order_payments WHERE company_id = ? AND idempotency_key = ? LIMIT 1`
-  ).bind(companyId, idempotencyKey);
+       FROM order_payments p
+      WHERE p.company_id = ? AND p.idempotency_key = ?
+        AND EXISTS (SELECT 1 FROM company_memberships actor_membership
+                     WHERE actor_membership.company_id = p.company_id
+                       AND actor_membership.user_id = ? AND actor_membership.is_active = 1
+                       AND actor_membership.role = ?) LIMIT 1`
+  ).bind(companyId, idempotencyKey, auth.user.id, auth.role);
   const results = await env.DB.batch([insert, lookup]);
   const payment = results?.[1]?.results?.[0] || results?.[1]?.[0] || null;
   const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
