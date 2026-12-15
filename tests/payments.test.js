@@ -28,7 +28,18 @@ function makeDb({ role = "manager", membership = true, changes = 1, assigned = t
       };
       return stmt;
     },
-    async batch(statements) { batches.push(statements); return [includeChangeMetadata ? { meta: { changes } } : {}, { results: existingPayment ? [existingPayment] : [] }]; },
+    async batch(statements) {
+      batches.push(statements);
+      if (statements.length === 6) return [
+        { results: [{ receivedAmount: 12500, paymentCount: 2 }] },
+        { results: [{ outstandingAmount: 7000, outstandingOrders: 1 }] },
+        { results: [{ id: "payment-1", amount: 5000 }] },
+        { results: [{ orderId: "order-1", balanceAmount: 7000 }] },
+        { results: [{ employeeName: "Owner", receivedAmount: 5000 }] },
+        { results: [{ orderId: "order-1", paidAmount: 5000 }] },
+      ];
+      return [includeChangeMetadata ? { meta: { changes } } : {}, { results: existingPayment ? [existingPayment] : [] }];
+    },
   };
 }
 function request(path, method = "GET", body) {
@@ -48,9 +59,11 @@ test("finance summary is scoped to company and selected calendar month", async (
   assert.equal(body.summary.receivedAmount, 12500);
   assert.equal(body.outstanding.outstandingAmount, 7000);
   assert.equal(body.payments.length, 1);
-  assert.deepEqual(db.calls[2].values, [COMPANY, 1796083200, 1798761600]);
-  assert.match(db.calls[3].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
-  assert.deepEqual(db.calls[3].values, [COMPANY, COMPANY]);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 6);
+  assert.deepEqual(db.batches[0][0].boundValues(), [COMPANY, 1796083200, 1798761600]);
+  assert.match(db.batches[0][1].sql, /WHERE p\.company_id = \? AND r\.id IS NULL GROUP BY/);
+  assert.deepEqual(db.batches[0][1].boundValues(), [COMPANY, COMPANY]);
 });
 
 test("all finance aggregates exclude reversed ledger entries while history retains audit rows", async () => {
@@ -60,8 +73,8 @@ test("all finance aggregates exclude reversed ledger entries while history retai
     env: { DB: db },
   });
   assert.equal(response.status, 200);
-  const paymentQueries = db.calls.filter(call => call.sql.includes("order_payments"));
-  assert.ok(paymentQueries.length >= 5, "summary, outstanding, history, balances and reports are queried");
+  const paymentQueries = db.batches[0];
+  assert.equal(paymentQueries.length, 6, "summary, outstanding, history, balances and reports share one batch");
   const [summary, outstanding, history, balances, employeeReport, orderReport] = paymentQueries;
   assert.match(summary.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
   assert.match(outstanding.sql, /LEFT JOIN order_payment_reversals[\s\S]*r\.id IS NULL/);
@@ -585,4 +598,20 @@ test("payment reversal fails closed when the database does not confirm one inser
   });
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), { error: "payment_not_found_or_already_reversed" });
+});
+
+
+test("all finance report queries execute in one D1 batch", async () => {
+  const db = makeDb();
+  const response = await onRequestGet({ request: request("/api/payments?companyId=company-1&month=2026-12"), env: { DB: db } });
+  assert.equal(response.status, 200);
+  assert.equal(db.batches.length, 1);
+  assert.equal(db.batches[0].length, 6);
+  const sql = db.batches[0].map(statement => statement.sql);
+  assert.ok(sql[0].includes("SUM(amount)"));
+  assert.ok(sql[1].includes("outstandingAmount"));
+  assert.ok(sql[2].includes("reversalReason"));
+  assert.ok(sql[3].includes("balanceAmount"));
+  assert.ok(sql[4].includes("employeeEmail"));
+  assert.ok(sql[5].includes("executorName"));
 });
