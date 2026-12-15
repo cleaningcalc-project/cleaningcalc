@@ -1,4 +1,5 @@
 import { json, sameOrigin, readJson, getSession, randomToken, sha256, rateLimit } from "../_lib/auth.js";
+import { getEmailOrigin } from "../_lib/email.js";
 import { checkSeatCreationEntitlement } from "../_lib/entitlements.js";
 
 function escapeHtml(value) {
@@ -18,6 +19,8 @@ export async function onRequestPost({ request, env }) {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
     return json({ error: "email_service_not_configured" }, 503);
   }
+  const origin = getEmailOrigin(request, env);
+  if (!origin) return json({ error: "email_origin_not_configured" }, 503);
 
   const body = await readJson(request);
   if (!body) return json({ error: "invalid_json" }, 400);
@@ -107,7 +110,6 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "invitation_could_not_be_created" }, 409);
   }
 
-  const origin = (env.APP_ORIGIN || new URL(request.url).origin).replace(/\/+$/, "");
   const link = `${origin}/auth.html?invite=${encodeURIComponent(rawToken)}`;
   let sent = false;
   try {
