@@ -10,7 +10,15 @@ const REQUIRED = [
   "company_subscriptions", "subscription_events",
 ];
 
-function envWithTables(tables) {
+const REQUIRED_COLUMNS = {
+  company_memberships: ["role", "is_active"],
+  order_payments: ["paid_at", "idempotency_key"],
+  order_payment_reversals: ["payment_id", "reversed_at"],
+  public_quote_links: ["token_hash", "expires_at", "revoked_at"],
+  company_subscriptions: ["provider_event_at", "last_provider_event_id"],
+};
+
+function envWithTables(tables, omittedColumn = null) {
   return {
     DB: {
       prepare(sql) {
@@ -20,7 +28,16 @@ function envWithTables(tables) {
             return null;
           },
           async all() {
-            return { results: tables.map((name) => ({ name })) };
+            if (sql === "SELECT name FROM sqlite_master WHERE type = 'table'") {
+              return { results: tables.map((name) => ({ name })) };
+            }
+            const table = sql.match(/^PRAGMA table_info\(([^)]+)\)$/)?.[1];
+            if (table) {
+              return { results: (REQUIRED_COLUMNS[table] || [])
+                .filter((name) => !(omittedColumn?.table === table && omittedColumn.column === name))
+                .map((name) => ({ name })) };
+            }
+            return { results: [] };
           },
         };
       },
@@ -48,4 +65,19 @@ test("health reports an unconfigured database", async () => {
   const response = await onRequestGet({ env: {} });
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { ok: false, database: "not_configured" });
+});
+
+
+test("health rejects an outdated schema missing a required column", async () => {
+  for (const omittedColumn of [
+    { table: "company_memberships", column: "is_active" },
+    { table: "order_payments", column: "idempotency_key" },
+    { table: "order_payment_reversals", column: "reversed_at" },
+    { table: "public_quote_links", column: "token_hash" },
+    { table: "company_subscriptions", column: "last_provider_event_id" },
+  ]) {
+    const response = await onRequestGet({ env: envWithTables(REQUIRED, omittedColumn) });
+    assert.equal(response.status, 503, `missing ${omittedColumn.table}.${omittedColumn.column} must fail health check`);
+    assert.deepEqual(await response.json(), { ok: false, database: "schema_not_ready" });
+  }
 });
