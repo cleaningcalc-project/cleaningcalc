@@ -190,7 +190,7 @@ export async function onRequestPost({ request, env }) {
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
       LIMIT 1`
-  ).bind(companyId, idempotencyKey, companyId, auth.user.id);
+  ).bind(companyId, idempotencyKey, auth.user.id);
   const results = await env.DB.batch([insert, lookup]);
   const changeCount = Number(results?.[0]?.meta?.changes);
   if (!Number.isInteger(changeCount) || changeCount < 0 || changeCount > 1) {
