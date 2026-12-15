@@ -69,14 +69,17 @@ export async function onRequestPost({ request, env }) {
       `UPDATE invitations
           SET accepted_at = unixepoch()
         WHERE id = ? AND accepted_at IS NULL AND expires_at > unixepoch()
+          AND changes() = 1
           AND EXISTS (
             SELECT 1 FROM company_memberships
              WHERE company_id = invitations.company_id AND user_id = ? AND is_active = 1
+               AND role = invitations.role
           )`
     ).bind(invitation.id, user.id),
   ]);
 
-  if (Number(results?.[1]?.meta?.changes || 0) !== 1) {
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 ||
+      Number(results?.[1]?.meta?.changes || 0) !== 1) {
     return json({ error: "invitation_invalid_or_expired" }, 400);
   }
 
