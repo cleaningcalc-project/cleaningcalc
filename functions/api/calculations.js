@@ -171,7 +171,8 @@ export async function onRequestPost({ request, env }) {
          windows_count, base_amount, extras_amount, adjustment_amount,
          total_amount, details_json, client_name_snapshot, client_phone_snapshot, client_city_snapshot)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))`;
+        WHERE EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = ? AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
+          AND (? IS NULL OR EXISTS (SELECT 1 FROM customers linked_customer WHERE linked_customer.id = ? AND linked_customer.company_id = ?))`;
   statements.push(env.DB.prepare(calculationInsert).bind(
     calculationId, companyId, user.id, customerId, type, area, rooms, bathrooms,
     windowsCount, baseAmount, extrasAmount, adjustmentAmount,
