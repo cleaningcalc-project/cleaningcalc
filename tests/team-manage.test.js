@@ -41,7 +41,9 @@ test("deactivating a member disables only their membership in the selected compa
  assert.match(update.sql,/company_id = \?/);
  assert.match(update.sql,/user_id = \?/);
  assert.match(update.sql,/is_active = 1/);
- assert.deepEqual(update.values,["company-1","worker-1","manager"]);
+ assert.deepEqual(update.values,["company-1","worker-1","manager","owner-1","owner"]);
+ assert.match(update.sql,/actor_membership\.is_active = 1/);
+ assert.match(update.sql,/actor_membership\.role = \?/);
  assert.equal(db.calls.some(call=>call.sql.includes("UPDATE sessions")||call.sql.includes("DELETE FROM sessions")),false,
   "deactivation must not revoke the user's sessions for other companies");
 });
@@ -161,4 +163,62 @@ test("unknown membership roles cannot manage company team", async () => {
   });
   assert.equal(response.status, 403);
   assert.equal(db.calls.some(call => /^(UPDATE company_memberships|DELETE FROM invitations|DELETE FROM users)/.test(call.sql)), false);
+});
+
+
+test("team mutations recheck the actor's active management membership inside each write", async () => {
+ const db=makeDb({actorRole:"owner",targetRole:"executor"});
+ const response=await onRequestPost({
+  request:req({action:"deactivate_member",userId:"worker-1"}),
+  env:{DB:db}
+ });
+ assert.equal(response.status,200);
+ const mutations=db.calls.filter(call =>
+  call.sql.includes("INSERT INTO order_events") ||
+  call.sql.includes("UPDATE orders SET assigned_to = NULL") ||
+  call.sql.includes("UPDATE company_memberships SET is_active = 0")
+ );
+ assert.equal(mutations.length,4);
+ for (const mutation of mutations) {
+  assert.match(mutation.sql,/actor_membership\.user_id = \?/);
+  assert.match(mutation.sql,/actor_membership\.is_active = 1/);
+  assert.match(mutation.sql,/actor_membership\.role = \?/);
+  assert.equal(mutation.values.at(-2),"owner-1");
+  assert.equal(mutation.values.at(-1),"owner");
+ }
+ const orderMutations=mutations.filter(call=>call.sql.includes("orders"));
+ for (const mutation of orderMutations) {
+  assert.match(mutation.sql,/m\.is_active = 1/,"inactive executors must not retain active order assignments");
+ }
+});
+
+
+test("invitation cancellation rechecks exact actor role in both cleanup writes", async () => {
+ const db=makeDb({actorRole:"owner"});
+ const response=await onRequestPost({request:req({action:"cancel_invitation",invitationId:"invite-1"}),env:{DB:db}});
+ assert.equal(response.status,200);
+ const writes=db.calls.filter(call=>call.sql.startsWith("DELETE FROM users") || call.sql.startsWith("DELETE FROM invitations"));
+ assert.equal(writes.length,2);
+ for (const write of writes) {
+  assert.match(write.sql,/actor_membership\.user_id = \?/);
+  assert.match(write.sql,/actor_membership\.is_active = 1/);
+  assert.match(write.sql,/actor_membership\.role = \?/);
+  assert.equal(write.values.at(-2),"owner-1");
+  assert.equal(write.values.at(-1),"owner");
+ }
+});
+
+test("every executor order release write binds actor identity and exact role", async () => {
+ const db=makeDb({actorRole:"administrator",targetRole:"executor"});
+ const response=await onRequestPost({request:req({action:"deactivate_member",userId:"worker-1"}),env:{DB:db}});
+ assert.equal(response.status,200);
+ const writes=db.calls.filter(call=>call.sql.includes("INSERT INTO order_events") || call.sql.includes("UPDATE orders SET assigned_to = NULL"));
+ assert.equal(writes.length,3);
+ for (const write of writes) {
+  assert.match(write.sql,/actor_membership\.role = \?/);
+  assert.equal(write.values.at(-2),"owner-1");
+  assert.equal(write.values.at(-1),"administrator");
+ }
+ const orderUpdate=writes.find(write=>write.sql.includes("UPDATE orders SET assigned_to = NULL"));
+ assert.equal(orderUpdate.values.length,4);
 });
