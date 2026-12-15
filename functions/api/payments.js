@@ -154,6 +154,12 @@ export async function onRequestPost({ request, env }) {
      SELECT ?, ?, o.id, ?, ?, ?, ?, ?
        FROM orders o
       WHERE o.id = ? AND o.company_id = ? AND o.status != 'cancelled'
+        AND EXISTS (
+          SELECT 1 FROM company_memberships actor_m
+           WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ?
+             AND actor_m.is_active = 1
+             AND actor_m.role IN ('owner', 'administrator', 'manager')
+        )
         AND (SELECT COALESCE(SUM(p.amount), 0)
                FROM order_payments p
                LEFT JOIN order_payment_reversals r
@@ -161,7 +167,7 @@ export async function onRequestPost({ request, env }) {
               WHERE p.company_id = o.company_id AND p.order_id = o.id
                 AND r.id IS NULL) + ? <= o.price_amount
      ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-  ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, amount);
+  ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, companyId, auth.user.id, amount);
   const lookup = env.DB.prepare(
     `SELECT p.id, p.order_id AS orderId, p.amount,
             p.payment_method AS paymentMethod, p.note,
