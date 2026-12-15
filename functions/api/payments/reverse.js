@@ -57,7 +57,10 @@ export async function onRequestPost({ request, env }) {
     ).bind(companyId, idempotencyKey, auth.user.id, auth.role),
   ]);
   const reversal = results?.[1]?.results?.[0] || results?.[1]?.[0] || null;
-  const inserted = Number(results?.[0]?.meta?.changes || 0) === 1;
+  const changes = results?.[0]?.meta?.changes;
+  if (changes !== 0 && changes !== 1) return json({ error: "reversal_write_unconfirmed" }, 409);
+  const inserted = changes === 1;
+  if (inserted && !reversal) return json({ error: "reversal_write_unconfirmed" }, 409);
   if (reversal) {
     const sameRequest = reversal.paymentId === paymentId &&
       reversal.reversedBy === auth.user.id && reversal.reason === reason;

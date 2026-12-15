@@ -173,7 +173,7 @@ export async function onRequestPost({ request, env }) {
               WHERE p.company_id = o.company_id AND p.order_id = o.id
                 AND r.id IS NULL) + ? <= o.price_amount
      ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-  ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, companyId, auth.user.id, amount);
+  ).bind(id, companyId, auth.user.id, amount, method, normalizedNote, idempotencyKey, orderId, companyId, auth.user.id, amount);
   const lookup = env.DB.prepare(
     `SELECT p.id, p.order_id AS orderId, p.amount,
             p.payment_method AS paymentMethod, p.note,
@@ -190,9 +190,9 @@ export async function onRequestPost({ request, env }) {
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
       LIMIT 1`
-  ).bind(companyId, idempotencyKey, companyId, auth.user.id);
+  ).bind(companyId, idempotencyKey, auth.user.id);
   const results = await env.DB.batch([insert, lookup]);
-  const changeCount = Number(results?.[0]?.meta?.changes);
+  const changeCount = results?.[0]?.meta?.changes;
   if (!Number.isInteger(changeCount) || changeCount < 0 || changeCount > 1) {
     return json({ error: "payment_write_unconfirmed" }, 409);
   }
@@ -215,5 +215,5 @@ export async function onRequestPost({ request, env }) {
     );
   }
   if (!inserted) return json({ error: "payment_exceeds_balance_or_order_unavailable" }, 409);
-  return json({ ok: true, payment: { id, orderId, amount, paymentMethod: method }, replayed: false }, 201);
+  return json({ error: "payment_write_unconfirmed" }, 409);
 }
