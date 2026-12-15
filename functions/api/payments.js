@@ -192,7 +192,7 @@ export async function onRequestPost({ request, env }) {
       LIMIT 1`
   ).bind(companyId, idempotencyKey, auth.user.id);
   const results = await env.DB.batch([insert, lookup]);
-  const changeCount = Number(results?.[0]?.meta?.changes);
+  const changeCount = results?.[0]?.meta?.changes;
   if (!Number.isInteger(changeCount) || changeCount < 0 || changeCount > 1) {
     return json({ error: "payment_write_unconfirmed" }, 409);
   }
@@ -215,5 +215,5 @@ export async function onRequestPost({ request, env }) {
     );
   }
   if (!inserted) return json({ error: "payment_exceeds_balance_or_order_unavailable" }, 409);
-  return json({ ok: true, payment: { id, orderId, amount, paymentMethod: method }, replayed: false }, 201);
+  return json({ error: "payment_write_unconfirmed" }, 409);
 }
