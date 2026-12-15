@@ -40,7 +40,8 @@ if (!backupInput || !destinationInput) {
   await mkdir(dirname(destinationPath), { recursive: true, mode: 0o700 });
   const temporaryPath = `${destinationPath}.restore-${randomBytes(8).toString("hex")}.tmp`;
   try {
-    // Exclusive creation prevents a pre-existing path or symlink from being followed.\n    await copyFile(backupPath, temporaryPath, constants.COPYFILE_EXCL);
+    // Exclusive creation prevents a pre-existing path or symlink from being followed.
+    await copyFile(backupPath, temporaryPath, constants.COPYFILE_EXCL);
     await chmod(temporaryPath, 0o600);
     validate(temporaryPath);
     // link() atomically publishes the completed file and refuses to replace an existing destination.
