@@ -438,6 +438,14 @@ function renderAccount(data) {
       <button class="account-logout" id="logoutButton" type="button">Выйти из аккаунта</button>
     </div>
     <p class="account-note">Доступные действия зависят от вашей роли в каждой компании.</p>`;
+  if (invitationToken && !invitationHandled) {
+    const resume = document.createElement("button");
+    resume.type = "button";
+    resume.className = "primary";
+    resume.textContent = "Продолжить принятие приглашения";
+    resume.addEventListener("click", () => location.reload());
+    account.querySelector(".account-profile").after(resume);
+  }
   $("logoutButton").addEventListener("click", async () => {
     const button = $("logoutButton");
     button.disabled = true;
