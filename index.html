@@ -1748,10 +1748,18 @@ $('resetOrderFilters').addEventListener('click',()=>{
 });
 function renderOrders(orders,append=false){
  $('orderMatchCount').textContent='';
- const box=$('ordersList');if(!box)return;if(!append)box.innerHTML='';
+ const box=$('ordersList');if(!box)return;
+ const reusable=new Map();
+ if(!append){
+  for(const card of box.children){
+   const info=orderFilterIndex.get(card);
+   if(info?.editing)reusable.set(info.key,card);
+  }
+  box.replaceChildren();
+ }
  if(append&&!orders.length){filterOrderCards();return;}
  if(!orders.length){box.innerHTML='<div class="empty">Заказов пока нет. Создайте первый заказ выше.</div>';return;}
- orders.forEach(order=>box.append(buildOrderCard(order)));
+ orders.forEach(order=>box.append(reusable.get(orderCardKey(order))||buildOrderCard(order)));
  filterOrderCards();
 }
 async function saveVisitSlot(order,change,control,initialValue){
@@ -1767,6 +1775,9 @@ async function saveVisitSlot(order,change,control,initialValue){
   await send({...payload,confirmSameMinute:true});
  }
  return true;
+}
+function orderCardKey(order){
+ return JSON.stringify([currentCompanyId,currentRole,order,cloudExecutors]);
 }
 function buildOrderCard(order){
   const card=document.createElement('div');card.className='record';card.style.alignItems='flex-start';card.style.flexWrap='wrap';
@@ -1843,7 +1854,9 @@ function buildOrderCard(order){
    const button=document.createElement('button');button.type='button';button.textContent=orderStatusLabels[status];button.addEventListener('click',async()=>{button.disabled=true;try{await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,status})});await loadCloudOrders();toast('Статус заказа обновлён');}catch(error){toast('Не удалось изменить статус: '+error.message);button.disabled=false;}});
    controls.append(button);
   });
+  card.addEventListener('input',()=>{orderFilterIndex.get(card).editing=true;});
   orderFilterIndex.set(card,{
+   key:orderCardKey(order),editing:false,
    status:order.status,
    text:normalizeOrderText([order.customerName,order.customerPhone,order.address,order.executorName].join(' ')),
    phone:String(order.customerPhone||'').replace(/\D/g,'')
