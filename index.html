@@ -1053,7 +1053,7 @@ button:disabled,.btn:disabled{
 <h2>Календарь заказов</h2>
 <details id="reminderQueue" hidden style="margin:12px 0;padding:12px;border:1px solid #d6e3f6;border-radius:14px;background:#f6f9ff">
  <summary style="cursor:pointer;color:#154f9f;font-weight:650">Напоминания на сегодня и завтра</summary>
- <p class="sub">Время указано по вашему устройству. После отправки отметьте клиента вручную. Отметки видны только вам в этом браузере.</p>
+ <p class="sub">Время указано по вашему устройству. После отправки отметьте клиента вручную.</p>
  <p class="sub" role="status" id="reminderStorage"></p>
  <label style="display:block;margin:10px 0"><input type="checkbox" id="pendingReminders" style="width:20px;height:20px;vertical-align:middle"> Только без отметки</label>
  <button type="button" class="btn ghost" id="reloadReminders">Обновить список</button>
@@ -1653,7 +1653,7 @@ async function refreshReminders(){
  const now=new Date(),end=new Date(now);
  end.setHours(0,0,0,0);end.setDate(end.getDate()+2);
  const from=Math.floor(now.getTime()/1000),to=end.getTime()/1000;
- const url=orderPageUrl()+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100';
+ const url=orderPageUrl()+'&reminders=1&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100';
  const rows=new Map(),seen=new Set();
  try{
   let cursor='';
@@ -1668,12 +1668,17 @@ async function refreshReminders(){
    seen.add(cursor);
   }while(cursor);
   const items=[...rows.values()].sort((a,b)=>a.scheduledAt-b.scheduledAt);
+  const shared=items.length>0&&items.every(o=>Number.isSafeInteger(o.reminderRevision));
+  if(items.length)$('reminderStorage').textContent=shared
+   ?'Отметки общие для компании. Перед отправкой обновите список. Старые личные отметки не перенесены.'
+   :'Отметки видны только вам в этом браузере.';
   pruneReminderChecks();
   const key=o=>reminderPrefix+JSON.stringify([company,user?.id,o.id]);
   const slot=o=>o.scheduledAt+':'+(o.durationMinutes??'');
   const controls=[];
   const warn=()=>{$('reminderStorage').textContent='Хранилище браузера недоступно. Новые изменения могут исчезнуть после перезагрузки.';};
   function checked(o){
+   if(shared)return o.reminderSentAt!=null;
    const name=key(o);
    if(reminderFallback.has(name))return reminderFallback.get(name)===slot(o);
    if(!user?.id||!company)return false;
@@ -1708,15 +1713,39 @@ async function refreshReminders(){
    };
    const label=document.createElement('label'),check=document.createElement('input');
    check.type='checkbox';check.checked=checked(order);check.style.cssText='width:20px;height:20px;vertical-align:middle';
-   check.onchange=()=>{
+   const feedback=document.createElement('span');
+   feedback.setAttribute('role','status');
+   check.onchange=async()=>{
     if(!current())return;
-    saveMark(order,check.checked);
-    updateCount();
+    if(!shared){saveMark(order,check.checked);updateCount();return;}
+    const sent=check.checked;
+    check.checked=checked(order);
+    check.disabled=button.disabled=true;
+    feedback.textContent='Сохраняем…';
+    try{
+     const result=await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({
+      action:'visitReminder',companyId:company,orderId:order.id,sent,
+      scheduledAt:order.scheduledAt,durationMinutes:order.durationMinutes??null,revision:order.reminderRevision
+     })});
+     if(!current())return;
+     if(result.reminderRevision!==order.reminderRevision+1||
+        (sent?!Number.isSafeInteger(result.reminderSentAt):result.reminderSentAt!==null))throw Error();
+     order.reminderRevision=result.reminderRevision;
+     order.reminderSentAt=result.reminderSentAt;
+     check.checked=checked(order);
+     feedback.textContent='';
+     check.disabled=button.disabled=false;
+     updateCount();
+    }catch(error){
+     if(current())feedback.textContent=error.status===409
+      ?'Выезд или отметка изменились. Обновите список.'
+      :'Сохранение не подтверждено. Обновите список.';
+    }
    };
-   label.append(check,' Отправлено');row.append(title,button,label);list.append(row);
+   label.append(check,' Отправлено');row.append(title,button,label,feedback);list.append(row);
    controls.push({order,row,check});
   }
-  syncReminderChecks=()=>{
+  if(!shared)syncReminderChecks=()=>{
    if(!current())return;
    for(const entry of controls)entry.check.checked=checked(entry.order);
    updateCount();

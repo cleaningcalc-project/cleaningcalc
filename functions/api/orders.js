@@ -47,6 +47,33 @@ function event(db, companyId, orderId, actorId, type, oldValue, newValue) {
   ).bind(crypto.randomUUID(), companyId, orderId, actorId, type, oldValue, newValue);
 }
 
+// The trigger is installed last. Older preview databases still serve local reminders.
+async function supportsReminders(db) {
+  return !!(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='reset_visit_reminder'").first());
+}
+
+async function markReminder(db, auth, companyId, orderId, body) {
+  if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+  const { sent, scheduledAt, durationMinutes, revision } = body;
+  if (typeof sent !== "boolean" || !Number.isSafeInteger(scheduledAt) ||
+      !(durationMinutes === null || Number.isSafeInteger(durationMinutes)) ||
+      !Number.isSafeInteger(revision) || revision < 0) {
+    return json({ error: "invalid_reminder" }, 400);
+  }
+  if (!(await supportsReminders(db))) return json({ error: "service_unavailable" }, 503);
+  const guard = actorMembershipGuard(auth.role);
+  const row = await db.prepare(
+    `UPDATE orders SET reminder_sent_at = CASE WHEN ? THEN unixepoch() ELSE NULL END,
+                       reminder_revision = reminder_revision + 1
+      WHERE company_id = ? AND id = ? AND status IN ('new', 'assigned')
+        AND scheduled_at = ? AND scheduled_at > unixepoch() AND duration_minutes IS ?
+        AND reminder_revision = ?${guard.sql}
+      RETURNING reminder_sent_at AS reminderSentAt, reminder_revision AS reminderRevision`
+  ).bind(Number(sent), companyId, orderId, scheduledAt, durationMinutes, revision,
+         ...guard.values(companyId, auth.user.id)).first();
+  return row ? json(row) : json({ error: "order_changed_concurrently" }, 409);
+}
+
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   const url = new URL(request.url);
@@ -81,8 +108,10 @@ export async function onRequestGet({ request, env }) {
     queryValues.push(unscheduled ? 1 : 0, unscheduled ? 0 : Number(parts[1]), -Number(parts[2]), parts[3]);
   }
   queryValues.push(paged ? limit + 1 : limit);
+  const includeMarks = !executor && url.searchParams.get("reminders") === "1" && await supportsReminders(env.DB);
   const rows = await env.DB.prepare(
-    `SELECT o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
+    `SELECT ${includeMarks ? "o.reminder_sent_at AS reminderSentAt, o.reminder_revision AS reminderRevision," : ""}
+            o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt, o.duration_minutes AS durationMinutes,
             o.address, o.notes, CASE WHEN ? = 1 THEN NULL ELSE o.price_amount END AS priceAmount,
             o.created_at AS createdAt, o.updated_at AS updatedAt,
@@ -286,6 +315,7 @@ export async function onRequestPatch({ request, env }) {
   if (!(await rateLimit(env.DB, request, "orders-write", 60, 900, `company:${companyId}:user:${auth.user.id}`))) {
     return json({ error: "too_many_requests" }, 429);
   }
+  if (body.action === "visitReminder") return markReminder(env.DB, auth, companyId, orderId, body);
   const current = await env.DB.prepare(
     `SELECT o.id, o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt, o.duration_minutes AS durationMinutes,
             COALESCE((
