@@ -1,6 +1,8 @@
 import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 import { checkOrderCreationEntitlement } from "./_lib/entitlements.js";
 
+import {prepareLead,leadPrefix} from "./_lib/lead-order.js";
+
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 const ROLES = new Set([...MANAGERS, "executor"]);
 const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
@@ -181,25 +183,27 @@ export async function onRequestPost({ request, env }) {
   const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
   if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
   if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
-  let customerId = body.customerId == null || body.customerId === "" ? null : String(body.customerId);
-  const calculationId = body.calculationId == null || body.calculationId === "" ? null : String(body.calculationId);
-  const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
-  if (idempotencyKey.length < 16 || idempotencyKey.length > 128) return json({ error: "invalid_idempotency_key" }, 400);
+  const lead=body.leadId==null?null:await prepareLead(request,env,companyId,auth.user.id,body.leadId);
+  if(lead?.error)return lead.error;
+  let customerId = lead?lead.customerId:body.customerId == null || body.customerId === "" ? null : String(body.customerId);
+  const calculationId = lead?lead.calculationId:body.calculationId == null || body.calculationId === "" ? null : String(body.calculationId);
+  const idempotencyKey = lead?lead.key:typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+  if ((!lead&&idempotencyKey.startsWith(leadPrefix))||idempotencyKey.length < 16 || idempotencyKey.length > 128) return json({ error: "invalid_idempotency_key" }, 400);
   if (!calculationId) return json({ error: "calculation_required" }, 400);
   if ((customerId && !validId(customerId)) || !validId(calculationId)) return json({ error: "invalid_order" }, 400);
-  if (customerId) {
+  if (customerId && !lead) {
     const row = await env.DB.prepare("SELECT id FROM customers WHERE id = ? AND company_id = ?").bind(customerId, companyId).first();
     if (!row) return json({ error: "customer_not_found" }, 404);
   }
   let calculation = null;
-  if (calculationId) {
+  if (calculationId && !lead) {
     calculation = await env.DB.prepare("SELECT id, customer_id, total_amount FROM calculations WHERE id = ? AND company_id = ?").bind(calculationId, companyId).first();
     if (!calculation) return json({ error: "calculation_not_found" }, 404);
     if (customerId && calculation.customer_id !== customerId) return json({ error: "calculation_customer_mismatch" }, 400);
     if (!customerId) customerId = calculation.customer_id || null;
   }
   const id = crypto.randomUUID();
-  const priceAmount = Number(calculation.total_amount || 0);
+  const priceAmount = lead?lead.amount:Number(calculation.total_amount || 0);
 
   // Idempotent retries must return the original result even if the subscription
   // has since reached its quota or expired. This read is tenant-scoped and the
@@ -207,6 +211,7 @@ export async function onRequestPost({ request, env }) {
   const prior = await env.DB.prepare(
     "SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1"
   ).bind(companyId, idempotencyKey).first();
+  if (prior && lead)return json({error:"lead_unavailable"},409);
   if (prior) {
     const sameRequest = prior.customerId === customerId &&
       prior.calculationId === calculationId && prior.createdBy === auth.user.id &&
@@ -277,7 +282,7 @@ export async function onRequestPost({ request, env }) {
     env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
       .bind(companyId, idempotencyKey, auth.user.id),
   ];
-  const results = await env.DB.batch(statements);
+  const results = lead ? (await env.DB.batch([...lead.before,...statements,...lead.after])).slice(lead.before.length) : await env.DB.batch(statements);
   const existing = results?.[2]?.results?.[0] || null;
   if (!existing) {
     // Re-evaluate after the atomic INSERT guard so concurrent order creation
@@ -288,6 +293,7 @@ export async function onRequestPost({ request, env }) {
       return json({ error: latestEntitlement.reason,
         ...(latestEntitlement.limit === undefined ? {} : { limit: latestEntitlement.limit }) }, status);
     }
+    if (lead)return json({error:"lead_unavailable"},409);
     if (checkDuplicate) {
       const active = await env.DB.prepare(
         `SELECT o.status FROM orders o WHERE o.company_id = ? AND o.calculation_id = ?
@@ -300,6 +306,7 @@ export async function onRequestPost({ request, env }) {
     }
     return json({ error: "order_creation_failed" }, 500);
   }
+  if(lead&&existing.calculationId!==calculationId)return json({error:"lead_unavailable"},409);
   const sameRequest = existing.customerId === customerId &&
     existing.calculationId === calculationId && existing.createdBy === auth.user.id &&
     existing.scheduledAt === scheduledAt && (existing.durationMinutes ?? null) === durationMinutes && existing.address === address &&

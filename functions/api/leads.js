@@ -63,18 +63,27 @@ async function inbox({request,env},write){
  if(!id||!await db.prepare(`SELECT 1 FROM company_memberships WHERE company_id=? AND user_id=?
   AND is_active=1 AND role IN ('owner','administrator','manager')`).bind(id,user.id).first())return json({error:"forbidden"},403);
  if(!leadMode(request,env))return json({enabled:false});
+ if(!write&&params.get("summary")==="1"){
+  const row=await db.prepare(`SELECT COUNT(*) AS pending,MAX(id) AS latest FROM calculator_leads
+   WHERE company_id=? AND handled_at IS NULL AND ${permitted}`).bind(id,user.id).first();
+  return json({enabled:true,pending:row.pending,latest:row.latest});
+ }
  if(write){
   const body=await readJson(request);
   if(!int(body?.id,1,Number.MAX_SAFE_INTEGER)||typeof body.handled!=="boolean")return invalid();
   const saved=await db.prepare(`UPDATE calculator_leads SET handled_at=CASE WHEN ? THEN unixepoch() ELSE NULL END
-    WHERE company_id=? AND id=? AND (handled_at IS NULL)=? AND ${permitted} RETURNING id`)
+    WHERE company_id=? AND id=? AND (handled_at IS NULL)=? AND ${permitted}
+    AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.company_id=calculator_leads.company_id
+      AND o.idempotency_key='calculator-lead:'||calculator_leads.id) RETURNING id`)
     .bind(+body.handled,id,body.id,+body.handled,user.id).first();
   return saved?json({ok:true}):json({error:"refresh_required"},409);
  }
  const before=Number(params.get("before")||Number.MAX_SAFE_INTEGER);
  if(!int(before,1,Number.MAX_SAFE_INTEGER))return invalid();
  const filter=params.get("handled")==="1"?"IS NOT NULL":"IS NULL";
- const {results}=await db.prepare(`SELECT id,contact_name AS name,phone,details,amount,created_at AS createdAt
+ const {results}=await db.prepare(`SELECT id,contact_name AS name,phone,details,amount,created_at AS createdAt,
+ (SELECT o.id FROM orders o WHERE o.company_id=calculator_leads.company_id
+  AND o.idempotency_key='calculator-lead:'||calculator_leads.id) AS orderId
  FROM calculator_leads WHERE company_id=? AND id<? AND handled_at ${filter} AND ${permitted}
  ORDER BY id DESC LIMIT 21`).bind(id,before,user.id).all();
  return json({enabled:true,leads:results.slice(0,20).map(r=>({...r,details:JSON.parse(r.details)})),
