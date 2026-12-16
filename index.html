@@ -2175,6 +2175,49 @@ function subscriptionDate(value){
  return Number.isNaN(date.getTime())?'—':date.toLocaleDateString('ru-RU');
 }
 let billingRevision=0;
+let planComparison={};
+function updatePlanComparison(){
+ const {inputs,rows,usage}=planComparison;
+ if(!inputs)return;
+ for(const [key,input] of Object.entries(inputs)){
+  if(!input.dataset.edited)input.value=usage?.[key]??'';
+ }
+ const values=Object.values(inputs).map(input=>input.validity.valid?input.valueAsNumber:NaN);
+ for(const {plan,result} of rows){
+  if(!values.every(n=>Number.isSafeInteger(n)&&n>=0)){
+   result.textContent='Для сравнения укажите число мест и заказов целыми числами.';
+   result.style.color='#425774';
+   continue;
+  }
+  const limits=[plan.maxActiveSeats,plan.maxOrdersPerPeriod];
+  const gaps=limits.map((limit,i)=>limit==null?Infinity:limit-values[i]);
+  const enough=gaps.every(n=>n>=0);
+  const describe=(gap,label)=>label+': '+(gap===Infinity?'без ограничений':gap<0?'не хватает '+(-gap):gap===0?'без запаса':'в запасе '+gap);
+  result.textContent=[enough?'Лимитов хватает':'Лимитов недостаточно',describe(gaps[0],'Места'),describe(gaps[1],'Заказы')].join(' · ');
+  result.style.color=enough?'#116044':'#9b321f';
+ }
+}
+function createPlanComparison(box){
+ const panel=document.createElement('div');
+ panel.style.cssText='display:grid;gap:10px;padding:14px;background:#f1f6fc;border-radius:14px;color:#213e64';
+ const title=document.createElement('strong');title.textContent='Хватит ли лимитов?';
+ const help=document.createElement('small');
+ help.textContent='Учитываются активные сотрудники и приглашения. Измените числа для прогноза. Условия подписки останутся прежними.';
+ const fields=document.createElement('div');fields.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px';
+ const inputs={};
+ for(const [key,text] of [['seatsReserved','Мест в команде'],['ordersInPeriod','Заказов за период']]){
+  const label=document.createElement('label');label.textContent=text;
+  const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min='0';input.step='1';input.placeholder='Введите число';
+  input.style.cssText='display:block;width:100%;min-width:0;font-size:16px;margin-top:5px';
+  input.addEventListener('input',()=>{input.dataset.edited='1';updatePlanComparison();});
+  label.append(input);fields.append(label);inputs[key]=input;
+ }
+ const reset=document.createElement('button');reset.type='button';reset.className='btn secondary';reset.textContent='Вернуть данные компании';
+ reset.onclick=()=>{for(const input of Object.values(inputs))delete input.dataset.edited;updatePlanComparison();};
+ panel.append(title,help,fields,reset);box.append(panel);
+ Object.assign(planComparison,{inputs,rows:[]});
+}
+
 function addUsageMeter(box,used,limit,kind){
  if(limit==null||!Number.isFinite(used)||!Number.isFinite(limit))return;
  const remaining=Math.max(0,limit-used);
@@ -2213,10 +2256,12 @@ async function loadCloudSubscription(){
    const amount=document.createElement('strong');amount.textContent=value;
    row.append(label,amount);box.append(row);
   };
+  planComparison.usage={seatsReserved:data.usage?.seatsReserved,ordersInPeriod:data.legacy?null:data.usage?.ordersInPeriod};
+  updatePlanComparison();
   if(data.legacy){
    addMetric('Текущий статус','Действует без тарифа','Компания создана до подключения системы подписок. Доступ сохранён на переходный период.');
    addMetric('Сотрудники',String(data.usage.seatsReserved),'Активные участники и ожидающие приглашения');
-   addMetric('Заказы',String(data.usage.ordersInPeriod),'Создано за текущий расчётный период');
+   addMetric('Заказы','Период не задан','Для сравнения тарифов укажите ожидаемое количество заказов.');
    const note=document.createElement('div');note.className='notice';note.textContent='Тариф и стоимость пока не назначены. Существующая работа компании не ограничивается.';box.append(note);
    return;
   }
@@ -2258,6 +2303,7 @@ async function loadCloudPlanCatalog(){
    empty.textContent='Тарифные планы пока не опубликованы. Действующий доступ компании не меняется.';
    box.append(empty);return;
   }
+  createPlanComparison(box);
   const featureNames={quotes:'Публичные ссылки на сметы',team:'Командная работа',finance:'Финансовая аналитика',calendar:'Календарь заказов',exports:'Экспорт данных',priority_support:'Приоритетная поддержка'};
   data.plans.forEach(plan=>{
    const row=document.createElement('div');row.className='record';row.style.alignItems='flex-start';
@@ -2269,6 +2315,9 @@ async function loadCloudPlanCatalog(){
    const enabled=Object.keys(plan.features||{}).filter(key=>plan.features[key]===true).map(key=>featureNames[key]||key);
    features.textContent=enabled.length?enabled.join(' · '):'Базовые возможности';
    details.append(title,limits,features);
+   const capacity=document.createElement('small');capacity.className='planCapacity';
+   capacity.style.cssText='display:block;font-size:14px;line-height:1.55;font-weight:600;margin-top:8px';
+   details.append(capacity);planComparison.rows.push({plan,result:capacity});
    row.style.flexWrap='wrap';
    if(plan.priceYearlyRub!=null){
     const annual=document.createElement('small');
@@ -2306,6 +2355,7 @@ async function loadCloudPlanCatalog(){
    }
    if(actions.childNodes.length){box.append(actions,quoteResult);}
   });
+  updatePlanComparison();
   const note=document.createElement('div');note.className='notice';
   note.textContent='Каталог тарифов доступен для ознакомления. Подключение тарифа и онлайн-оплата будут добавлены после интеграции платёжного провайдера.';
   box.append(note);
@@ -2478,6 +2528,7 @@ if(currentRole!=='executor'&&!companySettingsLoaded){
  if($('calculator').classList.contains('active'))showPage('orders');
 }
 billingRevision++;
+planComparison={};
 $('billingCard').style.display='none';
 if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription(),loadCloudPlanCatalog(),loadCloudSubscriptionEvents()]); }
 const requestedPage = new URLSearchParams(window.location.search).get('page');
