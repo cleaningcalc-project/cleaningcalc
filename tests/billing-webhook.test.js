@@ -65,3 +65,20 @@ test("webhook HMAC accepts any valid v1 signature among multiple signatures", as
     secret: SECRET, nowSeconds: NOW,
   }), true);
 });
+
+
+test("webhook HMAC rejects ambiguous duplicate timestamps", async () => {
+  const valid = await signature(BODY, NOW, SECRET);
+  assert.equal(await verifyTimestampedHmacWebhook({
+    rawBody: BODY, signatureHeader: `t=${NOW},${valid}`,
+    secret: SECRET, nowSeconds: NOW,
+  }), false);
+});
+
+test("webhook HMAC rejects malformed v1 entries even beside a valid signature", async () => {
+  const valid = await signature(BODY, NOW, SECRET);
+  assert.equal(await verifyTimestampedHmacWebhook({
+    rawBody: BODY, signatureHeader: `${valid},v1=not-a-digest`,
+    secret: SECRET, nowSeconds: NOW,
+  }), false);
+});

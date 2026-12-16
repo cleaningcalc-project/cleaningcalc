@@ -19,8 +19,14 @@ function parseSignatureHeader(value) {
     if (separator <= 0) continue;
     const key = part.slice(0, separator).trim();
     const item = part.slice(separator + 1).trim();
-    if (key === "t" && /^\d{1,12}$/.test(item)) timestamp = Number(item);
-    if (key === "v1" && SIGNATURE_PATTERN.test(item)) signatures.push(item.toLowerCase());
+    if (key === "t") {
+      if (timestamp !== null || !/^\d{1,12}$/.test(item)) return null;
+      timestamp = Number(item);
+    }
+    if (key === "v1") {
+      if (!SIGNATURE_PATTERN.test(item)) return null;
+      signatures.push(item.toLowerCase());
+    }
   }
   if (!Number.isSafeInteger(timestamp) || signatures.length === 0) return null;
   return { timestamp, signatures };
