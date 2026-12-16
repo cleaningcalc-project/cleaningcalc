@@ -110,6 +110,7 @@ button:focus-visible,a:focus-visible{outline:3px solid rgba(30,99,205,.35);outli
 }
 .small{font-size:13px}
 .tabs button{cursor:pointer;min-height:44px;padding:10px 4px;color:#405779}
+#backToLogin{background:#edf4ff;border:1px solid #cddff9;border-radius:12px;color:#154f9f;font:inherit;font-weight:650;min-height:44px;cursor:pointer}
 #forgotPasswordButton{font:inherit;font-size:14px;font-weight:650;min-height:44px}
 #resendRegistrationButton,#resendButton{background:#edf4ff;color:#154f9f;box-shadow:none;font-size:14px}
 @media(prefers-reduced-motion:reduce){
@@ -126,7 +127,7 @@ button:focus-visible,a:focus-visible{outline:3px solid rgba(30,99,205,.35);outli
   <section class="card">
     <div id="authControls">
     <h1>Личный кабинет</h1>
-    <p>Войдите в аккаунт или зарегистрируйте компанию.</p>
+    <p id="authHint">Войдите в аккаунт или зарегистрируйте компанию.</p>
     <div class="tabs">
       <button id="loginTab" class="active" type="button">Войти</button>
       <button id="registerTab" type="button">Регистрация</button>
@@ -193,6 +194,9 @@ function clearMessage() {
 function showTab(which) {
   $("authControls").classList.remove("hidden");
   const isLogin = which === "login";
+  $("authHint").textContent = invitationToken
+    ? "Используйте почту, на которую пришло приглашение в компанию."
+    : "Войдите в аккаунт или зарегистрируйте компанию.";
   loginForm.classList.toggle("hidden", !isLogin);
   registerForm.classList.toggle("hidden", isLogin);
   resetRequestForm.classList.add("hidden");
@@ -236,7 +240,13 @@ async function api(path, body) {
 $("forgotPasswordButton").addEventListener("click", () => {
   loginForm.classList.add("hidden");
   registerForm.classList.add("hidden");
+  $("authHint").textContent = "Укажите почту аккаунта, чтобы получить ссылку для восстановления пароля.";
+  $("loginTab").classList.remove("active");
+  $("registerTab").classList.remove("active");
   resetRequestForm.classList.remove("hidden");
+  const email = resetRequestForm.elements.email;
+  if (!email.value) email.value = loginForm.elements.email.value;
+  email.focus();
   resetPasswordForm.classList.add("hidden");
   clearMessage();
 });
@@ -467,6 +477,7 @@ async function verifyFromLink() {
 
 if (invitationToken) {
   showTab("register");
+  registerForm.querySelector('button[type="submit"]').textContent = "Создать аккаунт сотрудника";
   $("companyField").classList.add("hidden");
   registerForm.elements.companyName.disabled = true;
   registerForm.elements.companyName.required = false;
@@ -477,6 +488,7 @@ if (resetToken) {
   loginForm.classList.add("hidden");
   registerForm.classList.add("hidden");
   resetRequestForm.classList.add("hidden");
+  $("authHint").textContent = "Восстановление доступа к аккаунту";
   resetPasswordForm.classList.remove("hidden");
   $("loginTab").classList.remove("active");
   $("registerTab").classList.remove("active");
