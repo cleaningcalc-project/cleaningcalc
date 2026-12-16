@@ -22,6 +22,12 @@ output{display:block;font-weight:750;font-size:clamp(26px,4vw,36px);margin:6px 0
 button,a{display:block;text-align:center;text-decoration:none;background:#fff;color:#123e82;cursor:pointer;font-weight:650;border:0;margin-top:12px}
 #copy{color:white;background:#225dc0}#note{margin-top:8px;font-size:14px}textarea{width:100%;font:inherit;margin-top:10px}
 [hidden]{display:none!important}@media(max-width:720px){.layout{grid-template-columns:1fr}aside{position:static}.fields{grid-template-columns:1fr 1fr}.fields label:first-child{grid-column:1/-1}}
+#callback{background:#fff;color:#142b4d;margin-top:18px;padding:16px;border-radius:16px}
+#callback h2{margin:0 0 8px}#callback label{margin-top:10px;font-size:14px}
+#callback button{background:#1763d4;color:white}#callback button:disabled{opacity:.6}
+#callback input[type=checkbox]{width:20px;min-height:20px;vertical-align:middle;margin:0 6px 0 0}
+#leadHint,#leadFeedback{font-size:14px;line-height:1.45;margin-top:10px}
+aside{position:static}
 </style></head>
 <body><main>
 <div id="state" role="status">Загружаем цены компании…</div>
@@ -44,12 +50,21 @@ button,a{display:block;text-align:center;text-decoration:none;background:#fff;co
 <p>За каждую комнату сверх двух добавляется 250 ₽, за каждый санузел сверх одного — 350 ₽. Итоговую цену подтвердит компания.</p>
 <a id="call" hidden></a><button type="button" id="copy">Скопировать расчёт</button>
 <textarea id="draft" aria-label="Текст расчёта" readonly rows="7" hidden></textarea><div id="note" role="status"></div>
+<form id="callback" hidden>
+<h2>Заказать звонок</h2>
+<div id="leadHint"></div>
+<label>Имя<input id="leadName" autocomplete="given-name" required maxlength="60"></label>
+<label>Телефон<input id="leadPhone" autocomplete="tel" type="tel" maxlength="32" required placeholder="+7 000 000-00-00"></label>
+<label><input id="leadConsent" type="checkbox" required>Согласен передать имя, телефон и расчёт компании «<span id="recipient"></span>» для обратного звонка.</label>
+<button id="leadSubmit" type="submit">Отправить заявку</button>
+</form>
+<div id="leadFeedback" role="status"></div>
 </aside></div></section></main>
 <script>
 const el=id=>document.getElementById(id);
 const rub=n=>n.toLocaleString('ru-RU')+' ₽';
 const labels={windows:'Мытьё окон',fridge:'Холодильник',oven:'Духовка',balcony:'Балкон',ironing:'Глажка белья',supplies:'Профессиональная химия'};
-function render(data){
+function render(data,key){
  document.title=data.name+' · Стоимость уборки';
  el('name').textContent=data.name;el('city').textContent=data.city||'';
  const phone=(data.phone||'').replace(/[ ()-]/g,'');
@@ -63,7 +78,42 @@ function render(data){
   label.append(input,span,price);el('extras').append(label);
   if(key==='windows')el('extras').append(el('windowField'));
  }
- let message='';
+ let message='',amount=0;
+ if(data.leadMode){
+  const form=el('callback'),submit=el('leadSubmit'),feedback=el('leadFeedback');
+  el('recipient').textContent=data.name;
+  el('leadHint').textContent=data.leadMode==='preview'?'Тестовая версия. Используйте только вымышленные имя и телефон.':'Компания свяжется с вами для уточнения заказа.';
+  form.hidden=false;
+  let previous='',requestId='',busy=false,sent=false;
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(busy||sent||!el('params').reportValidity())return;
+   calculate();
+   const name=el('leadName').value.trim(),phone=el('leadPhone').value.replace(/[ ()-]/g,'');
+   if(!name||!/^\+?\d{7,15}$/.test(phone)){feedback.textContent='Проверьте имя и телефон.';return;}
+   const body={name,phone,consent:el('leadConsent').checked,amount,type:el('type').value,
+    area:+el('area').value,rooms:+el('rooms').value,baths:+el('baths').value,
+    windowsCount:el('windows').checked?+el('count').value:0,
+    extraKeys:Object.keys(labels).filter(k=>el(k).checked)};
+   const signature=JSON.stringify(body);
+   if(previous!==signature){requestId=crypto.randomUUID();previous=signature;}
+   busy=true;submit.disabled=true;feedback.textContent='Отправляем…';
+   const inputs=[...document.querySelectorAll('input:not(:disabled),select:not(:disabled)')];
+   inputs.forEach(input=>input.disabled=true);
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+   try{
+    const response=await fetch('/api/leads',{method:'POST',credentials:'omit',signal:controller.signal,
+     headers:{'Content-Type':'application/json','X-Calculator-Key':key},body:JSON.stringify({...body,requestId})});
+    if(response.status===409){feedback.textContent='Расчёт изменился. Обновите страницу и проверьте новую цену.';return;}
+    if(response.status===404){feedback.textContent='Ссылка больше не действует. Запросите новую у компании.';return;}
+    if(response.status===429){feedback.textContent='Слишком много попыток. Попробуйте позже.';return;}
+    if(!response.ok||!(await response.json()).accepted)throw Error();
+    sent=true;form.reset();form.hidden=true;
+    feedback.textContent='Заявка на звонок принята. Дата уборки пока не забронирована.';
+   }catch{feedback.textContent='Нет подтверждения. Повторите отправку с теми же данными.';}
+   finally{clearTimeout(timer);busy=false;inputs.forEach(input=>input.disabled=false);submit.disabled=false;}
+  };
+ }
  function calculate(){
   el('draft').hidden=true;el('note').textContent='';
   el('count').disabled=el('windowField').hidden=!el('windows').checked;
@@ -79,7 +129,7 @@ function render(data){
    extra+=count*data.extras[key];lines.push(labels[key]+(key==='windows'?' × '+count:''));
   }
   el('base').textContent=rub(base);el('extra').textContent=rub(extra);el('adjust').textContent=rub(adjust);
-  el('total').textContent=rub(base+extra+adjust);
+  amount=base+extra+adjust;el('total').textContent=rub(amount);
   lines.push('Предварительная стоимость: '+el('total').textContent);
   message=lines.join('\n');
  }
@@ -98,7 +148,7 @@ async function load(){
   const res=await fetch('/api/calculator',{headers:{'X-Calculator-Key':key},credentials:'omit',cache:'no-store'});
   if(res.status===404){el('state').textContent='Ссылка недоступна. Запросите новую у компании.';return;}
   if(!res.ok)throw Error();
-  render(await res.json());
+  render(await res.json(),key);
  }catch{el('state').textContent='Не удалось загрузить цены. Обновите страницу.';}
 }
 window.addEventListener('hashchange',()=>location.reload());

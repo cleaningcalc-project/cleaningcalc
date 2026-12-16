@@ -22,6 +22,7 @@ const MIME_TYPES = {
 };
 
 export const API_ROUTES = new Map([
+  ["/api/leads", "../functions/api/leads.js"],
   ["/api/calculator", "../functions/api/calculator.js"],
   ["/api/auth/login", "../functions/api/auth/login.js"],
   ["/api/auth/logout", "../functions/api/auth/logout.js"],
