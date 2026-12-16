@@ -23,6 +23,13 @@ for(const width of [320,390,1440]){
    }});
    if(path==="/api/orders"){
     if(req.method()!=="GET")writes.push(req.method());
+    const params=new URL(req.url()).searchParams;
+    const end=Number(params.get('scheduledTo'));
+    if(end&&end-Number(params.get('scheduledFrom'))<=172800){
+     const upcoming={...record,scheduledAt:end-3600};
+     return route.fulfill({json:params.has('cursor')?{orders:[{...upcoming,id:"early",customerName:"Алина",scheduledAt:end-7200},upcoming]}:
+       {orders:[upcoming,{...upcoming,id:"cancelled",status:"cancelled"},{...upcoming,id:"later",scheduledAt:end}],nextCursor:"second"}});
+    }
     const scheduledAt=new Date(2099,1,1,23,30).getTime()/1000;
     json.orders=[{...record,scheduledAt,durationMinutes:90,address:"Лесная 7",notes:"SECRET"},
       {...record,id:"past",scheduledAt:1700000000},{...record,id:"cancel",scheduledAt,status:"cancelled"}];
@@ -33,6 +40,20 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#brandTitle")).toHaveText("Demo");
   if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
   await page.locator("#ordersTab").click();
+  await page.locator("#reminderQueue summary").click();
+  const queue=page.locator("#reminderList .record");
+  await expect(queue).toHaveCount(2);
+  await expect(queue.first()).toContainText("Алина");
+  await queue.first().getByRole("button").click();
+  await expect(page.locator("#reminderRecipient")).toContainText("Алина");
+  await page.locator("#reminderClose").click();
+  await expect(page.locator("#reminderCount")).toContainText("2 из 2");
+  await queue.first().getByRole("checkbox").check();
+  await expect(page.locator("#reminderCount")).toContainText("1 из 2");
+  await page.locator("#reloadReminders").click();
+  await expect(queue.first().getByRole("checkbox")).toBeChecked();
+  await queue.first().getByRole("checkbox").uncheck();
+  await expect(page.locator("#reminderCount")).toContainText("2 из 2");
   const open=page.locator("#ordersList").getByRole("button",{name:"Напомнить клиенту"});
   await expect(open).toHaveCount(1);
   await open.click();

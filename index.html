@@ -1051,6 +1051,13 @@ button:disabled,.btn:disabled{
 </div>
 <div class="card">
 <h2>Календарь заказов</h2>
+<details id="reminderQueue" hidden style="margin:12px 0;padding:12px;border:1px solid #d6e3f6;border-radius:14px;background:#f6f9ff">
+ <summary style="cursor:pointer;color:#154f9f;font-weight:650">Напоминания на сегодня и завтра</summary>
+ <p class="sub">Время указано по вашему устройству. После отправки отметьте клиента вручную. Отметки сохраняются до перезагрузки страницы.</p>
+ <button type="button" class="btn ghost" id="reloadReminders">Обновить список</button>
+ <p id="reminderCount" role="status"></p>
+ <div class="list" id="reminderList"></div>
+</details>
 <p class="sub">Запланированные работы на неделю. Время показано по часовому поясу вашего устройства.</p>
 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
  <select id="weekWorker" aria-label="Исполнитель в календаре" hidden style="max-width:100%;width:260px;padding:10px;font-size:16px;border:1px solid #bfd2eb;border-radius:10px;background:white;color:#19375b"></select>
@@ -1611,7 +1618,70 @@ async function loadOrderList(append=false){
  }finally{if(requestId===orderLoadRequest)more.disabled=false;}
 }
 $('ordersMore').onclick=()=>loadOrderList(true);
+let reminderRequest=0;
+const handledVisits=new Set();
+function canPrepareReminders(){
+ return cloudMode&&['owner','administrator','manager'].includes(currentRole);
+}
+async function refreshReminders(){
+ const panel=$('reminderQueue'),list=$('reminderList'),count=$('reminderCount');
+ const version=++reminderRequest,company=currentCompanyId,user=currentUser;
+ list.replaceChildren();count.textContent='';
+ const current=()=>version===reminderRequest&&company===currentCompanyId&&user===currentUser&&panel.open&&canPrepareReminders();
+ if(!current())return;
+ count.textContent='Загружаем выезды…';
+ const now=new Date(),end=new Date(now);
+ end.setHours(0,0,0,0);end.setDate(end.getDate()+2);
+ const from=Math.floor(now.getTime()/1000),to=end.getTime()/1000;
+ const url=orderPageUrl()+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100';
+ const rows=new Map(),seen=new Set();
+ try{
+  let cursor='';
+  do{
+   const data=await apiRequest(url+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+   if(!current())return;
+   for(const o of data.orders){
+    if(['new','assigned'].includes(o.status)&&o.scheduledAt*1000>Date.now()&&o.scheduledAt<to)rows.set(o.id,o);
+   }
+   cursor=data.nextCursor;
+   if(cursor&&seen.has(cursor))throw new Error();
+   seen.add(cursor);
+  }while(cursor);
+  const items=[...rows.values()].sort((a,b)=>a.scheduledAt-b.scheduledAt);
+  const key=o=>JSON.stringify([company,user?.id,o.id,o.scheduledAt,o.durationMinutes]);
+  function updateCount(){
+   const left=items.filter(o=>!handledVisits.has(key(o))).length;
+   count.textContent=items.length?'Осталось напомнить: '+left+' из '+items.length:'На сегодня и завтра нет предстоящих выездов.';
+  }
+  updateCount();
+  for(const order of items){
+   const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
+   const title=document.createElement('strong'),date=new Date(order.scheduledAt*1000);
+   title.style.overflowWrap='anywhere';
+   title.textContent=(localDayKey(date)===localDayKey(now)?'Сегодня':'Завтра')+' в '+date.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+' · '+(order.customerName||'Без имени');
+   const button=document.createElement('button');button.type='button';button.textContent='Подготовить';
+   button.onclick=()=>{
+    if(!current())return;
+    if(localDayKey(now)!==localDayKey(new Date())||order.scheduledAt*1000<=Date.now()){refreshReminders();return;}
+    openVisitReminder(order);
+   };
+   const label=document.createElement('label'),check=document.createElement('input');
+   check.type='checkbox';check.checked=handledVisits.has(key(order));check.style.cssText='width:20px;height:20px;vertical-align:middle';
+   check.onchange=()=>{
+    if(!current())return;
+    if(check.checked)handledVisits.add(key(order));else handledVisits.delete(key(order));
+    updateCount();
+   };
+   label.append(check,' Отправлено');row.append(title,button,label);list.append(row);
+  }
+ }catch{
+  if(current()){list.replaceChildren();count.textContent='Не удалось загрузить выезды. Обновите список.';}
+ }
+}
+$('reminderQueue').ontoggle=refreshReminders;
+$('reloadReminders').onclick=refreshReminders;
 async function loadCloudOrders(){
+ if($('reminderQueue').open)refreshReminders();
  await Promise.all([loadOrderList(),loadOrderWeek()]);
 }
 let financeBalances=[];
@@ -2804,6 +2874,8 @@ console.error('Cloud session initialization failed:',error);
 }
 
 function applyRolePermissions(){
+ $('reminderQueue').hidden=!canPrepareReminders();
+ if(!canPrepareReminders())$('reminderQueue').open=false;
 const canManage=['owner','administrator'].includes(currentRole);
 const cabinetTab=document.querySelector('button.tab[data-page="cabinet"]');
 if(cabinetTab)cabinetTab.style.display=canManage?'':'none';
