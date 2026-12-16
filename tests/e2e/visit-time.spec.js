@@ -10,7 +10,7 @@ for(const width of [320,390,1440]){
   const delayed=new Promise(resolve=>{release=resolve;});
   const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
   await page.setViewportSize({width,height:820});
-  await page.route("**/*",route=>{
+  await page.route("**/*",async route=>{
    const req=route.request(), path=new URL(req.url()).pathname;
    if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
    let json={ok:true};
