@@ -3031,7 +3031,7 @@ $('quoteMessage').oninput=()=>{
 $('quoteCopyMessage').onclick=async()=>{
  const url=$('quoteAddress').value, draft=$('quoteMessage').value;
  if(!url)return;
- const text=[draft.trim(),url].filter(Boolean).join('\\n\\n');
+ const text=[draft.trim(),url].filter(Boolean).join('\n\n');
  const current=()=>$('quoteDialog').open&&$('quoteAddress').value===url&&$('quoteMessage').value===draft;
  try{
   await navigator.clipboard.writeText(text);
