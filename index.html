@@ -850,6 +850,12 @@ button:disabled,.btn:disabled{
 </header>
 
 <main class="wrap">
+<div id="cloudRecovery" class="no-print" hidden>
+ <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;margin:12px 0;background:#fff6dd;color:#633f09;border:1px solid #e4b85e;border-radius:14px">
+  <div style="flex:1 1 240px" role="status" id="cloudMessage"></div>
+  <button type="button" class="btn secondary" id="retryCloud" style="min-height:44px;width:auto;max-width:100%">Повторить подключение</button>
+ </div>
+</div>
 
 
 <section class="page active" id="calculator">
@@ -1256,8 +1262,15 @@ date:new Date(Number(row.createdAt)*1000).toLocaleString('ru-RU')
 };
 }
 
+async function readCloudState(path){
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),12000);
+ try{return await apiRequest(path,{cache:'no-store',signal:controller.signal});}
+ finally{clearTimeout(timeout);}
+}
 async function loadCloudSettings(){
-const data=await apiRequest('/api/settings?companyId='+encodeURIComponent(currentCompanyId));
+const data=await readCloudState('/api/settings?companyId='+encodeURIComponent(currentCompanyId));
+if(!data?.company||!data.settings?.rates||!data.settings.extras)throw Error('invalid_settings_response');
 settings={
 rates:data.settings.rates,
 extras:data.settings.extras,
@@ -1527,6 +1540,7 @@ function cloudCalculationFingerprint(c){
  return JSON.stringify({companyId:currentCompanyId,type,area:c.area,rooms:c.rooms,bathrooms:c.baths,windowsCount:c.windowsCount,extras,client:c.client,phone:c.phone,city:c.city,customerId:selectedCustomerId||null,rates:settings.rates,prices:settings.extras});
 }
 async function saveCloudCalculation(c){
+ if(!companySettingsLoaded)throw Error('Сначала загрузите тарифы компании.');
  // Freeze all form values before the network request so later edits cannot mix two calculations.
  const fingerprint=cloudCalculationFingerprint(c);
  const extras={};document.querySelectorAll('[data-extra]').forEach(x=>{extras[x.dataset.extra]=x.checked;});
@@ -2883,10 +2897,48 @@ async function loadCloudTeam(){
  }catch(error){if(requestId===teamLoadRequest){box.innerHTML='';const msg=document.createElement('div');msg.className='empty';msg.textContent='Не удалось загрузить список сотрудников: '+String(error.message||error);box.append(msg);}}
 }
 
+const localNotice=$('storageNotice').textContent;
+const cloudNotice='Облачный режим включён. Данные компании сохраняются в общей базе и доступны её сотрудникам.';
+function connectionFailure(prices=false){
+ const message=prices
+  ?'Не удалось загрузить тарифы компании. Сохранение цен и новых расчётов приостановлено.'
+  :'Облако недоступно. Расчёты сохраняются только в этом браузере. Введённые данные останутся в форме при повторном подключении.';
+ $('storageNotice').textContent=$('cloudMessage').textContent=message;
+ $('cloudRecovery').hidden=false;
+}
+function lockPrices(locked){
+ for(const id of ['save','saveSettings','shareQuote','pdf'])$(id).disabled=locked;
+}
+$('retryCloud').onclick=async()=>{
+ const button=$('retryCloud');
+ if(button.disabled)return;
+ button.disabled=true;
+ button.textContent='Подключаемся…';
+ try{
+  if(!cloudMode){
+   await initializeCloudSession();
+   if(companySettingsLoaded)toast('Подключение восстановлено. Смета пересчитана по тарифам компании.');
+  }else if(!companySettingsLoaded&&currentRole!=='executor'){
+   await loadCloudSettings();
+   companySettingsLoaded=true;
+   lockPrices(false);
+   $('storageNotice').textContent=cloudNotice;
+   $('cloudRecovery').hidden=true;
+   applyRolePermissions();
+   toast('Тарифы загружены. Смета пересчитана.');
+  }
+ }catch{connectionFailure(true);}
+ finally{
+  button.disabled=false;
+  button.textContent='Повторить подключение';
+ }
+};
 async function initializeCloudSession(){
 companySettingsLoaded=false;
 try{
-const data=await apiRequest('/api/auth/me');
+const data=await readCloudState('/api/auth/me');
+if(!data?.user||!Array.isArray(data.companies))throw Error('invalid_session_response');
+$('cloudRecovery').hidden=true;
 currentUser=data.user;
 cloudCompanies=data.companies||[];
 if(!cloudCompanies.length){
@@ -2912,7 +2964,7 @@ const roleLabels={owner:'Владелец',administrator:'Администрат
 $('menuAccountMeta').textContent=(initialCompany.companyName||'Компания')+' · '+(roleLabels[currentRole]||'Участник');
 $('drawerLogout').style.display='flex';
 $('authLink').style.display='none';
-$('storageNotice').textContent='Облачный режим включён. Данные компании сохраняются в общей базе и доступны её сотрудникам.';
+$('storageNotice').textContent=cloudNotice;
 $('historyDescription').textContent='Расчёты компании, сохранённые в облаке.';
 $('clearHistory').style.display='none';
 $('companySelector').style.display=cloudCompanies.length>1?'inline-block':'none';
@@ -2936,11 +2988,13 @@ if(currentRole==='executor'){
  $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 }else{
  try{
+  lockPrices(true);
   await loadCloudSettings();
   companySettingsLoaded=true;
+  lockPrices(false);
  }catch(error){
   // Never present device-local defaults as if they were the company's saved prices.
-  $('storageNotice').textContent='Не удалось загрузить тарифы компании. Калькулятор временно отключён; обновите страницу после восстановления соединения.';
+  connectionFailure(true);
   console.error('Company settings could not be loaded:',error);
  }
  try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
@@ -2973,14 +3027,16 @@ if($('history').classList.contains('active')){
 }catch(error){
 // An ordinary visitor without a session may continue using the local MVP.
 // Infrastructure/API errors must be visible so cloud persistence is never implied.
-if(error?.status===401||error?.message==='unauthorized')return;
-const notice=$('storageNotice');
-if(notice){
-notice.textContent=cloudMode
-?'Облачный аккаунт подключён, но не все данные удалось загрузить. Не выполняйте важные изменения, пока соединение не восстановится.'
-:'Не удалось проверить подключение к облаку. Сейчас доступен только локальный режим; расчёты сохраняются лишь в этом браузере и не видны сотрудникам компании.';
+if(!cloudMode){
+ if(error?.status===401){
+  $('cloudRecovery').hidden=true;
+  $('storageNotice').textContent=localNotice;
+  return;
+ }
+ connectionFailure();
+}else if(companySettingsLoaded||currentRole==='executor'){
+ $('storageNotice').textContent='Не все данные компании загрузились. Обновите страницу перед изменениями.';
 }
-$('authLink').textContent='Проблема подключения';
 console.error('Cloud session initialization failed:',error);
 }
 }
