@@ -19,13 +19,17 @@ for(const width of [320,390,1440]){
    if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
    let json={ok:true};
    if(path==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(path==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
    if(path==="/api/calculations")json.calculation={id:"calc"};
    if(path==="/api/quotes/share"){issued++;Object.assign(json,{url,expiresAt:1900000000});}
    return route.fulfill({json});
   });
   await page.goto(origin);
-  await expect(page.locator("#menuAccountName")).toHaveText("Tester");
-  await page.locator("#shareQuote").click();
+  await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  await page.locator("#shareQuote").click({timeout:5000});
   const dialog=page.locator("#quoteDialog");
   await expect(dialog).toBeVisible();
   await expect(page.locator("#quoteAddress")).toHaveValue(url);
