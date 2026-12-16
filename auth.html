@@ -164,6 +164,7 @@ button:focus-visible,a:focus-visible{outline:3px solid rgba(30,99,205,.35);outli
     </form>
 
     <div id="message" class="message" role="status" aria-live="polite"></div>
+    <button id="retrySession" type="button" class="primary hidden">Проверить подключение ещё раз</button>
     <div id="registrationNote" class="small hidden">После регистрации необходимо подтвердить электронную почту.</div>
     </div>
     <div id="account" class="account hidden"></div>
@@ -208,8 +209,11 @@ function showTab(which) {
   account.classList.add("hidden");
   clearMessage();
 }
+let accountRead = 0;
+const retrySession = $("retrySession");
 function errorText(code) {
   const messages = {
+    session_unavailable: "Не удалось проверить вход. Проверьте подключение ещё раз без повторной отправки пароля.",
     invalid_credentials: "Неверная почта или пароль.",
     email_not_verified: "Сначала подтвердите электронную почту. Можно отправить письмо повторно.",
     too_many_requests: "Слишком много попыток. Попробуйте позже.",
@@ -227,14 +231,28 @@ function errorText(code) {
   return messages[code] || "Не удалось выполнить запрос. Попробуйте ещё раз.";
 }
 async function api(path, body) {
+  if (path !== "/api/team/accept") {
+    accountRead++;
+    retrySession.classList.add("hidden");
+  }
   const response = await fetch(path, {
     method: "POST",
     credentials: "same-origin",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body)
+  }).catch((error) => {
+    if (path !== "/api/auth/login") throw error;
+    retrySession.classList.remove("hidden");
+    throw new Error("session_unavailable");
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "request_failed");
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || typeof data !== "object" || Array.isArray(data)) {
+    if (path === "/api/auth/login" && (!data || response.status >= 500 || response.status === 404)) {
+      retrySession.classList.remove("hidden");
+      throw new Error("session_unavailable");
+    }
+    throw new Error(data?.error || "request_failed");
+  }
   return data;
 }
 
@@ -298,6 +316,7 @@ loginForm.addEventListener("submit", async (event) => {
     await api("/api/auth/login", values);
     await acceptInvitationIfNeeded();
     if (await loadAccount()) location.replace("/");
+    else showMessage("Сеанс не найден. Проверьте, разрешены ли файлы cookie, и войдите снова.", true);
   } catch (error) {
     showMessage(errorText(error.message), true);
     if (error.message === "email_not_verified") $("resendButton").classList.remove("hidden");
@@ -435,32 +454,67 @@ function renderAccount(data) {
     }
   });
 }
-async function loadAccount() {
-  let response = await fetch("/api/auth/me", {
-    credentials: "same-origin",
-    cache: "no-store"
-  });
-  if (response.status === 401) {
+async function readSession() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch("/api/auth/me", {
+      credentials: "same-origin", cache: "no-store", signal: controller.signal
+    });
+    if (response.status === 401) return null;
+    if (!response.ok) throw new Error("session_unavailable");
+    const data = await response.json();
+    if (!data?.user || !Array.isArray(data.companies)) throw new Error("session_unavailable");
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadAccount(readOnly = false) {
+  const id = ++accountRead;
+  async function check() {
+    try {
+      return await readSession();
+    } catch {
+      if (id !== accountRead) return null;
+      retrySession.classList.remove("hidden");
+      throw new Error("session_unavailable");
+    }
+  }
+  let data = await check();
+  if (id !== accountRead) return false;
+  if (data && !readOnly && invitationToken && !invitationHandled) {
+    await acceptInvitationIfNeeded();
+    if (id !== accountRead) return false;
+    data = await check();
+    if (id !== accountRead) return false;
+  }
+  retrySession.classList.add("hidden");
+  if (!data) {
     $("authControls").classList.remove("hidden");
     account.classList.add("hidden");
+    if (readOnly) showMessage("Связь восстановлена. Войдите в аккаунт.");
     return false;
   }
-  if (!response.ok) throw new Error("Не удалось загрузить данные аккаунта.");
-
-  // Если пользователь пришёл по приглашению, сначала активируем членство в компании.
-  if (invitationToken && !invitationHandled) {
-    await acceptInvitationIfNeeded();
-    response = await fetch("/api/auth/me", {
-      credentials: "same-origin",
-      cache: "no-store"
-    });
-    if (!response.ok) throw new Error("Не удалось обновить данные аккаунта.");
-  }
-
-  const data = await response.json();
   renderAccount(data);
   return true;
 }
+
+retrySession.addEventListener("click", async () => {
+  if (retrySession.disabled) return;
+  retrySession.disabled = true;
+  showMessage("Проверяем подключение…");
+  try {
+    if (await loadAccount(true)) {
+      if (!invitationToken && !new URLSearchParams(location.search).has("account")) location.replace("/");
+    }
+  } catch (error) {
+    showMessage(errorText(error.message), true);
+  } finally {
+    retrySession.disabled = false;
+  }
+});
 
 async function verifyFromLink() {
   const params = new URLSearchParams(location.search);
@@ -508,9 +562,9 @@ if (resetToken) {
 } else {
   loadAccount().then((authenticated) => {
     if (authenticated && !new URLSearchParams(location.search).has("account")) location.replace("/");
-  }).catch(() => {
+  }).catch((error) => {
     $("authControls").classList.remove("hidden");
-    showMessage("Не удалось проверить сессию. Обновите страницу или войдите снова.", true);
+    showMessage(errorText(error.message), true);
   });
 }
 </script>
