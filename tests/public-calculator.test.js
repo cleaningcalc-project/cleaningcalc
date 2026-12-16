@@ -1,3 +1,4 @@
+import * as mail from '../functions/api/lead-mail.js';
 import * as leads from '../functions/api/leads.js';
 import {onRequestPost as createOrder} from '../functions/api/orders.js';
 import test from 'node:test';
@@ -23,7 +24,7 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  CREATE TABLE company_settings(company_id,rates_json,extras_json);
  INSERT INTO companies VALUES('a','Demo','City','123456789');
  INSERT INTO company_settings VALUES('a','{"regular":90,"general":160,"after":220,"private":42}','{"windows":350,"fridge":700,"oven":800,"balcony":900,"ironing":600,"supplies":400}');
- CREATE TABLE users(id,email,full_name,email_verified_at);
+ CREATE TABLE users(id TEXT PRIMARY KEY,email,full_name,email_verified_at);
  CREATE TABLE sessions(user_id,token_hash,expires_at,revoked_at);
  CREATE TABLE company_memberships(company_id,user_id,role,is_active);
  CREATE TABLE auth_rate_limits(bucket_key PRIMARY KEY,attempts,window_started_at);
@@ -82,12 +83,41 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  env.CALCULATOR_LEADS="preview";
  assert.equal((await submit()).status,404);
  env.CALCULATOR_LEADS="enabled";
+ db.exec(readFileSync(new URL('../migrations/20261219_lead_mail.sql',import.meta.url),'utf8'));
+ db.exec("UPDATE users SET email='owner@example.test' WHERE id='v'");
+ function preference(enabled,actor='v',company='a'){
+  const request=new Request(origin+'/api/lead-mail?companyId='+company,{
+   method:enabled==null?'GET':'PUT',headers:{origin,cookie:'__Host-ck_session='+actor},
+   body:enabled==null?undefined:JSON.stringify({enabled,email:"ignored@example.test"})
+  });
+  return (enabled==null?mail.onRequestGet:mail.onRequestPut)({request,env});
+ }
+ assert.deepEqual(await (await preference()).json(),{ready:false,enabled:false});
+ assert.equal((await preference(true)).status,503);
+ const sent=[];
+ t.mock.method(globalThis,"fetch",async(url,options)=>{
+  sent.push({url,body:JSON.parse(options.body)});
+  return new Response("{}",{status:200});
+ });
+ Object.assign(env,{LEAD_EMAILS:"enabled",RESEND_API_KEY:"fake",EMAIL_FROM:"test@example.test",APP_ORIGIN:origin});
+ assert.equal((await preference(true,"u")).status,403);
+ assert.equal((await preference(true,"v","b")).status,403);
+ assert.equal((await preference(true)).status,200);
  assert.equal((await submit({...payload,amount:1})).status,409);
  assert.equal((await submit({...payload,consent:false})).status,400);
  assert.equal((await submit({...payload,phone:"abc"})).status,400);
  assert.equal((await submit()).status,200);
  assert.equal((await submit()).status,200);
  assert.equal((await submit({...payload,name:"Другой"})).status,409);
+ assert.equal(sent.length,1);
+ assert.deepEqual(sent[0].body.to,["owner@example.test"]);
+ assert.ok(sent[0].body.text.includes(origin+"/?page=customers&companyId=a"));
+ assert.doesNotMatch(sent[0].body.text,/Тест|70000000000/);
+ assert.equal((await preference(false)).status,200);
+ assert.equal((await submit({...payload,requestId:crypto.randomUUID()})).status,200);
+ assert.equal(sent.length,1);
+ db.prepare("DELETE FROM calculator_leads WHERE request_id<>?").run(payload.requestId);
+ assert.equal((await (await preference()).json()).enabled,false);
  const list=(await (await inbox()).json()).leads;
  assert.equal(list.length,1);
  assert.equal(list[0].amount,7350);
