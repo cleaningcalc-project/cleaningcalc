@@ -16,7 +16,7 @@ test("saved estimates create one order and one event per intended visit in SQLit
     CREATE TABLE subscription_plans(id,is_active,max_orders_per_period);
     CREATE TABLE customers(id,company_id);
     CREATE TABLE calculations(id,company_id,customer_id,total_amount);
-    CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,created_at DEFAULT (unixepoch()));
+    CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,duration_minutes,address,notes,price_amount,idempotency_key,created_at DEFAULT (unixepoch()));
     CREATE UNIQUE INDEX unique_request ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
     CREATE TABLE order_events(id,company_id,order_id,actor_id,event_type,old_value,new_value);
     INSERT INTO users VALUES('u','staff@example.test','Tester',1);
