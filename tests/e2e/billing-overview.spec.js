@@ -1,0 +1,43 @@
+import {test, expect} from "@playwright/test";
+import {readFileSync} from "node:fs";
+
+const html=readFileSync(new URL("../../index.html",import.meta.url),"utf8");
+for(const width of [320,390,1440]){
+ test("Delayed subscription preserves catalog and events at "+width,async({page})=>{
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const origin="https://example.test";
+  await page.setViewportSize({width,height:820});
+  await page.route("**/*",async route=>{
+   const req=route.request(), path=new URL(req.url()).pathname;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   let json={ok:true};
+   if(path==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(path==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(path==="/api/orders")json.orders=[];
+   if(path==="/api/subscription/plans")json.plans=[{code:"plus",displayName:"Пакет Плюс",features:[]}];
+   if(path==="/api/subscription/events")json.events=[];
+   if(path==="/api/subscription"){
+    await pending;
+    json.subscription={planName:"Старт",planCode:"start",status:"active",maxActiveSeats:5,maxOrdersPerPeriod:10};
+    json.usage={seatsReserved:3,activeSeats:2,pendingInvitations:1,ordersInPeriod:10};
+   }
+   return route.fulfill({json});
+  });
+  const overview=page.locator("#billingOverview");
+  const catalog=page.locator("#billingCatalog");
+  const events=page.locator("#billingEvents");
+  try{
+   await page.goto(origin,{waitUntil:"domcontentloaded"});
+   await expect(catalog).toContainText("Пакет Плюс");
+   await expect(events).toContainText("История подписки");
+  }finally{release();}
+  await expect(overview).toContainText("Осталось мест: 2");
+  await expect(overview).toContainText("Лимит заказов исчерпан");
+  await expect(catalog).toContainText("Пакет Плюс");
+  await expect(events).toContainText("История подписки");
+ });
+}

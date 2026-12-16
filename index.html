@@ -995,6 +995,8 @@ button:disabled,.btn:disabled{
 <h2>Тариф и использование</h2>
 <p class="sub">Состояние подписки, лимиты компании и использование ресурсов.</p>
 <div id="billingOverview" class="list" aria-live="polite"><div class="empty">Загрузка информации о тарифе...</div></div>
+<div id="billingCatalog" class="list" aria-live="polite"></div>
+<div id="billingEvents" class="list" aria-live="polite"></div>
 <p id="billingStatus" class="success" aria-live="polite"></p>
 </div>
 
@@ -2172,14 +2174,36 @@ function subscriptionDate(value){
  const date=new Date(Number(value)*1000);
  return Number.isNaN(date.getTime())?'—':date.toLocaleDateString('ru-RU');
 }
+let billingRevision=0;
+function addUsageMeter(box,used,limit,kind){
+ if(limit==null||!Number.isFinite(used)||!Number.isFinite(limit))return;
+ const remaining=Math.max(0,limit-used);
+ const label=document.createElement('div');
+ label.style.cssText='display:grid;gap:6px;padding:0 12px 10px;font-size:14px;font-weight:600';
+ const color=remaining===0?'#ab3024':used>=limit*0.8?'#854c00':'#146347';
+ label.style.color=color;
+ label.textContent=kind==='seats'?(remaining?'Осталось мест: '+remaining:'Лимит мест исчерпан'):
+  (remaining?'Осталось заказов: '+remaining:'Лимит заказов исчерпан');
+ if(limit>0){
+  const bar=document.createElement('progress');
+  bar.max=limit;bar.value=Math.min(used,limit);
+  bar.setAttribute('aria-label',kind==='seats'?'Занятые места':'Использованные заказы');
+  bar.style.cssText='width:100%;height:10px;accent-color:'+color;
+  label.append(bar);
+ }
+ box.append(label);
+}
 async function loadCloudSubscription(){
  const card=$('billingCard'),box=$('billingOverview');
  if(!card||!box)return;
  if(!cloudMode||!['owner','administrator'].includes(currentRole)){card.style.display='none';return;}
  card.style.display='block';
  box.innerHTML='<div class="empty">Загружаем тариф и использование...</div>';
+ const revision=billingRevision,company=currentCompanyId,user=currentUser;
+ const isCurrent=()=>revision===billingRevision&&company===currentCompanyId&&user===currentUser&&['owner','administrator'].includes(currentRole);
  try{
   const data=await apiRequest('/api/subscription?companyId='+encodeURIComponent(currentCompanyId));
+  if(!isCurrent())return;
   box.replaceChildren();
   const addMetric=(title,value,detail)=>{
    const row=document.createElement('div');row.className='record';
@@ -2202,13 +2226,16 @@ async function loadCloudSubscription(){
   addMetric('Тариф',plan.planName||plan.planCode,'Код тарифа: '+plan.planCode);
   addMetric('Статус подписки',subscriptionStatusLabel(plan.status),'Период до '+subscriptionDate(plan.periodEndsAt??plan.trialEndsAt));
   addMetric('Сотрудники',usage.seatsReserved+' / '+seatLimit,'Занято мест: '+usage.activeSeats+' активных, '+usage.pendingInvitations+' приглашений');
+  addUsageMeter(box,usage.seatsReserved,plan.maxActiveSeats,'seats');
   addMetric('Заказы',usage.ordersInPeriod+' / '+orderLimit,'Заказы за расчётный период');
+  addUsageMeter(box,usage.ordersInPeriod,plan.maxOrdersPerPeriod,'orders');
   const price=plan.priceMonthlyRub==null?'Стоимость уточняется':Number(plan.priceMonthlyRub).toLocaleString('ru-RU')+' ₽ / месяц';
   addMetric('Стоимость',price,plan.priceYearlyRub==null?'Годовая цена не назначена':Number(plan.priceYearlyRub).toLocaleString('ru-RU')+' ₽ / год');
   if(plan.cancelAtPeriodEnd){
    const note=document.createElement('div');note.className='notice';note.textContent='Подписка отменена и останется доступной до окончания оплаченного периода.';box.append(note);
   }
  }catch(error){
+  if(!isCurrent())return;
   box.innerHTML='';
   const note=document.createElement('div');note.className='notice';
   note.textContent='Не удалось загрузить информацию о подписке. Обновите страницу или попробуйте позже. ('+error.message+')';
@@ -2216,10 +2243,14 @@ async function loadCloudSubscription(){
  }
 }
 async function loadCloudPlanCatalog(){
- const box=$('billingOverview');
+ const box=$('billingCatalog');
  if(!box||!cloudMode||!['owner','administrator'].includes(currentRole))return;
+ const revision=billingRevision,company=currentCompanyId,user=currentUser;
+ const isCurrent=()=>revision===billingRevision&&company===currentCompanyId&&user===currentUser&&['owner','administrator'].includes(currentRole);
+ box.replaceChildren();
  try{
   const data=await apiRequest('/api/subscription/plans?companyId='+encodeURIComponent(currentCompanyId));
+  if(!isCurrent())return;
   const heading=document.createElement('h3');heading.textContent='Доступные тарифы';heading.style.margin='18px 0 4px';
   box.append(heading);
   if(!data.plans?.length){
@@ -2238,19 +2269,31 @@ async function loadCloudPlanCatalog(){
    const enabled=Object.keys(plan.features||{}).filter(key=>plan.features[key]===true).map(key=>featureNames[key]||key);
    features.textContent=enabled.length?enabled.join(' · '):'Базовые возможности';
    details.append(title,limits,features);
+   row.style.flexWrap='wrap';
+   if(plan.priceYearlyRub!=null){
+    const annual=document.createElement('small');
+    annual.textContent=Number(plan.priceYearlyRub).toLocaleString('ru-RU')+' ₽ / год';
+    const saving=Number(plan.priceMonthlyRub)*12-Number(plan.priceYearlyRub);
+    if(plan.priceMonthlyRub!=null&&saving>0)annual.textContent+=' · Экономия за год: '+saving.toLocaleString('ru-RU')+' ₽';
+    details.append(annual);
+   }
    const price=document.createElement('strong');
    price.style.textAlign='right';price.style.whiteSpace='nowrap';
    price.textContent=plan.priceMonthlyRub==null?'Цена уточняется':Number(plan.priceMonthlyRub).toLocaleString('ru-RU')+' ₽ / мес.';
    row.append(details,price);box.append(row);
    const actions=document.createElement('div');actions.className='row-actions';actions.style.display='flex';actions.style.gap='8px';actions.style.flexWrap='wrap';actions.style.margin='0 0 12px';
    const quoteResult=document.createElement('div');quoteResult.className='notice';quoteResult.hidden=true;quoteResult.style.margin='0 0 12px';
+   let quoteRevision=0;
    const requestQuote=async(interval,button)=>{
+    if(!isCurrent())return;
+    const token=++quoteRevision;
     button.disabled=true;quoteResult.hidden=false;quoteResult.textContent='Рассчитываем стоимость по опубликованному тарифу...';
     try{
      const result=await apiRequest('/api/subscription/quote',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,planCode:plan.code,interval})});
+     if(token!==quoteRevision||!isCurrent())return;
      const quote=result.quote;
      quoteResult.textContent=quote.planName+': '+Number(quote.amountRub).toLocaleString('ru-RU')+' ₽ / '+(quote.interval==='monthly'?'месяц':'год')+'. Это информационный расчёт; подключение и оплата пока недоступны.';
-    }catch(error){quoteResult.textContent='Не удалось рассчитать стоимость: '+error.message;}
+    }catch(error){if(token!==quoteRevision||!isCurrent())return;quoteResult.textContent='Не удалось рассчитать стоимость: '+error.message;}
     finally{button.disabled=false;}
    };
    if(plan.priceMonthlyRub!=null){
@@ -2267,16 +2310,21 @@ async function loadCloudPlanCatalog(){
   note.textContent='Каталог тарифов доступен для ознакомления. Подключение тарифа и онлайн-оплата будут добавлены после интеграции платёжного провайдера.';
   box.append(note);
  }catch(error){
+  if(!isCurrent())return;
   const note=document.createElement('div');note.className='notice';
   note.textContent='Не удалось загрузить каталог тарифов: '+error.message;
   box.append(note);
  }
 }
 async function loadCloudSubscriptionEvents(){
- const box=$('billingOverview');
+ const box=$('billingEvents');
  if(!box||!cloudMode||!['owner','administrator'].includes(currentRole))return;
+ const revision=billingRevision,company=currentCompanyId,user=currentUser;
+ const isCurrent=()=>revision===billingRevision&&company===currentCompanyId&&user===currentUser&&['owner','administrator'].includes(currentRole);
+ box.replaceChildren();
  try{
   const data=await apiRequest('/api/subscription/events?companyId='+encodeURIComponent(currentCompanyId));
+  if(!isCurrent())return;
   const heading=document.createElement('h3');heading.textContent='История подписки';heading.style.margin='18px 0 4px';box.append(heading);
   if(!data.events?.length){
    const empty=document.createElement('div');empty.className='empty';empty.textContent='Событий подписки пока нет.';box.append(empty);return;
@@ -2291,6 +2339,7 @@ async function loadCloudSubscriptionEvents(){
    details.append(title,meta);row.append(details);box.append(row);
   });
  }catch(error){
+  if(!isCurrent())return;
   const note=document.createElement('div');note.className='notice';note.textContent='Не удалось загрузить историю подписки: '+error.message;box.append(note);
  }
 }
@@ -2428,6 +2477,8 @@ if(currentRole!=='executor'&&!companySettingsLoaded){
  $('save').disabled=true;
  if($('calculator').classList.contains('active'))showPage('orders');
 }
+billingRevision++;
+$('billingCard').style.display='none';
 if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription(),loadCloudPlanCatalog(),loadCloudSubscriptionEvents()]); }
 const requestedPage = new URLSearchParams(window.location.search).get('page');
 if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
