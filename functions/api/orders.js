@@ -317,6 +317,35 @@ export async function onRequestPatch({ request, env }) {
     if (body.status !== undefined && !STATUSES.has(body.status)) return json({ error: "invalid_status" }, 400);
   } else return json({ error: "forbidden" }, 403);
 
+  // The calendar edits one field at a time. Tie confirmation to the original slot.
+  const slot = body.expectedSlot;
+  let slotGuard = "";
+  const slotArgs = [];
+  let conflictArgs = null;
+  const conflictSql = `SELECT 1 FROM orders other
+    WHERE other.company_id = ? AND other.id <> ? AND other.assigned_to = ?
+      AND other.status IN ('assigned','in_progress')
+      AND other.scheduled_at >= ? AND other.scheduled_at < ?`;
+  if (slot !== undefined) {
+    if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
+    if (!slot || (body.assignedTo === undefined) === (body.scheduledAt === undefined) ||
+        body.status !== undefined || body.address !== undefined || body.notes !== undefined) {
+      return json({ error: "invalid_slot_change" }, 400);
+    }
+    if (slot.assignedTo !== current.assignedTo || slot.scheduledAt !== current.scheduledAt)
+      return json({ error: "order_changed_concurrently" }, 409);
+    slotGuard = " AND scheduled_at IS ?";
+    slotArgs.push(current.scheduledAt);
+    const person = body.assignedTo === undefined ? current.assignedTo : String(body.assignedTo ?? "");
+    const time = body.scheduledAt === undefined ? current.scheduledAt : body.scheduledAt;
+    if (person && time != null && time !== "" && body.confirmSameMinute !== true &&
+        (person !== current.assignedTo || Number(time) !== current.scheduledAt)) {
+      const start = Math.floor(Number(time) / 60) * 60;
+      conflictArgs = [companyId, orderId, person, start, start + 60];
+      slotGuard += " AND NOT EXISTS (" + conflictSql + ")";
+      slotArgs.push(...conflictArgs);
+    }
+  }
   const statements = [];
   let stateChangeIndex = -1;
   const guardedUpdateIndexes = [];
@@ -337,7 +366,8 @@ export async function onRequestPatch({ request, env }) {
     stateChangeIndex = statements.length;
     statements.push(env.DB.prepare(
       "UPDATE orders SET assigned_to = ?, status = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ? AND (? IS NULL OR EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = orders.company_id AND m.user_id = ? AND m.is_active = 1 AND m.role = 'executor')) AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))"
-    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo, assignedTo, assignedTo, auth.user.id));
+      + slotGuard
+    ).bind(assignedTo, nextStatus, orderId, companyId, current.status, current.assignedTo, assignedTo, assignedTo, auth.user.id, ...slotArgs));
     writeStatus = nextStatus;
     writeAssignedTo = assignedTo;
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "assigned", current.assignedTo, assignedTo));
@@ -390,7 +420,8 @@ export async function onRequestPatch({ request, env }) {
     guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
       `UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?${actorMembershipGuard(auth.role).sql}${statements.length ? " AND changes() = 1" : ""}`
-    ).bind(scheduledAt, orderId, companyId, writeStatus, writeAssignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id)));
+      + slotGuard
+    ).bind(scheduledAt, orderId, companyId, writeStatus, writeAssignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id), ...slotArgs));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", current.scheduledAt == null ? null : String(current.scheduledAt), scheduledAt == null ? null : String(scheduledAt)));
   }
   if (body.address !== undefined || body.notes !== undefined) {
@@ -409,6 +440,13 @@ export async function onRequestPatch({ request, env }) {
   const guardedIndexes = [...(stateChangeIndex >= 0 ? [stateChangeIndex] : []), ...guardedUpdateIndexes];
   if (guardedIndexes.some(index =>
       !results?.[index]?.meta || Number(results[index].meta.changes || 0) !== 1)) {
+    if (conflictArgs) {
+      const conflict = await env.DB.prepare(conflictSql + `
+        AND EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = other.company_id
+          AND m.user_id = ? AND m.is_active = 1 AND m.role IN ('owner','administrator','manager'))
+        LIMIT 1`).bind(...conflictArgs, auth.user.id).first();
+      if (conflict) return json({ error: "same_minute_visit" }, 409);
+    }
     return json({ error: "order_changed_concurrently" }, 409);
   }
   return json({ ok: true });

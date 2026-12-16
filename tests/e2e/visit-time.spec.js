@@ -1,0 +1,51 @@
+import {test, expect} from "@playwright/test";
+import {readFileSync} from "node:fs";
+
+const html=readFileSync(new URL("../../index.html",import.meta.url),"utf8");
+for(const width of [320,390,1440]){
+ test("Cancel and confirm same-minute schedule warnings at "+width,async({page})=>{
+  const origin="https://example.test";
+  const writes=[];
+  const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
+  await page.setViewportSize({width,height:820});
+  await page.route("**/*",route=>{
+   const req=route.request(), path=new URL(req.url()).pathname;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   let json={ok:true};
+   if(path==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(path==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(path==="/api/orders"){
+    if(req.method()==="PATCH"){
+     const body=req.postDataJSON();
+     writes.push(body);
+     if(!body.confirmSameMinute)return route.fulfill({status:409,json:{error:"same_minute_visit"}});
+    }
+    json.orders=[{...record,assignedTo:"worker",status:"assigned",scheduledAt:1900000000}];
+   }
+   return route.fulfill({json});
+  });
+  await page.goto(origin);
+  await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
+  await page.locator("#ordersTab").click();
+  const card=page.locator("#ordersList .record");
+  const input=card.locator("input[type=datetime-local]");
+  const button=card.getByRole("button",{name:"Сохранить время"});
+  await input.fill("2030-03-10T12:30");
+  let message="";
+  page.once("dialog",async d=>{message=d.message();await d.dismiss();});
+  await button.click();
+  await expect(button).toBeEnabled();
+  expect(message).toContain("другой выезд");
+  expect(writes).toHaveLength(1);
+  expect(writes[0].expectedSlot).toEqual({assignedTo:"worker",scheduledAt:1900000000});
+  await expect(input).toHaveValue("2030-03-10T12:30");
+  page.once("dialog",d=>d.accept());
+  await button.click();
+  await expect.poll(()=>writes.length).toBe(3);
+  expect(writes[2]).toEqual({...writes[1],confirmSameMinute:true});
+ });
+}
