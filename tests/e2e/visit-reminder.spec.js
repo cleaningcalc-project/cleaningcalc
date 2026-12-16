@@ -6,6 +6,7 @@ for(const width of [320,390,1440]){
  test("Client reminder privacy and editing at "+width,async({page})=>{
   const origin="https://example.test";
   const writes=[];
+  let userId="owner1",offset=0;
   const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
   await page.setViewportSize({width,height:820});
   await page.addInitScript(()=>{
@@ -16,7 +17,7 @@ for(const width of [320,390,1440]){
    const req=route.request(), path=new URL(req.url()).pathname;
    if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
    let json={ok:true};
-   if(path==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(path==="/api/auth/me")Object.assign(json,{user:{id:userId,fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
    if(path==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
     rates:{regular:90,general:160,after:220},
     extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
@@ -27,7 +28,7 @@ for(const width of [320,390,1440]){
     const end=Number(params.get('scheduledTo'));
     if(end&&end-Number(params.get('scheduledFrom'))<=172800){
      const upcoming={...record,scheduledAt:end-3600};
-     return route.fulfill({json:params.has('cursor')?{orders:[{...upcoming,id:"early",customerName:"Алина",scheduledAt:end-7200},upcoming]}:
+     return route.fulfill({json:params.has('cursor')?{orders:[{...upcoming,id:"early",customerName:"Алина",scheduledAt:end-7200+offset},upcoming]}:
        {orders:[upcoming,{...upcoming,id:"cancelled",status:"cancelled"},{...upcoming,id:"later",scheduledAt:end}],nextCursor:"second"}});
     }
     const scheduledAt=new Date(2099,1,1,23,30).getTime()/1000;
@@ -52,6 +53,31 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#reminderCount")).toContainText("1 из 2");
   await page.locator("#reloadReminders").click();
   await expect(queue.first().getByRole("checkbox")).toBeChecked();
+  const pending=page.locator("#pendingReminders");
+  await pending.check();
+  await expect(queue.first()).toBeHidden();
+  await expect(queue.last()).toBeVisible();
+  await pending.uncheck();
+  async function reopen(){
+   await page.reload();
+   await expect(page.locator("#brandTitle")).toHaveText("Demo");
+   if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
+   await page.locator("#ordersTab").click();
+   if(!await page.locator("#reloadReminders").isVisible())await page.locator("#reminderQueue summary").click();
+   await expect(queue).toHaveCount(2);
+  }
+  await reopen();
+  await expect(queue.first().getByRole("checkbox")).toBeChecked();
+  if(width===390){
+   userId="owner2";await reopen();
+   await expect(queue.first().getByRole("checkbox")).not.toBeChecked();
+   userId="owner1";await reopen();
+   await expect(queue.first().getByRole("checkbox")).toBeChecked();
+   offset=600;
+   await page.locator("#reloadReminders").click();
+   await expect(queue.first().getByRole("checkbox")).not.toBeChecked();
+   await queue.first().getByRole("checkbox").check();
+  }
   await queue.first().getByRole("checkbox").uncheck();
   await expect(page.locator("#reminderCount")).toContainText("2 из 2");
   const open=page.locator("#ordersList").getByRole("button",{name:"Напомнить клиенту"});
