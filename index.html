@@ -929,6 +929,9 @@ button:disabled,.btn:disabled{
 </header>
 
 <main class="wrap">
+<div class="no-print" id="leadAlert" hidden aria-live="polite">
+<button type="button" id="goToLeads" style="display:block;width:100%;margin:12px 0;padding:13px 15px;border:1px solid #bdd6ff;border-radius:14px;background:#edf5ff;color:#154f9f;font:inherit;font-weight:650;cursor:pointer;text-align:left"></button>
+</div>
 <div id="cloudRecovery" class="no-print" hidden>
  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;margin:12px 0;background:#fff6dd;color:#633f09;border:1px solid #e4b85e;border-radius:14px">
   <div style="flex:1 1 240px" role="status" id="cloudMessage"></div>
@@ -1326,6 +1329,8 @@ headers:{'content-type':'application/json',...(options.headers||{})}
 const data=await response.json().catch(()=>({}));
 if(!response.ok){
 const messages={
+lead_unavailable:'Заявка уже обработана или по ней создан заказ. Обновите список заявок.',
+lead_price_changed:'Цена изменилась. Откройте расчёт из заявки и согласуйте новую сумму с клиентом.',
 payment_write_unconfirmed:'Сервер не подтвердил запись оплаты. Повторите отправку без изменения данных.',
 reversal_write_unconfirmed:'Повторите аннулирование с той же причиной.',
 order_changed_concurrently:'Заказ уже изменён другим сотрудником. Обновите список заказов и повторите действие.',
@@ -2533,10 +2538,10 @@ function orderDraftKey(){return orderSource?'estimate:'+orderSource.id:selectedC
 function showOrderSource(){
  const r=orderSource;
  $('orderSourceNote').textContent=r
-  ?['Сохранённая смета от '+r.date,labels[r.type],r.area+' м²',r.city,'Сумма по смете '+rub(r.total)].filter(Boolean).join(' · ')
+  ?[(r.leadId?'Заявка от ':'Сохранённая смета от ')+r.date,labels[r.type],r.area+' м²',r.city,'Сумма по смете '+rub(r.total)].filter(Boolean).join(' · ')
   :'Создайте заказ из выбранного клиента и текущего расчёта.';
  $('orderSourceReset').hidden=!r;
- $('createOrder').textContent=r?'Создать заказ по смете':'Создать заказ из текущего расчёта';
+ $('createOrder').textContent=r?.leadId?'Создать заказ по заявке':r?'Создать заказ по смете':'Создать заказ из текущего расчёта';
 }
 $('orderSourceReset').onclick=()=>{orderSource=null;syncOrderCustomer();};
 let displayedCustomer=null,addressRequest=0,addressLoading=false;
@@ -2614,6 +2619,25 @@ async function createCloudOrder(){
  const source=orderSource,draftKey=orderDraftKey();
  const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
+  if(source?.leadId){
+   const response=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
+    companyId,leadId:source.leadId,address:draft.address.trim(),notes:draft.notes.trim(),
+    scheduledAt:draft.scheduledAt?Math.floor(new Date(draft.scheduledAt).getTime()/1000):null,
+    durationMinutes:draft.durationMinutes?Number(draft.durationMinutes):null
+   })});
+   if(!response.ok||!response.order?.id)throw Error('Не удалось подтвердить создание заказа. Обновите заявки.');
+   if(companyId!==currentCompanyId)return;
+   if(orderSource===source){
+    orderSource=null;syncOrderCustomer();
+    $('orderCreateStatus').textContent='Заказ создан. Заявка перенесена в обработанные.';
+   }
+   orderDrafts.delete(draftKey);
+   checkLeads();
+   if($('customers').classList.contains('active'))loadLeads();
+   toast('Заказ создан по заявке');
+   await Promise.allSettled([loadCloudOrders(),loadCloudCustomers($('customerSearch').value),loadCloudHistory()]);
+   return;
+  }
   const current=source?null:calc();
   const identity=source
    ?{calculation:{savedId:source.id},customerId:source.customerId||null}
@@ -2653,7 +2677,7 @@ async function createCloudOrder(){
   try{await loadCloudOrders();toast('Заказ создан');}
   catch(refreshError){if(displayedDraft===draftKey)$('orderCreateStatus').textContent='Заказ создан. Не удалось обновить список: '+refreshError.message;}
  }catch(error){
-  if(error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage);
+  if(!source?.leadId&&error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage);
   if(displayedDraft===draftKey)$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;
  }
  finally{button.disabled=false;syncAddressButton();}
@@ -3018,6 +3042,7 @@ $('retryCloud').onclick=async()=>{
  try{
   if(!cloudMode){
    await initializeCloudSession();
+   if(companySettingsLoaded)checkLeads();
    if(companySettingsLoaded)toast('Подключение восстановлено. Смета пересчитана по тарифам компании.');
   }else if(!companySettingsLoaded&&currentRole!=='executor'){
    await loadCloudSettings();
@@ -3414,6 +3439,29 @@ syncWindowsField();
 showPage('calculator');
 calc();
 }
+let alertVersion=0,leadCount=0,latestLead=0;
+function showLeadCount(){
+ $('leadAlert').hidden=!leadCount||$('customers').classList.contains('active')||!canPrepareReminders();
+ $('goToLeads').textContent='Новые заявки: '+leadCount+'  ·  Открыть →';
+}
+async function checkLeads(){
+ const version=++alertVersion,company=currentCompanyId,user=currentUser;
+ if(!canPrepareReminders()||document.hidden)return;
+ try{
+  const result=await readCloudState('/api/leads?companyId='+encodeURIComponent(company)+'&summary=1');
+  if(version!==alertVersion||user!==currentUser||company!==currentCompanyId||!canPrepareReminders())return;
+  leadCount=result.enabled&&Number.isInteger(result.pending)?result.pending:0;
+  if(result.latest>latestLead&&$('customers').classList.contains('active')&&!$('handledLeads').checked&&
+    !$('leadRows').querySelector('[data-lead-id="'+result.latest+'"]')){
+   $('leadState').textContent='Поступила новая заявка. Обновите список.';
+  }
+  latestLead=result.latest||0;
+  showLeadCount();
+ }catch{if(version===alertVersion){leadCount=0;showLeadCount();}}
+}
+$('goToLeads').onclick=()=>{$('handledLeads').checked=false;showPage('customers');};
+setInterval(checkLeads,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkLeads();});
 let leadVersion=0,leadNext=null;
 async function loadLeads(more=false){
  const version=++leadVersion,company=currentCompanyId,user=currentUser;
@@ -3431,7 +3479,7 @@ async function loadLeads(more=false){
   if(!result.enabled)return;
   for(const item of result.leads){
    const d=item.details;
-   const row=document.createElement('div');row.className='record';
+   const row=document.createElement('div');row.dataset.leadId=item.id;row.className='record';
    row.style.cssText='display:grid;grid-template-columns:minmax(0,1fr);gap:9px;overflow-wrap:anywhere';
    const title=document.createElement('strong'),phone=document.createElement('a'),details=document.createElement('div'),time=document.createElement('small');
    title.textContent=item.name+' · '+rub(item.amount);
@@ -3458,8 +3506,25 @@ async function loadLeads(more=false){
      if(row.isConnected&&company===currentCompanyId&&user===currentUser)loadLeads();
     }catch{done.disabled=false;if(row.isConnected)state.textContent='Не удалось изменить статус. Обновите заявки.';}
    };
-   row.append(title,time,phone,details,open,done);list.append(row);
+   row.append(title,time,phone,details);
+   if(item.orderId){
+    const linked=document.createElement('strong');linked.textContent='Заказ создан';row.append(linked);
+   }else{
+    if(!handled){
+     const make=document.createElement('button');make.type='button';make.textContent='Создать заказ';
+     make.onclick=()=>{
+      if(!row.isConnected||company!==currentCompanyId||user!==currentUser||!canPrepareReminders())return;
+      orderSource={id:'lead:'+item.id,leadId:item.id,type:d.type,area:d.area,total:item.amount,
+       client:item.name,phone:item.phone,date:new Date(item.createdAt*1000).toLocaleDateString('ru-RU')};
+      showPage('orders');
+     };
+     row.append(make);
+    }
+    row.append(done);
+   }
+   row.append(open);list.append(row);
   }
+  if(!more)checkLeads();
   leadNext=result.next;$('moreLeads').hidden=!leadNext;
   state.textContent=list.children.length?'Показано заявок: '+list.children.length:handled?'Обработанных заявок нет.':'Новых заявок пока нет.';
  }catch{
@@ -3485,6 +3550,7 @@ else t.removeAttribute('aria-current');
 });
 if(name==='history'){$('quoteLinksCard').hidden=!cloudMode;renderHistory();}
 if(name==='history')loadCloudQuoteLinks().catch(error=>toast('Ошибка загрузки ссылок: '+error.message));
+showLeadCount();
 if(name==='customers'&&cloudMode)loadLeads();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
 if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
@@ -3820,7 +3886,7 @@ updateRateLabels();
 $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 syncWindowsField();
 calc();
-initializeCloudSession();
+initializeCloudSession().then(checkLeads);
 </script>
 </body>
 </html>
