@@ -98,6 +98,13 @@ export async function onRequestGet({ request, env }) {
     scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
     queryValues.push(start, end);
   }
+  const reminderOrderId = url.searchParams.get("reminderOrderId");
+  if (reminderOrderId !== null) {
+    if (executor) return json({ error: "forbidden" }, 403);
+    if (!validId(reminderOrderId)) return json({ error: "invalid_order_id" }, 400);
+    scheduleFilter += " AND o.id = ?";
+    queryValues.push(reminderOrderId);
+  }
   const cursor = url.searchParams.get("cursor");
   const paged = cursor !== null || url.searchParams.get("paged") === "1";
   if (cursor !== null) {

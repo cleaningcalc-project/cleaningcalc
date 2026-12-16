@@ -1670,7 +1670,7 @@ async function refreshReminders(){
   const items=[...rows.values()].sort((a,b)=>a.scheduledAt-b.scheduledAt);
   const shared=items.length>0&&items.every(o=>Number.isSafeInteger(o.reminderRevision));
   if(items.length)$('reminderStorage').textContent=shared
-   ?'Отметки общие для компании. Перед отправкой обновите список. Старые личные отметки не перенесены.'
+   ?'Отметки общие для компании. При подготовке сообщения проверим отметку ещё раз. Старые личные отметки не перенесены.'
    :'Отметки видны только вам в этом браузере.';
   pruneReminderChecks();
   const key=o=>reminderPrefix+JSON.stringify([company,user?.id,o.id]);
@@ -1709,7 +1709,7 @@ async function refreshReminders(){
    button.onclick=()=>{
     if(!current())return;
     if(localDayKey(now)!==localDayKey(new Date())||order.scheduledAt*1000<=Date.now()){refreshReminders();return;}
-    openVisitReminder(order);
+    checkVisitReminder(order,button,()=>current()&&!check.disabled);
    };
    const label=document.createElement('label'),check=document.createElement('input');
    check.type='checkbox';check.checked=checked(order);check.style.cssText='width:20px;height:20px;vertical-align:middle';
@@ -2203,6 +2203,40 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
   }finally{if(current())lookup.disabled=false;}
  });
 }
+let reminderLookup=0;
+async function checkVisitReminder(order,button,valid,fromOrder=false){
+ const ticket=++reminderLookup,user=currentUser,company=currentCompanyId;
+ const current=()=>ticket===reminderLookup&&button.isConnected&&button.getClientRects().length>0&&
+  user===currentUser&&company===currentCompanyId&&canPrepareReminders()&&valid();
+ const title=button.textContent;
+ button.disabled=true;button.textContent='Проверяем…';
+ try{
+  const data=await apiRequest(orderPageUrl()+'&reminders=1&reminderOrderId='+encodeURIComponent(order.id),{cache:'no-store'});
+  if(!current())return;
+  const fresh=data.orders.find(item=>item.id===order.id);
+  if(!fresh||!['new','assigned'].includes(fresh.status)||fresh.scheduledAt!==order.scheduledAt||
+     fresh.durationMinutes!==order.durationMinutes||fresh.customerId!==order.customerId||
+     fresh.customerName!==order.customerName||fresh.customerPhone!==order.customerPhone||
+     fresh.address!==order.address||fresh.scheduledAt*1000<=Date.now()){
+   toast('Данные выезда изменились. Обновите заказы перед отправкой.');
+   if($('reminderQueue').open)refreshReminders();
+   return;
+  }
+  if(Number.isSafeInteger(order.reminderRevision)&&!Number.isSafeInteger(fresh.reminderRevision))throw Error();
+  if(fresh.reminderSentAt!=null){
+   const when=new Date(fresh.reminderSentAt*1000).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+   const repeat=confirm('Напоминание уже отмечено как отправленное ('+when+'). Подготовить повторно?');
+   if($('reminderQueue').open)refreshReminders();
+   if(!repeat)return;
+  }
+  openVisitReminder(fresh);
+ }catch{
+  if(current())toast('Не удалось проверить выезд. Повторите попытку.');
+ }finally{
+  button.textContent=title;
+  if(button.isConnected&&(fromOrder||valid()))button.disabled=false;
+ }
+}
 function openVisitReminder(order){
  const modal=$('reminderDialog'),field=$('reminderText'),feedback=$('reminderFeedback');
  const copy=$('reminderCopy'),share=$('reminderShare'),address=$('reminderAddress');
@@ -2357,7 +2391,7 @@ function buildOrderCard(order){
    remind.type='button';remind.textContent='Напомнить клиенту';
    remind.onclick=()=>{
     if(scheduleChanged()){toast('Сначала сохраните изменения времени выезда.');return;}
-    openVisitReminder(order);
+    checkVisitReminder(order,remind,()=>!scheduleChanged(),true);
    };
    controls.append(remind);
   }

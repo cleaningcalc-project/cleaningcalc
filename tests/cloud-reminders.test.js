@@ -35,6 +35,7 @@ test('Shared reminders respect company, role, revision and visit timing',async t
   });
   return (patch?onRequestPatch:onRequestGet)({request,env});
  }
+ const lookup=async (id,user='u')=>onRequestGet({env,request:new Request(origin+'/api/orders?companyId=a&reminders=1&reminderOrderId='+id,{headers:{cookie:'__Host-ck_session='+user}})});
  const read=async user=>(await (await call(null,user)).json()).orders[0];
  assert.equal((await read()).reminderRevision,undefined);
  db.exec(readFileSync(new URL('../migrations/20261216_visit_reminders.sql',import.meta.url),'utf8'));
@@ -42,6 +43,9 @@ test('Shared reminders respect company, role, revision and visit timing',async t
  assert.equal((await call({sent:'true'})).status,400);
  assert.equal((await call({})).status,200);
  assert.ok((await read('v')).reminderSentAt);
+ assert.ok((await (await lookup('x','v')).json()).orders[0].reminderSentAt);
+ assert.deepEqual((await (await lookup('y')).json()).orders,[]);
+ assert.equal((await lookup('')).status,400);
  assert.equal((await call({sent:false},'v')).status,409);
  assert.equal((await call({sent:false,revision:1},'v')).status,200);
  assert.equal((await read()).reminderSentAt,null);
@@ -53,5 +57,6 @@ test('Shared reminders respect company, role, revision and visit timing',async t
  assert.equal((await read()).reminderSentAt,null);
  db.exec("UPDATE company_memberships SET role='executor' WHERE user_id='u'");
  assert.equal((await read()).reminderRevision,undefined);
+ assert.equal((await lookup('x')).status,403);
  assert.equal((await call({})).status,403);
 });
