@@ -1709,9 +1709,17 @@ function renderOrderCalendar(orders){
  item.setAttribute('aria-controls','visitPanel');item.setAttribute('aria-expanded','false');
  item.addEventListener('click',()=>openVisit(o,item));
  const time=document.createElement('strong');time.style.display='block';time.textContent=new Date(Number(o.scheduledAt)*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+ time.textContent+=visitEndLabel(o);
  const name=document.createElement('small');name.style.display='block';name.textContent=o.customerName||'Без клиента';
  const status=document.createElement('small');status.style.display='block';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');item.append(time,name,status);cell.append(item);});box.append(cell);}
  if(!scheduled.length){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
+}
+function visitEndLabel(order){
+ if(!order.scheduledAt||!order.durationMinutes)return '';
+ const start=new Date(Number(order.scheduledAt)*1000);
+ const end=new Date(start.getTime()+Number(order.durationMinutes)*60000);
+ const clock=end.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+ return ' – '+clock+(localDayKey(start)===localDayKey(end)?'':' ('+end.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+')');
 }
 function formatOrderDateTime(timestamp){
  if(!timestamp)return '';
@@ -1765,13 +1773,15 @@ function renderOrders(orders,append=false){
 async function saveVisitSlot(order,change,control,initialValue){
  const payload={companyId:currentCompanyId,orderId:order.id,...change,
   expectedSlot:{assignedTo:order.assignedTo??null,scheduledAt:order.scheduledAt??null}};
+ if(order.durationMinutes!=null)payload.expectedSlot.durationMinutes=order.durationMinutes;
  const send=body=>apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify(body)});
  try{await send(payload);}
  catch(error){
   if(error.status!==409||error.message!=='same_minute_visit')throw error;
   if(!control.isConnected||control.value!==initialValue)return false;
+  if(change.durationMinutes!==undefined&&(control.closest('.record').querySelector('.visitDuration').value||'')!==String(change.durationMinutes??''))return false;
   const time=formatOrderDateTime(change.scheduledAt??order.scheduledAt);
-  if(!confirm('У исполнителя уже есть другой выезд с началом в это время ('+time+'). Сохранить оба выезда?'))return false;
+  if(!confirm('У исполнителя есть другой выезд, который пересекается с этим по времени ('+time+'). Сохранить оба выезда?'))return false;
   await send({...payload,confirmSameMinute:true});
  }
  return true;
@@ -1797,7 +1807,8 @@ function buildOrderCard(order){
   const paymentMeta=document.createElement('small');paymentMeta.style.display='block';paymentMeta.style.marginTop='4px';
   paymentMeta.textContent=(order.paymentStatus==='paid'?'Оплачен полностью':order.paymentStatus==='partial'?'Частично оплачен':'Не оплачен')+' · Получено '+rub(order.paidAmount||0)+' · Остаток '+rub(order.balanceAmount||0);
   const notes=document.createElement('small');notes.textContent=order.notes||'';
-  const schedule=document.createElement('small');schedule.style.display='block';schedule.style.marginTop='4px';schedule.textContent=order.scheduledAt?'Запланировано: '+formatOrderDateTime(order.scheduledAt):'Дата выполнения не назначена';
+  const schedule=document.createElement('small');schedule.style.display='block';schedule.style.marginTop='4px';schedule.textContent=order.scheduledAt?'Запланировано: '+formatOrderDateTime(order.scheduledAt)+visitEndLabel(order):'Дата выполнения не назначена';
+  if(order.durationMinutes)schedule.textContent+=' · '+order.durationMinutes+' мин';
   if(currentRole==='executor')details.append(title,meta,...(customerContact?[customerContact]:[]),notes,schedule);
   else details.append(title,meta,...(customerContact?[customerContact]:[]),paymentMeta,notes,schedule);
   card.append(details);
@@ -1835,8 +1846,17 @@ function buildOrderCard(order){
   controls.append(historyButton);
   if(['owner','administrator','manager'].includes(currentRole)&&!['completed','cancelled'].includes(order.status)){
    const scheduleInput=document.createElement('input');scheduleInput.type='datetime-local';scheduleInput.setAttribute('aria-label','Дата и время выполнения');scheduleInput.value=toLocalDateTimeInput(order.scheduledAt);scheduleInput.style.padding='8px';scheduleInput.style.border='1px solid var(--line)';scheduleInput.style.borderRadius='8px';scheduleInput.style.maxWidth='205px';
-   const saveSchedule=document.createElement('button');saveSchedule.type='button';saveSchedule.textContent='Сохранить время';saveSchedule.addEventListener('click',async()=>{saveSchedule.disabled=true;try{const scheduledAt=scheduleInput.value?Math.floor(new Date(scheduleInput.value).getTime()/1000):null;if(scheduleInput.value&&!Number.isFinite(scheduledAt))throw new Error('Проверьте дату и время');if(!await saveVisitSlot(order,{scheduledAt},scheduleInput,scheduleInput.value)){saveSchedule.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Расписание заказа обновлено');}catch(error){toast('Не удалось сохранить время: '+error.message);saveSchedule.disabled=false;}});
-   controls.append(scheduleInput,saveSchedule);
+   const durationLabel=document.createElement('label');
+   durationLabel.textContent='Длительность, мин';
+   durationLabel.style.cssText='display:grid;gap:4px;font-size:13px;color:#294369';
+   const duration=document.createElement('input');
+   duration.type='number';duration.inputMode='numeric';duration.className='visitDuration';
+   duration.min='1';duration.max='1440';duration.step='1';duration.placeholder='Не указана';
+   duration.style.cssText='width:130px;max-width:100%;padding:8px;font-size:16px;border:1px solid var(--line);border-radius:8px';
+   duration.value=order.durationMinutes??'';
+   durationLabel.append(duration);
+   const saveSchedule=document.createElement('button');saveSchedule.type='button';saveSchedule.textContent='Сохранить время';saveSchedule.addEventListener('click',async()=>{saveSchedule.disabled=true;try{const scheduledAt=scheduleInput.value?Math.floor(new Date(scheduleInput.value).getTime()/1000):null;if(scheduleInput.value&&!Number.isFinite(scheduledAt))throw new Error('Проверьте дату и время');if(!duration.validity.valid)throw new Error('Укажите от 1 до 1440 минут или оставьте поле пустым');const durationMinutes=duration.value===''?null:Number(duration.value);if(!await saveVisitSlot(order,{scheduledAt,durationMinutes},scheduleInput,scheduleInput.value)){saveSchedule.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Расписание заказа обновлено');}catch(error){toast('Не удалось сохранить время: '+error.message);saveSchedule.disabled=false;}});
+   controls.append(scheduleInput,durationLabel,saveSchedule);
   }
   if(['owner','administrator','manager'].includes(currentRole)&&['new','assigned'].includes(order.status)){
    const select=document.createElement('select');select.setAttribute('aria-label','Назначить исполнителя');select.style.padding='8px';select.style.border='1px solid var(--line)';select.style.borderRadius='8px';

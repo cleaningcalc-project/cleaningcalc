@@ -83,7 +83,7 @@ export async function onRequestGet({ request, env }) {
   queryValues.push(paged ? limit + 1 : limit);
   const rows = await env.DB.prepare(
     `SELECT o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
-            o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
+            o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt, o.duration_minutes AS durationMinutes,
             o.address, o.notes, CASE WHEN ? = 1 THEN NULL ELSE o.price_amount END AS priceAmount,
             o.created_at AS createdAt, o.updated_at AS updatedAt,
             c.name AS customerName, c.phone AS customerPhone,
@@ -283,7 +283,7 @@ export async function onRequestPatch({ request, env }) {
     return json({ error: "too_many_requests" }, 429);
   }
   const current = await env.DB.prepare(
-    `SELECT o.id, o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
+    `SELECT o.id, o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt, o.duration_minutes AS durationMinutes,
             COALESCE((
               SELECT SUM(p.amount)
                 FROM order_payments p
@@ -319,29 +319,38 @@ export async function onRequestPatch({ request, env }) {
 
   // The calendar edits one field at a time. Tie confirmation to the original slot.
   const slot = body.expectedSlot;
+  const hasDuration = body.durationMinutes !== undefined;
+  if (hasDuration && (!slot || body.scheduledAt === undefined ||
+      (body.durationMinutes !== null && (!Number.isInteger(body.durationMinutes) ||
+       body.durationMinutes < 1 || body.durationMinutes > 1440)))) {
+    return json({ error: "invalid_duration" }, 400);
+  }
+  const duration = hasDuration ? body.durationMinutes : current.durationMinutes;
   let slotGuard = "";
   const slotArgs = [];
   let conflictArgs = null;
   const conflictSql = `SELECT 1 FROM orders other
     WHERE other.company_id = ? AND other.id <> ? AND other.assigned_to = ?
       AND other.status IN ('assigned','in_progress')
-      AND other.scheduled_at >= ? AND other.scheduled_at < ?`;
+      AND other.scheduled_at < ? AND
+      (other.scheduled_at - other.scheduled_at % 60) + COALESCE(other.duration_minutes, 1) * 60 > ?`;
   if (slot !== undefined) {
     if (!MANAGERS.has(auth.role)) return json({ error: "forbidden" }, 403);
     if (!slot || (body.assignedTo === undefined) === (body.scheduledAt === undefined) ||
         body.status !== undefined || body.address !== undefined || body.notes !== undefined) {
       return json({ error: "invalid_slot_change" }, 400);
     }
-    if (slot.assignedTo !== current.assignedTo || slot.scheduledAt !== current.scheduledAt)
+    if (slot.assignedTo !== current.assignedTo || slot.scheduledAt !== current.scheduledAt ||
+        (slot.durationMinutes ?? null) !== (current.durationMinutes ?? null))
       return json({ error: "order_changed_concurrently" }, 409);
-    slotGuard = " AND scheduled_at IS ?";
-    slotArgs.push(current.scheduledAt);
+    slotGuard = " AND scheduled_at IS ? AND duration_minutes IS ?";
+    slotArgs.push(current.scheduledAt, current.durationMinutes ?? null);
     const person = body.assignedTo === undefined ? current.assignedTo : String(body.assignedTo ?? "");
     const time = body.scheduledAt === undefined ? current.scheduledAt : body.scheduledAt;
     if (person && time != null && time !== "" && body.confirmSameMinute !== true &&
-        (person !== current.assignedTo || Number(time) !== current.scheduledAt)) {
+        (person !== current.assignedTo || Number(time) !== current.scheduledAt || duration !== current.durationMinutes)) {
       const start = Math.floor(Number(time) / 60) * 60;
-      conflictArgs = [companyId, orderId, person, start, start + 60];
+      conflictArgs = [companyId, orderId, person, start + (duration ?? 1) * 60, start];
       slotGuard += " AND NOT EXISTS (" + conflictSql + ")";
       slotArgs.push(...conflictArgs);
     }
@@ -419,9 +428,9 @@ export async function onRequestPatch({ request, env }) {
     if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
     guardedUpdateIndexes.push(statements.length);
     statements.push(env.DB.prepare(
-      `UPDATE orders SET scheduled_at = ?, updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?${actorMembershipGuard(auth.role).sql}${statements.length ? " AND changes() = 1" : ""}`
+      `UPDATE orders SET scheduled_at = ?, ${hasDuration ? "duration_minutes = ?, " : ""}updated_at = unixepoch() WHERE id = ? AND company_id = ? AND status = ? AND assigned_to IS ?${actorMembershipGuard(auth.role).sql}${statements.length ? " AND changes() = 1" : ""}`
       + slotGuard
-    ).bind(scheduledAt, orderId, companyId, writeStatus, writeAssignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id), ...slotArgs));
+    ).bind(scheduledAt, ...(hasDuration ? [duration] : []), orderId, companyId, writeStatus, writeAssignedTo, ...actorMembershipGuard(auth.role).values(companyId, auth.user.id), ...slotArgs));
     statements.push(event(env.DB, companyId, orderId, auth.user.id, "updated", current.scheduledAt == null ? null : String(current.scheduledAt), scheduledAt == null ? null : String(scheduledAt)));
   }
   if (body.address !== undefined || body.notes !== undefined) {

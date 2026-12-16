@@ -18,7 +18,7 @@ test("Assigning or moving a visit checks the executor minute and rejects stale c
     CREATE TABLE calculations(id,company_id,customer_id,total_amount);
     CREATE TABLE order_payments(company_id,order_id,amount,id);
     CREATE TABLE order_payment_reversals(company_id,payment_id,id);
-    CREATE TABLE orders(assigned_to,updated_at,id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,created_at DEFAULT (unixepoch()));
+    CREATE TABLE orders(duration_minutes INTEGER,assigned_to,updated_at,id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,created_at DEFAULT (unixepoch()));
     CREATE UNIQUE INDEX unique_request ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
     CREATE TABLE order_events(id,company_id,order_id,actor_id,event_type,old_value,new_value);
     INSERT INTO users VALUES('u','staff@example.test','Tester',1);
@@ -50,4 +50,14 @@ test("Assigning or moving a visit checks the executor minute and rejects stale c
   await DB.exec("UPDATE orders SET scheduled_at=1400 WHERE id='target'");
   assert.equal((await (await patch({...move,confirmSameMinute:true})).json()).error,"order_changed_concurrently");
   assert.equal((await DB.prepare("SELECT scheduled_at t FROM orders WHERE id='target'").first()).t,1400);
+  await DB.exec("UPDATE orders SET scheduled_at=3600,duration_minutes=120 WHERE id='busy'");
+  const change=(scheduledAt,durationMinutes)=>patch({expectedSlot:{assignedTo:"worker",scheduledAt:1400},scheduledAt,durationMinutes});
+  assert.equal((await change(7200,null)).status,409);
+  assert.equal((await change(1800,31)).status,409);
+  assert.equal((await change(10800,0)).status,400);
+  assert.equal((await change(10800,1441)).status,400);
+  assert.equal((await change(10800,30)).status,200);
+  assert.equal((await DB.prepare("SELECT duration_minutes AS d FROM orders WHERE id='target'").first()).d,30);
+  assert.equal((await patch({expectedSlot:{assignedTo:"worker",scheduledAt:10800,durationMinutes:30},scheduledAt:1800,durationMinutes:30})).status,200);
+  assert.equal((await patch({expectedSlot:{assignedTo:"worker",scheduledAt:1800,durationMinutes:30},scheduledAt:1800,durationMinutes:31})).status,409);
 });

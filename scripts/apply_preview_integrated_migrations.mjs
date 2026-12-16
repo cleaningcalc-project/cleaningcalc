@@ -99,6 +99,7 @@ await query(
 
 // Migration 0012: idempotency key for safe retries of order creation.
 await ensureColumn("orders", "idempotency_key", "TEXT");
+await ensureColumn("orders", "duration_minutes", "INTEGER CHECK (duration_minutes IS NULL OR (typeof(duration_minutes) = 'integer' AND duration_minutes BETWEEN 1 AND 1440))");
 await query(
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_company_idempotency ON orders(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL",
 );
@@ -261,7 +262,7 @@ const requiredCalculationColumns = [
   "client_city_snapshot",
 ];
 const requiredPaymentColumns = ["idempotency_key"];
-const requiredOrderColumns = ["idempotency_key"];
+const requiredOrderColumns = ["idempotency_key", "duration_minutes"];
 const requiredTriggers = [
   "prevent_order_payment_update",
   "prevent_order_payment_delete",
@@ -308,4 +309,4 @@ if (
   );
 }
 
-console.log("Preview D1 migrations 0008–0018 applied and verified.");
+console.log("Preview D1 migrations 0008–0019 applied and verified.");
