@@ -1844,6 +1844,13 @@ function buildOrderCard(order){
    finally{historyButton.disabled=false;historyButton.removeAttribute("aria-disabled");}
   });
   controls.append(historyButton);
+  let scheduleChanged=()=>false, assignmentChanged=()=>false;
+  function allowOrderAction(action){
+   const pending=[];
+   if(action!=='schedule'&&scheduleChanged())pending.push('время или длительность выезда');
+   if(action!=='assignment'&&assignmentChanged())pending.push('выбор исполнителя');
+   return !pending.length||confirm('Есть несохранённые изменения: '+pending.join(' и ')+'. Продолжить и потерять эти изменения?');
+  }
   if(['owner','administrator','manager'].includes(currentRole)&&!['completed','cancelled'].includes(order.status)){
    const scheduleInput=document.createElement('input');scheduleInput.type='datetime-local';scheduleInput.setAttribute('aria-label','Дата и время выполнения');scheduleInput.value=toLocalDateTimeInput(order.scheduledAt);scheduleInput.style.padding='8px';scheduleInput.style.border='1px solid var(--line)';scheduleInput.style.borderRadius='8px';scheduleInput.style.maxWidth='205px';
    const durationLabel=document.createElement('label');
@@ -1854,8 +1861,11 @@ function buildOrderCard(order){
    duration.min='1';duration.max='1440';duration.step='1';duration.placeholder='Не указана';
    duration.style.cssText='width:130px;max-width:100%;padding:8px;font-size:16px;border:1px solid var(--line);border-radius:8px';
    duration.value=order.durationMinutes??'';
+   const originalTime=scheduleInput.value,originalDuration=duration.value;
+   scheduleChanged=()=>scheduleInput.value!==originalTime||duration.value!==originalDuration||
+    scheduleInput.validity.badInput||duration.validity.badInput;
    durationLabel.append(duration);
-   const saveSchedule=document.createElement('button');saveSchedule.type='button';saveSchedule.textContent='Сохранить время';saveSchedule.addEventListener('click',async()=>{saveSchedule.disabled=true;try{const scheduledAt=scheduleInput.value?Math.floor(new Date(scheduleInput.value).getTime()/1000):null;if(scheduleInput.value&&!Number.isFinite(scheduledAt))throw new Error('Проверьте дату и время');if(!duration.validity.valid)throw new Error('Укажите от 1 до 1440 минут или оставьте поле пустым');const durationMinutes=duration.value===''?null:Number(duration.value);if(!await saveVisitSlot(order,{scheduledAt,durationMinutes},scheduleInput,scheduleInput.value)){saveSchedule.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Расписание заказа обновлено');}catch(error){toast('Не удалось сохранить время: '+error.message);saveSchedule.disabled=false;}});
+   const saveSchedule=document.createElement('button');saveSchedule.type='button';saveSchedule.textContent='Сохранить время';saveSchedule.addEventListener('click',async()=>{saveSchedule.disabled=true;try{const scheduledAt=scheduleInput.value?Math.floor(new Date(scheduleInput.value).getTime()/1000):null;if(scheduleInput.value&&!Number.isFinite(scheduledAt))throw new Error('Проверьте дату и время');if(!duration.validity.valid)throw new Error('Укажите от 1 до 1440 минут или оставьте поле пустым');const durationMinutes=duration.value===''?null:Number(duration.value);if(!allowOrderAction('schedule')){saveSchedule.disabled=false;return;}if(!await saveVisitSlot(order,{scheduledAt,durationMinutes},scheduleInput,scheduleInput.value)){saveSchedule.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Расписание заказа обновлено');}catch(error){toast('Не удалось сохранить время: '+error.message);saveSchedule.disabled=false;}});
    const endPreview=document.createElement('output');
    endPreview.className='visitEndPreview';
    endPreview.style.cssText='flex-basis:100%;font-size:14px;font-weight:600;color:#194671';
@@ -1878,12 +1888,13 @@ function buildOrderCard(order){
     const unavailable=document.createElement('option');unavailable.value=order.assignedTo;unavailable.textContent=(order.executorName||'Прежний исполнитель')+' (нет активного доступа)';select.append(unavailable);
    }
    select.value=order.assignedTo||'';
-   const assign=document.createElement('button');assign.type='button';assign.textContent=order.assignedTo?'Изменить назначение':'Назначить';assign.addEventListener('click',async()=>{assign.disabled=true;try{if(!await saveVisitSlot(order,{assignedTo:select.value||null},select,select.value)){assign.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Назначение обновлено');}catch(error){toast('Ошибка назначения: '+error.message);assign.disabled=false;}});
+   assignmentChanged=()=>select.value!==(order.assignedTo||'');
+   const assign=document.createElement('button');assign.type='button';assign.textContent=order.assignedTo?'Изменить назначение':'Назначить';assign.addEventListener('click',async()=>{if(!allowOrderAction('assignment'))return;assign.disabled=true;try{if(!await saveVisitSlot(order,{assignedTo:select.value||null},select,select.value)){assign.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Назначение обновлено');}catch(error){toast('Ошибка назначения: '+error.message);assign.disabled=false;}});
    controls.append(select,assign);
   }
   const transitions=currentRole==='executor'?(order.status==='assigned'?['in_progress','cancelled']:order.status==='in_progress'?['completed','cancelled']:[]):({new:['cancelled'],assigned:['in_progress','cancelled'],in_progress:['completed','cancelled'],cancelled:['new'],completed:[]}[order.status]||[]);
   transitions.forEach(status=>{
-   const button=document.createElement('button');button.type='button';button.textContent=orderStatusLabels[status];button.addEventListener('click',async()=>{button.disabled=true;try{await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,status})});await loadCloudOrders();toast('Статус заказа обновлён');}catch(error){toast('Не удалось изменить статус: '+error.message);button.disabled=false;}});
+   const button=document.createElement('button');button.type='button';button.textContent=orderStatusLabels[status];button.addEventListener('click',async()=>{if(!allowOrderAction('status'))return;button.disabled=true;try{await apiRequest('/api/orders',{method:'PATCH',body:JSON.stringify({companyId:currentCompanyId,orderId:order.id,status})});await loadCloudOrders();toast('Статус заказа обновлён');}catch(error){toast('Не удалось изменить статус: '+error.message);button.disabled=false;}});
    controls.append(button);
   });
   card.addEventListener('input',()=>{orderFilterIndex.get(card).editing=true;});

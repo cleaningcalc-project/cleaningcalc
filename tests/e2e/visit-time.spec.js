@@ -55,6 +55,24 @@ for(const width of [320,390,1440]){
   await button.click();
   expect(writes).toHaveLength(0);
   await duration.fill("90");
+  const worker=card.getByLabel("Назначить исполнителя");
+  await worker.selectOption("");
+  for(const [action,warning] of [
+   [card.getByRole("button",{name:"Изменить назначение"}),"длительность выезда"],
+   [button,"выбор исполнителя"],
+   [card.getByRole("button",{name:"В работе",exact:true}),"выбор исполнителя"]
+  ]){
+   let warningText="";
+   page.once("dialog",async d=>{warningText=d.message();await d.dismiss();});
+   await action.click();
+   expect(warningText).toContain(warning);
+   expect(writes).toHaveLength(0);
+   await expect(action).toBeEnabled();
+   await expect(duration).toHaveValue("90");
+   await expect(input).toHaveValue("2030-03-10T12:30");
+   await expect(worker).toHaveValue("");
+  }
+  await worker.selectOption("worker");
   let message="";
   page.once("dialog",async d=>{message=d.message();await d.dismiss();});
   await button.click();
