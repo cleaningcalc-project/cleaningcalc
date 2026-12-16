@@ -61,6 +61,7 @@ function render(data){
   label.className='option';input.type='checkbox';input.id=key;span.textContent=title;
   price.textContent=rub(data.extras[key])+(key==='windows'?' / шт.':'');
   label.append(input,span,price);el('extras').append(label);
+  if(key==='windows')el('extras').append(el('windowField'));
  }
  let message='';
  function calculate(){
