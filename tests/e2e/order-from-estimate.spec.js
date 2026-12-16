@@ -25,6 +25,7 @@ for(const width of [320,390,1440]){
     json.orders=[];
     if(req.method()==="POST"){
      orders.push(req.postDataJSON());
+     if(orders.length>2 && orders.at(-1).checkActiveOrder)return route.fulfill({status:409,json:{error:"active_order_exists"}});
      if(orders.length===1)return route.fulfill({status:503,json:{error:"temporary"}});
     }
    }
@@ -56,6 +57,18 @@ for(const width of [320,390,1440]){
   expect(orders[0].idempotencyKey).toBeTruthy();
   expect(orders[1]).toEqual(orders[0]);
   expect(orders[0]).toMatchObject({calculationId:"saved",customerId:"customer-one",address:"Тестовый адрес"});
+  expect(orders[0].checkActiveOrder).toBe(true);
+  await page.locator("#orderAddress").fill("Второй выезд");
+  page.once("dialog",dialog=>dialog.dismiss());
+  await page.locator("#createOrder").click();
+  await expect(page.locator("#orderCreateStatus")).toContainText("Новый заказ не создан");
+  expect(orders).toHaveLength(3);
+  await expect(page.locator("#orderAddress")).toHaveValue("Второй выезд");
+  page.once("dialog",dialog=>dialog.accept());
+  await page.locator("#createOrder").click();
+  await expect(page.locator("#orderCreateStatus")).toContainText("Заказ создан");
+  expect(orders).toHaveLength(5);
+  expect(orders[4]).toEqual({...orders[3],checkActiveOrder:false});
   expect(recalculated).toBe(0);
  });
 }

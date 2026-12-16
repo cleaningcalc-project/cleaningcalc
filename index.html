@@ -1829,10 +1829,24 @@ async function createCloudOrder(){
    pending={fingerprint,calculationId,idempotencyKey:crypto.randomUUID()};
    localStorage.setItem(keyStorage,JSON.stringify(pending));
   }
-  await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
-   companyId,customerId:customerId||undefined,calculationId:pending.calculationId,idempotencyKey:pending.idempotencyKey,
+  const submitOrder=checkActiveOrder=>apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
+   checkActiveOrder,companyId,customerId:customerId||undefined,calculationId:pending.calculationId,idempotencyKey:pending.idempotencyKey,
    address:draft.address.trim(),notes:draft.notes.trim(),scheduledAt:draft.scheduledAt?Math.floor(new Date(draft.scheduledAt).getTime()/1000):null
   })});
+  try{
+   await submitOrder(Boolean(source));
+  }catch(error){
+   if(!source||error.status!==409||error.message!=='active_order_exists')throw error;
+   if(orderSource!==source||displayedDraft!==draftKey||JSON.stringify(orderFields())!==JSON.stringify(draft)){
+    if(displayedDraft===draftKey)$('orderCreateStatus').textContent='Черновик изменился. Проверьте данные заказа.';
+    return;
+   }
+   if(!confirm('По этой смете уже есть незавершённый заказ.\n'+(source.client||'Без имени')+' · '+rub(source.total)+'\nСоздать ещё один заказ?')){
+    $('orderCreateStatus').textContent='Новый заказ не создан. Черновик сохранён до закрытия страницы.';
+    return;
+   }
+   await submitOrder(false);
+  }
   localStorage.removeItem(keyStorage);
   if(displayedDraft===draftKey){
    $('orderCreateStatus').textContent='Заказ создан.';

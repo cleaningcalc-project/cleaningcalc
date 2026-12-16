@@ -239,7 +239,7 @@ test("creating an order from a calculation inherits its customer and server tota
   assert.equal(db.batches[0][0].boundValues()[8], 12500);
   assert.equal(db.batches[0][0].boundValues()[9], "order-request-123456");
   assert.deepEqual(db.batches[0][0].boundValues().slice(10), [
-    COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+    COMPANY, COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
   ]);
   assert.match(db.batches[0][0].sql, /actor_m\.is_active = 1/);
   assert.match(db.batches[0][0].sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
@@ -722,8 +722,9 @@ test("order creation atomically rechecks active management membership and tenant
   assert.match(insert.sql, /actor_m\.role IN \('owner', 'administrator', 'manager'\)/);
   assert.match(insert.sql, /c\.company_id = \? AND c\.id = \? AND c\.customer_id IS \?/);
   assert.match(insert.sql, /customer_row\.company_id = \? AND customer_row\.id = \?/);
-  assert.deepEqual(insert.boundValues().slice(-10), [
-    "order-request-race-123", COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
+  assert.match(insert.sql, /actor_m\.company_id = \?\s+AND actor_m\.user_id = \?/);
+  assert.deepEqual(insert.boundValues().slice(-11), [
+    "order-request-race-123", COMPANY, COMPANY, COMPANY, USER.id, COMPANY, "calc-1", "customer-1", "customer-1", COMPANY, "customer-1",
   ]);
 });
 

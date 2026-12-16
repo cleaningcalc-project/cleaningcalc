@@ -168,6 +168,11 @@ export async function onRequestPost({ request, env }) {
     const status = entitlement.reason === "order_limit_reached" ? 409 : 403;
     return json({ error: entitlement.reason, ...(entitlement.limit === undefined ? {} : { limit: entitlement.limit }) }, status);
   }
+  const checkDuplicate = body.checkActiveOrder === true;
+  const duplicateGuard = checkDuplicate ? `AND NOT EXISTS (
+    SELECT 1 FROM orders previous WHERE previous.company_id = ?
+      AND previous.calculation_id = ? AND previous.status IN ('new','assigned','in_progress')
+  )` : "";
   const statements = [
     env.DB.prepare(
       `INSERT INTO orders
@@ -200,7 +205,7 @@ export async function onRequestPost({ request, env }) {
         )
         AND EXISTS (
           SELECT 1 FROM company_memberships actor_m
-           WHERE actor_m.company_id = orders.company_id
+           WHERE actor_m.company_id = ?
              AND actor_m.user_id = ? AND actor_m.is_active = 1
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
@@ -212,8 +217,9 @@ export async function onRequestPost({ request, env }) {
           SELECT 1 FROM customers customer_row
            WHERE customer_row.company_id = ? AND customer_row.id = ?
         ))
+       ${duplicateGuard}
        ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId),
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : [])),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
     env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
       .bind(companyId, idempotencyKey, auth.user.id),
@@ -228,6 +234,16 @@ export async function onRequestPost({ request, env }) {
       const status = latestEntitlement.reason === "order_limit_reached" ? 409 : 403;
       return json({ error: latestEntitlement.reason,
         ...(latestEntitlement.limit === undefined ? {} : { limit: latestEntitlement.limit }) }, status);
+    }
+    if (checkDuplicate) {
+      const active = await env.DB.prepare(
+        `SELECT o.status FROM orders o WHERE o.company_id = ? AND o.calculation_id = ?
+          AND o.status IN ('new','assigned','in_progress')
+          AND EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = o.company_id
+            AND m.user_id = ? AND m.is_active = 1 AND m.role IN ('owner','administrator','manager'))
+          LIMIT 1`
+      ).bind(companyId, calculationId, auth.user.id).first();
+      if (active) return json({ error: "active_order_exists" }, 409);
     }
     return json({ error: "order_creation_failed" }, 500);
   }
