@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openSqliteD1Database } from "../server/d1-adapter.js";
-import { onRequestPatch } from "../functions/api/orders.js";
+import { onRequestPatch, onRequestPost } from "../functions/api/orders.js";
 import { sha256 } from "../functions/api/_lib/auth.js";
 
-test("Assigning or moving a visit checks the executor minute and rejects stale confirmations", async t => {
+async function visitFixture(t) {
   const DB = openSqliteD1Database();
   t.after(() => DB.close());
   await DB.exec(`
@@ -27,6 +27,48 @@ test("Assigning or moving a visit checks the executor minute and rejects stale c
     INSERT INTO calculations VALUES('saved','a','client',8000);
   `);
   await DB.prepare("INSERT INTO sessions VALUES('u',?,unixepoch()+600,NULL)").bind(await sha256("fixture")).run();
+  return DB;
+}
+
+test("Order creation stores duration and replays only the same duration", async t => {
+  const DB = await visitFixture(t);
+  const post = (key, durationMinutes) => onRequestPost({
+    env: { DB },
+    request: new Request("https://example.test/api/orders", {
+      method: "POST",
+      headers: { origin: "https://example.test", cookie: "__Host-ck_session=fixture", "content-type": "application/json" },
+      body: JSON.stringify({ companyId: "a", calculationId: "saved", scheduledAt: 1900000000,
+        idempotencyKey: key, durationMinutes })
+    })
+  });
+  for (const invalid of [-1, 0, 1441, 1.5, "90", true]) {
+    const response = await post("invalid-duration-request", invalid);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "invalid_duration");
+  }
+  assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM orders").first()).n, 0);
+  for (const duration of [undefined, null, 1, 90, 1440]) {
+    const key = "order-initial-duration-" + String(duration);
+    const created = await post(key, duration);
+    assert.equal(created.status, 201);
+    const { order } = await created.json();
+    const row = await DB.prepare("SELECT duration_minutes AS minutes FROM orders WHERE id = ?").bind(order.id).first();
+    assert.equal(row.minutes, duration ?? null);
+    const replay = await post(key, duration ?? null);
+    assert.equal(replay.status, 200);
+    const result = await replay.json();
+    assert.equal(result.replayed, true);
+    assert.equal(result.order.id, order.id);
+    const conflict = await post(key, duration == null ? 90 : null);
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).error, "idempotency_key_conflict");
+  }
+  assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM orders").first()).n, 5);
+  assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM order_events").first()).n, 5);
+});
+
+test("Assigning or moving a visit checks the executor minute and rejects stale confirmations", async t => {
+  const DB = await visitFixture(t);
   await DB.exec(`
     INSERT INTO company_memberships VALUES('a','worker',1,'executor');
     INSERT INTO orders(id,company_id,status,assigned_to,scheduled_at) VALUES
