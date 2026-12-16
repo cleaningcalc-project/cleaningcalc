@@ -136,6 +136,14 @@ async function serveStatic(pathname, res, method) {
   }
 }
 
+export function resolveRequestUrl(requestTarget, hostHeader, trustedOrigin = null) {
+  // Node also accepts absolute-form and network-path targets. Reject them so
+  // an untrusted request target cannot replace the origin used for CSRF checks.
+  if (typeof requestTarget !== "string" || !requestTarget.startsWith("/") ||
+      requestTarget.startsWith("//") || requestTarget.includes("\\")) return null;
+  const base = trustedOrigin || ("http://" + (hostHeader || "localhost"));
+  try { return new URL(requestTarget, base); } catch { return null; }
+}
 export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
   const database = db || openSqliteD1Database(env.SQLITE_PATH || "./data/cleaningcalc.sqlite");
   const ownsDatabase = !db;
@@ -147,7 +155,11 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
   const server = createServer(async (req, res) => {
     try {
       const method = (req.method || "GET").toUpperCase();
-      const requestUrl = new URL(req.url || "/", origin || `http://${req.headers.host || "localhost"}`);
+      const requestUrl = resolveRequestUrl(req.url || "/", req.headers.host, origin);
+      if (!requestUrl) {
+        send(res, 400, JSON.stringify({ error: "invalid_request_target" }), { "content-type": "application/json; charset=utf-8" });
+        return;
+      }
       let pathname;
       try {
         pathname = decodeURIComponent(requestUrl.pathname).replace(/\/$/, "") || "/";
