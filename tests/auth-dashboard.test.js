@@ -148,7 +148,9 @@ test("order history button shows loading and a visible result or error", () => {
   assert.ok(handler.includes("История изменений пока пуста."));
   assert.ok(handler.includes("Не удалось загрузить историю: "));
   assert.ok(handler.includes("aria-live"));
-  assert.ok(handler.includes("finally{historyButton.disabled=false;}"));
+  assert.ok(handler.includes("if(historyButton.getAttribute('aria-disabled')==='true')return;"));
+  assert.ok(handler.includes("historyButton.setAttribute('aria-disabled','true')"));
+  assert.ok(handler.includes('finally{historyButton.disabled=false;historyButton.removeAttribute("aria-disabled");}'));
 });
 
 

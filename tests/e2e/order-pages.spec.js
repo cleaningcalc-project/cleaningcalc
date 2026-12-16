@@ -22,7 +22,7 @@ for(const width of [320,390,1440]){
     if(q.has("scheduledFrom")){
      const scheduledAt=Number(q.get("scheduledFrom"))+3600;
      if(!q.has("cursor")){json.orders=[{...record,scheduledAt}];json.nextCursor="week";}
-     else if(q.get("cursor")==="week")json.orders=[{...record,id:"extra",customerName:"Второй выезд",scheduledAt}];
+     else if(q.get("cursor")==="week")json.orders=[{...record,id:"extra",customerName:"Второй выезд",address:"Улица Тестовая, 12",customerPhone:"+7 (999) 123-45-67",scheduledAt}];
     }else if(!q.has("cursor")){json.orders=[record];json.nextCursor="list";}
     else if(q.get("cursor")==="list"){
      if(!retries++)return route.fulfill({status:503,json:{error:"temporary"}});
@@ -44,9 +44,47 @@ for(const width of [320,390,1440]){
   await more.click();
   await expect(page.locator("#ordersList .record:visible")).toContainText("Антон");
   await expect(more).toBeHidden();
+  const visit=page.locator("#ordersCalendar").getByRole("button",{name:/Второй выезд/});
+  const panel=page.locator("#visitPanel");
+  await visit.click();
+  await expect(panel).toContainText("Улица Тестовая, 12");
+  await expect(panel.locator("a")).toHaveAttribute("href","tel:+79991234567");
+  await expect(panel.getByText("Сохранить время")).toBeVisible();
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await panel.getByRole("button",{name:"История"}).click();
+  await expect(panel).toContainText("История изменений пока пуста");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(visit).toBeFocused();
+  await visit.click();
+  await page.locator("#visitClose").click();
+  await expect(visit).toBeFocused();
+  await visit.click();
   await page.locator("#calendarNext").click();
+  await expect(panel).toBeHidden();
   await expect(page.locator("#ordersCalendar")).toContainText("Второй выезд");
   await expect(search).toHaveValue("антон");
   await expect(page.locator("#ordersList .record")).toHaveCount(2);
  });
 }
+
+test("Executor calendar exposes no pricing or assignment controls",async({page})=>{
+ await page.route("**/*",route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+  const json={ok:true};
+  if(url.pathname==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"executor",companyName:"Demo"}]});
+  if(url.pathname==="/api/orders")json.orders=[{id:"visit",customerName:"Клиент",priceAmount:7000,status:"assigned",assignedTo:"u",scheduledAt:Number(url.searchParams.get("scheduledFrom"))+3600}];
+  return route.fulfill({json});
+ });
+ await page.goto("https://example.test");
+ await expect(page.locator("#ordersCalendar")).toContainText("Клиент");
+ await page.locator("#ordersCalendar .visit").click();
+ const panel=page.locator("#visitPanel");
+ await expect(panel).toContainText("Клиент");
+ await expect(panel).not.toContainText("₽");
+ await expect(panel.locator("select,input[type=datetime-local]")).toHaveCount(0);
+ await panel.getByRole("button",{name:"История"}).click();
+ await expect(panel).toContainText("История изменений пока пуста");
+ await expect(panel).not.toContainText("История оплат");
+});
