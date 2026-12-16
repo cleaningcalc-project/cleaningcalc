@@ -166,3 +166,16 @@ test("production server startup fails before listening without trusted canonical
     env: { NODE_ENV: "production", HOST: "127.0.0.1", PORT: "0" },
   }), /canonical HTTPS/);
 });
+
+
+test("Node HTTP adapter configures bounded header, request, and keep-alive timeouts", async () => {
+  const db = openSqliteD1Database();
+  const server = createAppServer({ db, env: {} });
+  try {
+    assert.equal(server.headersTimeout, 15_000);
+    assert.equal(server.requestTimeout, 30_000);
+    assert.equal(server.keepAliveTimeout, 5_000);
+  } finally {
+    db.close();
+  }
+});
