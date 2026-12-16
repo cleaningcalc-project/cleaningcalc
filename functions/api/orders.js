@@ -57,7 +57,7 @@ export async function onRequestGet({ request, env }) {
   const executor = auth.role === "executor";
   const status = url.searchParams.get("status") || "";
   if (status && !STATUSES.has(status)) return json({ error: "invalid_status" }, 400);
-  const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
+  const limit = Math.max(1, Math.min(100, Math.trunc(Number(url.searchParams.get("limit"))) || 50));
   const scheduledFrom = url.searchParams.get("scheduledFrom");
   const scheduledTo = url.searchParams.get("scheduledTo");
   let scheduleFilter = "";
@@ -71,7 +71,16 @@ export async function onRequestGet({ request, env }) {
     scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
     queryValues.push(start, end);
   }
-  queryValues.push(limit);
+  const cursor = url.searchParams.get("cursor");
+  const paged = cursor !== null || url.searchParams.get("paged") === "1";
+  if (cursor !== null) {
+    const parts = /^(none|\d{1,12}):(\d{1,12}):([\w-]{1,64})$/.exec(cursor);
+    if (!parts) return json({ error: "invalid_cursor" }, 400);
+    const unscheduled = parts[1] === "none";
+    scheduleFilter += " AND (o.scheduled_at IS NULL, COALESCE(o.scheduled_at,0), -o.created_at, o.id) > (?, ?, ?, ?)";
+    queryValues.push(unscheduled ? 1 : 0, unscheduled ? 0 : Number(parts[1]), -Number(parts[2]), parts[3]);
+  }
+  queryValues.push(paged ? limit + 1 : limit);
   const rows = await env.DB.prepare(
     `SELECT o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt,
@@ -104,10 +113,14 @@ export async function onRequestGet({ request, env }) {
         AND (? = '' OR o.status = ?)
         AND (? = 0 OR o.assigned_to = ?)
         ${scheduleFilter}
-      ORDER BY o.scheduled_at IS NULL, o.scheduled_at, o.created_at DESC
+      ORDER BY o.scheduled_at IS NULL, o.scheduled_at, o.created_at DESC, o.id
       LIMIT ?`
   ).bind(...queryValues).all();
-  return json({ orders: rows.results || [] });
+  const orders = rows.results || [];
+  if (!paged || orders.length <= limit) return json({ orders });
+  const last = orders[limit - 1];
+  const nextCursor = [last.scheduledAt ?? "none", last.createdAt, last.id].join(":");
+  return json({ orders: orders.slice(0, limit), nextCursor });
 }
 
 export async function onRequestPost({ request, env }) {

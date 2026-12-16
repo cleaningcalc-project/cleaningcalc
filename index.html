@@ -791,6 +791,7 @@ button:disabled,.btn:disabled{
 #orderSourceReset[hidden]{display:none!important}
 #orderSourceNote,#orderCustomerLabel{overflow-wrap:anywhere;color:#294369;line-height:1.55}
 #orderSourceReset{margin:0 0 14px}
+#ordersMore[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -1029,11 +1030,13 @@ button:disabled,.btn:disabled{
  <div class="calendar-nav-actions"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext">Следующая →</button></div>
 </div><div id="ordersCalendar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 </div>
-<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск среди последних 50 заказов</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
+<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск среди загруженных заказов</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
 <select id="orderFilterStatus" aria-label="Статус заказа" style="flex:1 1 155px"><option value="">Все статусы</option></select>
 <button type="button" class="btn ghost" id="resetOrderFilters" style="width:auto">Сбросить фильтры</button></div>
-<p class="sub" id="orderMatchCount" role="status"></p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div></div>
+<p class="sub" id="orderMatchCount" role="status"></p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div>
+<button type="button" class="btn secondary" id="ordersMore" hidden>Показать ещё заказы</button>
+<p id="ordersMoreNotice" class="sub" role="status"></p></div>
 </section>
 
 <section class="page" id="finance">
@@ -1471,21 +1474,67 @@ async function loadCloudExecutors(){
  if(requestId!==executorLoadRequest)return;
  cloudExecutors=data.executors||[];
 }
-let orderLoadRequest=0;
-async function loadCloudOrders(){
- const requestId=++orderLoadRequest;
+let orderLoadRequest=0,weekRequest=0,ordersCursor=null;
+const loadedOrderIds=new Set();
+function orderPageUrl(){
+ return '/api/orders?companyId='+encodeURIComponent(currentCompanyId)+'&paged=1';
+}
+async function loadOrderWeek(){
+ const requestId=++weekRequest;
  if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
  const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+7);
- const base='/api/orders?companyId='+encodeURIComponent(currentCompanyId);
  const from=Math.floor(start.getTime()/1000),to=Math.floor(end.getTime()/1000);
- const [listData,calendarData]=await Promise.all([
-  apiRequest(base),
-  apiRequest(base+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100')
- ]);
- // Calendar navigation and background refreshes may overlap; ignore older results.
- if(requestId!==orderLoadRequest)return;
- renderOrderCalendar(calendarData.orders||[]);
- renderOrders(listData.orders||[]);
+ const url=orderPageUrl()+'&scheduledFrom='+from+'&scheduledTo='+to+'&limit=100';
+ const week=new Map();
+ const seen=new Set();
+ let cursor='';
+ $('calendarWeekLabel').textContent='Загружаем неделю…';
+ $('ordersCalendar').replaceChildren();
+ try{
+  do{
+   const data=await apiRequest(url+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+   if(requestId!==weekRequest)return;
+   for(const item of data.orders||[])week.set(item.id,item);
+   cursor=data.nextCursor;
+   if(cursor&&seen.has(cursor))throw new Error('Не удалось получить следующую страницу');
+   seen.add(cursor);
+  }while(cursor);
+  renderOrderCalendar([...week.values()]);
+ }catch(error){
+  if(requestId!==weekRequest)return;
+  $('calendarWeekLabel').textContent='Не удалось загрузить неделю';
+  const retry=document.createElement('button');retry.type='button';retry.className='btn secondary';
+  retry.textContent='Повторить загрузку календаря';retry.onclick=loadOrderWeek;
+  $('ordersCalendar').replaceChildren(retry);
+ }
+}
+async function loadOrderList(append=false){
+ const requestId=++orderLoadRequest;
+ const more=$('ordersMore'),notice=$('ordersMoreNotice');
+ const cursor=append?ordersCursor:null;
+ more.disabled=true;notice.textContent='';
+ try{
+  const data=await apiRequest(orderPageUrl()+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+  if(requestId!==orderLoadRequest)return;
+  if(!cursor)loadedOrderIds.clear();
+  const records=(data.orders||[]).filter(o=>!loadedOrderIds.has(o.id));
+  for(const order of records)loadedOrderIds.add(order.id);
+  ordersCursor=data.nextCursor||null;
+  more.hidden=!ordersCursor;
+  more.textContent='Показать ещё заказы';
+  renderOrders(records,Boolean(cursor));
+ }catch(error){
+  if(requestId!==orderLoadRequest)return;
+  if(!cursor||error.status===401||error.status===403){
+   ordersCursor=null;loadedOrderIds.clear();$('ordersList').replaceChildren();$('orderMatchCount').textContent='';
+  }
+  more.hidden=false;more.textContent='Повторить загрузку заказов';
+  notice.textContent='Не удалось загрузить заказы. Повторите попытку.';
+ }finally{if(requestId===orderLoadRequest)more.disabled=false;}
+}
+$('ordersMore').onclick=()=>loadOrderList(true);
+async function loadCloudOrders(){
+ await Promise.all([loadOrderList(),loadOrderWeek()]);
 }
 let financeBalances=[];
 let financeLoadRequest=0;
@@ -1645,7 +1694,7 @@ function filterOrderCards(){
   card.style.display=match?'':'none';
   if(match)count++;
  }
- $('orderMatchCount').textContent=!total?'':count?'Показано '+count+' из '+total:'Совпадений нет. Измените запрос или сбросьте фильтры.';
+ $('orderMatchCount').textContent=!total?'':count?'Показано '+count+' из '+total:(ordersCursor?'Нет совпадений среди загруженных заказов. Загрузите ещё.':'Совпадений нет. Измените запрос или сбросьте фильтры.');
 }
 for(const [value,label] of Object.entries(orderStatusLabels))$('orderFilterStatus').add(new Option(label,value));
 $('orderSearch').addEventListener('input',filterOrderCards);
@@ -1653,9 +1702,10 @@ $('orderFilterStatus').addEventListener('change',filterOrderCards);
 $('resetOrderFilters').addEventListener('click',()=>{
  $('orderSearch').value='';$('orderFilterStatus').value='';filterOrderCards();
 });
-function renderOrders(orders){
+function renderOrders(orders,append=false){
  $('orderMatchCount').textContent='';
- const box=$('ordersList');if(!box)return;box.innerHTML='';
+ const box=$('ordersList');if(!box)return;if(!append)box.innerHTML='';
+ if(append&&!orders.length){filterOrderCards();return;}
  if(!orders.length){box.innerHTML='<div class="empty">Заказов пока нет. Создайте первый заказ выше.</div>';return;}
  orders.forEach(order=>{
   const card=document.createElement('div');card.className='record';card.style.alignItems='flex-start';card.style.flexWrap='wrap';
@@ -2485,9 +2535,9 @@ $('createOrder').addEventListener('click',createCloudOrder);
 $('recordPayment').addEventListener('click',recordPayment);
 $('financeMonth').value=new Date().toISOString().slice(0,7);
 $('financeMonth').addEventListener('change',()=>loadFinance().catch(error=>toast('Ошибка отчёта: '+error.message)));
-$('calendarPrev')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()-7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
-$('calendarNext')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()+7);loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
-$('calendarToday')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(new Date());loadCloudOrders().catch(error=>toast('Ошибка календаря: '+error.message));});
+$('calendarPrev')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()-7);loadOrderWeek().catch(error=>toast('Ошибка календаря: '+error.message));});
+$('calendarNext')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(calendarWeekStart||new Date());calendarWeekStart.setDate(calendarWeekStart.getDate()+7);loadOrderWeek().catch(error=>toast('Ошибка календаря: '+error.message));});
+$('calendarToday')?.addEventListener('click',()=>{calendarWeekStart=mondayOf(new Date());loadOrderWeek().catch(error=>toast('Ошибка календаря: '+error.message));});
 
 
 $('sendInvite').addEventListener('click',async()=>{

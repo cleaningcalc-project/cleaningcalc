@@ -131,7 +131,7 @@ test("orders workspace is connected to the cloud dashboard and role-specific act
   assert.ok(appHtml.includes('id="createOrder"'));
   assert.ok(appHtml.includes("function loadCloudOrders()"));
   assert.ok(appHtml.includes("function loadCloudExecutors()"));
-  assert.ok(appHtml.includes("function renderOrders(orders)"));
+  assert.ok(appHtml.includes("function renderOrders(orders,append=false)"));
   assert.ok(appHtml.includes("createCloudOrder"));
   assert.ok(appHtml.includes("orderStatusLabels"));
   assert.ok(appHtml.includes("currentRole==='executor'"));
@@ -165,7 +165,7 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
   assert.ok(appHtml.includes('id="calendarPrev"'));
   assert.ok(appHtml.includes('id="calendarNext"'));
   assert.ok(appHtml.includes('id="calendarToday"'));
-  assert.ok(appHtml.includes("renderOrderCalendar(calendarData.orders||[])"));
+  assert.ok(appHtml.includes("renderOrderCalendar([...week.values()])"));
   assert.ok(appHtml.includes("scheduledFrom="));
   assert.ok(appHtml.includes("scheduledTo="));
   assert.ok(appHtml.includes("Запланированные работы на неделю"));
@@ -224,7 +224,7 @@ test("payment retries preserve separate pending intents until each is confirmed"
 
 test("executor options ignore stale responses after a newer assignee refresh", () => {
   const start = appHtml.indexOf("let executorLoadRequest=0;");
-  const end = appHtml.indexOf("\nlet orderLoadRequest=0;", start);
+  const end = appHtml.indexOf("\nlet orderLoadRequest=0,weekRequest=0,ordersCursor=null;", start);
   const loader = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(loader.includes("const requestId=++executorLoadRequest;"));
@@ -244,14 +244,16 @@ test("team roster ignores stale responses after a newer team refresh", () => {
 });
 
 test("order list and calendar ignore stale responses from an earlier refresh", () => {
-  const start = appHtml.indexOf("let orderLoadRequest=0;");
+  const start = appHtml.indexOf("let orderLoadRequest=0,weekRequest=0,ordersCursor=null;");
   const end = appHtml.indexOf("\nlet financeBalances=[];", start);
   const loader = appHtml.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.ok(loader.includes("const requestId=++orderLoadRequest;"));
   assert.ok(loader.includes("if(requestId!==orderLoadRequest)return;"));
-  assert.ok(loader.indexOf("if(requestId!==orderLoadRequest)return;") < loader.indexOf("renderOrderCalendar(calendarData.orders||[])"));
-  assert.ok(loader.indexOf("if(requestId!==orderLoadRequest)return;") < loader.indexOf("renderOrders(listData.orders||[])"));
+  assert.ok(loader.includes("const requestId=++weekRequest;"));
+  assert.ok(loader.includes("if(requestId!==weekRequest)return;"));
+  assert.ok(loader.indexOf("if(requestId!==weekRequest)return;") < loader.indexOf("renderOrderCalendar([...week.values()])"));
+  assert.ok(loader.indexOf("if(requestId!==orderLoadRequest)return;") < loader.indexOf("renderOrders(records,Boolean(cursor))"));
 });
 
 test("finance report ignores stale month responses that finish after a newer request", () => {
