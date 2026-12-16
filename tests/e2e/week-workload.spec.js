@@ -20,7 +20,7 @@ for(const width of [320,390,1440]){
     json.orders=start?[
      {id:"1",address:"Лесная 7",notes:"SECRET",priceAmount:54321,customerPhone:"79000000000",scheduledAt:start+36000,assignedTo:"a",executorName:"Ирина",durationMinutes:90,status:"assigned"},
      {id:"2",address:"Отменённый адрес",scheduledAt:start+38000,assignedTo:"a",executorName:"Ирина",durationMinutes:60,status:"cancelled"},
-     {id:"3",address:"Садовая 2",scheduledAt:start+42000,status:"new"}
+     {id:"3",address:"Садовая 2",scheduledAt:start+128400,status:"new"}
     ]:[];
    }
    return route.fulfill({json});
@@ -57,12 +57,32 @@ for(const width of [320,390,1440]){
   await expect(sheet).toContainText("Садовая 2");
   await expect(sheet).not.toContainText("Лесная 7");
   await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+  const day=page.locator("#dispatchDay");
+  await day.selectOption("0");
+  await expect(visits).toHaveCount(0);
+  await expect(print).toBeDisabled();
+  await expect(page.locator("#ordersCalendar>div")).toHaveCount(1);
+  await day.selectOption("1");
+  await expect(summary).toContainText("Без исполнителя: 1");
+  await expect(print).toHaveText("Распечатать план дня");
+  await expect(day.locator("option").nth(2)).toContainText("· 1");
+  await worker.selectOption("");
+  await expect(visits).toHaveCount(1);
+  await print.click();
+  await expect(sheet).toContainText("Садовая 2");
+  await expect(sheet).not.toContainText("Лесная 7");
+  await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+  await worker.selectOption("unassigned");
   const label=await page.locator("#calendarWeekLabel").textContent();
   await page.locator("#calendarNext").click();
   await expect(worker).toBeVisible();
   await expect(page.locator("#calendarWeekLabel")).not.toHaveText(label);
   await expect(visits).toHaveCount(1);
+  await expect(day).toHaveValue("1");
   await worker.selectOption("");
+  await expect(visits).toHaveCount(1);
+  await day.selectOption("");
+  await expect(page.locator("#ordersCalendar>div")).toHaveCount(7);
   await expect(visits).toHaveCount(3);
  });
 }
