@@ -1833,6 +1833,81 @@ async function saveVisitSlot(order,change,control,initialValue){
 function orderCardKey(order){
  return JSON.stringify([currentCompanyId,currentRole,order,cloudExecutors]);
 }
+function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
+ const company=currentCompanyId,role=currentRole;
+ const people=cloudExecutors.slice();
+ const lookup=document.createElement('button');
+ lookup.type='button';lookup.className='btn ghost';lookup.textContent='Кто свободен?';
+ const result=document.createElement('div');
+ result.className='workerAvailability';result.setAttribute('aria-live','polite');
+ result.style.cssText='flex:1 0 100%;min-width:0;display:grid;gap:7px;color:#234669;font-size:14px;overflow-wrap:anywhere';
+ controls.append(lookup,result);
+ let revision=0;
+ function clear(){
+  revision++;
+  result.replaceChildren();
+  lookup.disabled=false;
+ }
+ controls.addEventListener('input',event=>{if(event.target!==select)clear();});
+ lookup.addEventListener('click',async()=>{
+  clear();
+  if(scheduleChanged()){result.textContent='Сначала сохраните изменения времени выезда.';return;}
+  if(!order.scheduledAt||!order.durationMinutes){result.textContent='Укажите и сохраните дату, время и длительность выезда.';return;}
+  if(!people.length){result.textContent='Нет доступных для назначения сотрудников.';return;}
+  const token=revision;
+  const current=()=>token===revision&&lookup.isConnected&&company===currentCompanyId&&role===currentRole&&!scheduleChanged();
+  if(!current())return;
+  lookup.disabled=true;
+  result.textContent='Сверяем расписание…';
+  const start=Math.floor(order.scheduledAt/60)*60,end=start+order.durationMinutes*60;
+  // A visit can last at most 24 hours, including across midnight.
+  const url=orderPageUrl()+'&scheduledFrom='+Math.max(0,start-86400)+'&scheduledTo='+end+'&limit=100';
+  const busy=new Set(),unknown=new Set(),seen=new Set();
+  try{
+   let cursor='';
+   do{
+    const page=await apiRequest(url+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+    if(!current())return;
+    if(!Array.isArray(page.orders))throw new Error();
+    for(const visit of page.orders){
+     if(visit.id===order.id||!visit.assignedTo||!['assigned','in_progress'].includes(visit.status))continue;
+     const from=Math.floor(visit.scheduledAt/60)*60;
+     if(from>=end)continue;
+     if(!visit.durationMinutes&&from<start)unknown.add(visit.assignedTo);
+     else if(from+(visit.durationMinutes||1)*60>start)busy.add(visit.assignedTo);
+    }
+    cursor=page.nextCursor;
+    if(cursor&&seen.has(cursor))throw new Error();
+    seen.add(cursor);
+   }while(cursor);
+   const free=people.filter(p=>!busy.has(p.userId)&&!unknown.has(p.userId));
+   result.textContent='Свободны по расписанию: '+free.length+' из '+people.length;
+   for(const p of free){
+    const button=document.createElement('button');
+    button.type='button';button.className='btn ghost';
+    button.style.cssText='white-space:normal;overflow-wrap:anywhere;min-width:0';
+    button.textContent='Выбрать · '+(p.fullName||p.email);
+    button.onclick=()=>{
+     if(!current())return;
+     select.value=p.userId;
+     select.dispatchEvent(new Event('input',{bubbles:true}));
+     clear();
+     result.textContent='Исполнитель выбран. Для сохранения нажмите «'+assign.textContent+'».';
+     assign.focus();
+    };
+    result.append(button);
+   }
+   for(const [label,list] of [['Заняты',people.filter(p=>busy.has(p.userId))],['Уточните длительность предыдущего выезда',people.filter(p=>!busy.has(p.userId)&&unknown.has(p.userId))]]){
+    if(!list.length)continue;
+    const line=document.createElement('div');
+    line.textContent=label+': '+list.map(p=>p.fullName||p.email).join(', ');
+    result.append(line);
+   }
+  }catch{
+   if(current())result.textContent='Не удалось загрузить расписание. Повторите поиск.';
+  }finally{if(current())lookup.disabled=false;}
+ });
+}
 function buildOrderCard(order){
   const card=document.createElement('div');card.className='record';card.style.alignItems='flex-start';card.style.flexWrap='wrap';
   const details=document.createElement('div');details.style.minWidth='220px';
@@ -1935,6 +2010,7 @@ function buildOrderCard(order){
    assignmentChanged=()=>select.value!==(order.assignedTo||'');
    const assign=document.createElement('button');assign.type='button';assign.textContent=order.assignedTo?'Изменить назначение':'Назначить';assign.addEventListener('click',async()=>{if(!allowOrderAction('assignment'))return;assign.disabled=true;try{if(!await saveVisitSlot(order,{assignedTo:select.value||null},select,select.value)){assign.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Назначение обновлено');}catch(error){toast('Ошибка назначения: '+error.message);assign.disabled=false;}});
    controls.append(select,assign);
+   addAvailabilityPicker(order,controls,select,assign,scheduleChanged);
   }
   const transitions=currentRole==='executor'?(order.status==='assigned'?['in_progress','cancelled']:order.status==='in_progress'?['completed','cancelled']:[]):({new:['cancelled'],assigned:['in_progress','cancelled'],in_progress:['completed','cancelled'],cancelled:['new'],completed:[]}[order.status]||[]);
   transitions.forEach(status=>{
