@@ -772,6 +772,8 @@ button:disabled,.btn:disabled{
 #quoteDialog h2{margin:0 0 12px;font-size:21px}
 #quoteDialog p{color:#405779;font-size:14px;line-height:1.5;margin:10px 0}
 #quoteDialog input{box-sizing:border-box;width:100%;min-width:0;font-size:16px;border:1px solid #91afd6;border-radius:10px;padding:12px;color:#154f9f;background:#f4f8ff}
+#quoteDialog textarea{box-sizing:border-box;display:block;width:100%;margin:6px 0 10px;padding:10px;font:inherit;font-size:16px;line-height:1.4;border:1px solid #91afd6;border-radius:10px;color:#142746;background:#fff;resize:vertical}
+#quoteDialog{max-height:90dvh;overflow-y:auto}
 #quoteDialog .btn{width:100%;min-height:44px;margin-top:8px}
 #quoteDialog [hidden]{display:none}
 #quoteDialog #quoteFeedback{color:#124fa5;font-weight:650}
@@ -1132,9 +1134,14 @@ button:disabled,.btn:disabled{
 <h2 id="quoteTitle">Ссылка на смету</h2>
 <p id="quoteDeadline"></p>
 <p>Смету увидит каждый, у кого есть ссылка. Отозвать её можно в истории расчётов.</p>
+<label for="quoteMessage">Сообщение клиенту</label>
+<textarea id="quoteMessage" rows="4" maxlength="1200" autocomplete="off" placeholder="Оставьте пустым для отправки одной ссылки"></textarea>
+<label for="quoteAddress">Ссылка добавится автоматически</label>
 <input id="quoteAddress" aria-label="Ссылка на смету" readonly autocomplete="off">
 <p role="status" id="quoteFeedback"></p>
-<button type="button" class="btn primary" id="quoteCopy">Скопировать ссылку</button>
+<textarea id="quoteManual" aria-label="Сообщение со ссылкой для копирования" readonly hidden rows="5"></textarea>
+<button type="button" class="btn primary" id="quoteCopyMessage">Скопировать сообщение со ссылкой</button>
+<button type="button" class="btn secondary" id="quoteCopy">Скопировать ссылку</button>
 <button type="button" class="btn secondary" id="quoteSend" hidden>Поделиться…</button>
 <button type="button" class="btn secondary" id="quoteClose">Закрыть</button>
 </dialog>
@@ -2998,6 +3005,9 @@ function presentQuote(result){
  field.value=url.href;
  feedback.textContent='';
  $('quoteDeadline').textContent=result.expiresAt?'Действует до '+new Date(result.expiresAt*1000).toLocaleString('ru-RU',{dateStyle:'long',timeStyle:'short'}):'';
+ $('quoteMessage').value='Здравствуйте! Отправляю смету на уборку. Если хотите изменить состав услуг или согласовать дату, ответьте на это сообщение.';
+ $('quoteManual').hidden=true;
+ $('quoteManual').value='';
  $('quoteSend').hidden=typeof navigator.share!=='function';
  dialog.showModal();
 }
@@ -3013,14 +3023,35 @@ $('quoteCopy').onclick=async()=>{
   $('quoteFeedback').textContent='Ссылка выделена. Выберите «Скопировать» в меню устройства.';
  }
 };
+$('quoteMessage').oninput=()=>{
+ $('quoteManual').hidden=true;
+ $('quoteManual').value='';
+ $('quoteFeedback').textContent='';
+};
+$('quoteCopyMessage').onclick=async()=>{
+ const url=$('quoteAddress').value, draft=$('quoteMessage').value;
+ if(!url)return;
+ const text=[draft.trim(),url].filter(Boolean).join('\n\n');
+ const current=()=>$('quoteDialog').open&&$('quoteAddress').value===url&&$('quoteMessage').value===draft;
+ try{
+  await navigator.clipboard.writeText(text);
+  if(current())$('quoteFeedback').textContent='Скопировано. Вставьте в переписку с клиентом.';
+ }catch{
+  if(!current())return;
+  const field=$('quoteManual');
+  field.value=text;field.hidden=false;field.focus();field.select();
+  $('quoteFeedback').textContent='Текст выделен. Выберите «Скопировать» в меню устройства.';
+ }
+};
 $('quoteSend').onclick=async()=>{
  const url=$('quoteAddress').value;
  $('quoteFeedback').textContent='';
- try{await navigator.share({title:'Смета на уборку',url});}
+ const text=$('quoteMessage').value.trim();
+ try{await navigator.share({title:'Смета на уборку',url,...(text?{text}:{})});}
  catch(error){if(error.name!=='AbortError'&&$('quoteAddress').value===url)$('quoteFeedback').textContent='Не удалось открыть меню. Скопируйте ссылку вручную.';}
 };
 $('quoteClose').onclick=()=>$('quoteDialog').close();
-$('quoteDialog').onclose=()=>{$('quoteAddress').value='';$('quoteFeedback').textContent='';};
+$('quoteDialog').onclose=()=>{$('quoteMessage').value='';$('quoteManual').value='';$('quoteManual').hidden=true;$('quoteAddress').value='';$('quoteFeedback').textContent='';};
 $('shareQuote').addEventListener('click',async()=>{
  if(!cloudMode||!currentCompanyId){toast('Для отправки ссылки войдите в облачный кабинет компании');return;}
  const button=$('shareQuote');
