@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openSqliteD1Database } from "../server/d1-adapter.js";
+import { onRequestPost } from "../functions/api/orders.js";
+import { sha256 } from "../functions/api/_lib/auth.js";
+
+test("saved estimates create one order and one event per intended visit in SQLite", async t => {
+  const DB = openSqliteD1Database();
+  t.after(() => DB.close());
+  await DB.exec(`
+    CREATE TABLE users(id,email,full_name,email_verified_at);
+    CREATE TABLE sessions(user_id,token_hash,expires_at,revoked_at);
+    CREATE TABLE auth_rate_limits(bucket_key PRIMARY KEY, attempts, window_started_at);
+    CREATE TABLE company_memberships(company_id,user_id,is_active,role);
+    CREATE TABLE company_subscriptions(company_id,plan_id,status,trial_started_at,trial_ends_at,current_period_started_at,current_period_ends_at,cancel_at_period_end);
+    CREATE TABLE subscription_plans(id,is_active,max_orders_per_period);
+    CREATE TABLE customers(id,company_id);
+    CREATE TABLE calculations(id,company_id,customer_id,total_amount);
+    CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,created_at DEFAULT (unixepoch()));
+    CREATE UNIQUE INDEX unique_request ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
+    CREATE TABLE order_events(id,company_id,order_id,actor_id,event_type,old_value,new_value);
+    INSERT INTO users VALUES('u','staff@example.test','Tester',1);
+    INSERT INTO company_memberships VALUES('a','u',1,'manager');
+    INSERT INTO customers VALUES('client','a');
+    INSERT INTO calculations VALUES('saved','a','client',8000);
+  `);
+  await DB.prepare("INSERT INTO sessions VALUES('u',?,unixepoch()+600,NULL)").bind(await sha256("fixture")).run();
+  const post = (key,checkActiveOrder=true) => onRequestPost({env:{DB},request:new Request("https://example.test/api/orders",{
+    method:"POST", headers:{origin:"https://example.test",cookie:"__Host-ck_session=fixture","content-type":"application/json"},
+    body:JSON.stringify({companyId:"a",calculationId:"saved",idempotencyKey:"request-identifier-"+key,checkActiveOrder})
+  })});
+  assert.equal((await post(1)).status,201);
+  assert.equal((await post(1)).status,200);
+  const conflict=await post(2);
+  assert.equal(conflict.status,409);
+  assert.equal((await conflict.json()).error,"active_order_exists");
+  assert.equal((await DB.prepare("SELECT count(*) AS n FROM order_events").first()).n,1);
+  assert.equal((await DB.prepare("SELECT sum(price_amount) AS price FROM orders").first()).price,8000);
+  assert.equal((await post(2,false)).status,201);
+  await DB.exec("UPDATE orders SET status='completed'");
+  assert.equal((await post(3)).status,201);
+  assert.equal((await DB.prepare("SELECT count(*) AS n FROM order_events").first()).n,3);
+});
