@@ -767,6 +767,15 @@ button:disabled,.btn:disabled{
 #useCustomerAddress[hidden],#addressStatus:empty{display:none}
 #useCustomerAddress:disabled{opacity:.7;cursor:wait}
 #addressStatus{color:#405779;font-size:13px;line-height:1.45}
+#quoteDialog{box-sizing:border-box;width:min(440px,94vw);padding:22px;border:1px solid #d5e4fa;border-radius:20px;color:#142746;background:white;box-shadow:0 24px 80px #102f6033}
+#quoteDialog::backdrop{background:#0b224c77}
+#quoteDialog h2{margin:0 0 12px;font-size:21px}
+#quoteDialog p{color:#405779;font-size:14px;line-height:1.5;margin:10px 0}
+#quoteDialog input{box-sizing:border-box;width:100%;min-width:0;font-size:16px;border:1px solid #91afd6;border-radius:10px;padding:12px;color:#154f9f;background:#f4f8ff}
+#quoteDialog .btn{width:100%;min-height:44px;margin-top:8px}
+#quoteDialog [hidden]{display:none}
+#quoteDialog #quoteFeedback{color:#124fa5;font-weight:650}
+@media print{#quoteDialog{display:none!important}}
 </style>
 </head>
 <body>
@@ -1064,6 +1073,16 @@ button:disabled,.btn:disabled{
 </footer>
 <div class="toast" id="toast"></div>
 
+<dialog id="quoteDialog" aria-labelledby="quoteTitle">
+<h2 id="quoteTitle">Ссылка на смету</h2>
+<p id="quoteDeadline"></p>
+<p>Смету увидит каждый, у кого есть ссылка. Отозвать её можно в истории расчётов.</p>
+<input id="quoteAddress" aria-label="Ссылка на смету" readonly autocomplete="off">
+<p role="status" id="quoteFeedback"></p>
+<button type="button" class="btn primary" id="quoteCopy">Скопировать ссылку</button>
+<button type="button" class="btn secondary" id="quoteSend" hidden>Поделиться…</button>
+<button type="button" class="btn secondary" id="quoteClose">Закрыть</button>
+</dialog>
 <script>
 const defaults={
 rates:{regular:90,general:160,after:220},
@@ -2176,8 +2195,7 @@ if(cloudMode&&currentCompanyId&&['owner','administrator','manager'].includes(cur
   try{
    const result=await apiRequest('/api/quotes/share',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,calculationId:r.id})});
    if(!result.url)throw new Error('Сервер не вернул ссылку');
-   try{await navigator.clipboard.writeText(result.url);toast('Новая ссылка на смету скопирована');}
-   catch{window.prompt('Скопируйте ссылку и отправьте клиенту:',result.url);}
+   presentQuote(result);
    await loadCloudQuoteLinks();
   }catch(error){toast('Не удалось создать ссылку: '+error.message);}
   finally{share.disabled=false;}
@@ -2343,6 +2361,37 @@ store('ck_history',history);
 toast('Расчёт сохранён в истории');
 });
 
+function presentQuote(result){
+ const dialog=$('quoteDialog'), field=$('quoteAddress'), feedback=$('quoteFeedback');
+ const url=new URL(result.url,location.origin);
+ if(url.origin!==location.origin||url.pathname!=='/quote.html'||!url.searchParams.get('t'))throw new Error('Некорректная ссылка на смету');
+ if(typeof dialog.showModal!=='function'){window.prompt('Скопируйте ссылку и отправьте клиенту:',result.url);return;}
+ field.value=url.href;
+ feedback.textContent='';
+ $('quoteDeadline').textContent=result.expiresAt?'Действует до '+new Date(result.expiresAt*1000).toLocaleString('ru-RU',{dateStyle:'long',timeStyle:'short'}):'';
+ $('quoteSend').hidden=typeof navigator.share!=='function';
+ dialog.showModal();
+}
+$('quoteAddress').onclick=event=>event.target.select();
+$('quoteCopy').onclick=async()=>{
+ const field=$('quoteAddress'), url=field.value;
+ try{
+  await navigator.clipboard.writeText(url);
+  if(field.value===url)$('quoteFeedback').textContent='Ссылка скопирована. Вставьте её в сообщение клиенту.';
+ }catch{
+  if(field.value!==url)return;
+  field.focus();field.select();
+  $('quoteFeedback').textContent='Ссылка выделена. Выберите «Скопировать» в меню устройства.';
+ }
+};
+$('quoteSend').onclick=async()=>{
+ const url=$('quoteAddress').value;
+ $('quoteFeedback').textContent='';
+ try{await navigator.share({title:'Смета на уборку',url});}
+ catch(error){if(error.name!=='AbortError'&&$('quoteAddress').value===url)$('quoteFeedback').textContent='Не удалось открыть меню. Скопируйте ссылку вручную.';}
+};
+$('quoteClose').onclick=()=>$('quoteDialog').close();
+$('quoteDialog').onclose=()=>{$('quoteAddress').value='';$('quoteFeedback').textContent='';};
 $('shareQuote').addEventListener('click',async()=>{
  if(!cloudMode||!currentCompanyId){toast('Для отправки ссылки войдите в облачный кабинет компании');return;}
  const button=$('shareQuote');
@@ -2360,12 +2409,7 @@ $('shareQuote').addEventListener('click',async()=>{
    body:JSON.stringify({companyId:currentCompanyId,calculationId})
   });
   if(!result.url)throw new Error('Сервер не вернул ссылку');
-  try{
-   await navigator.clipboard.writeText(result.url);
-   toast('Ссылка на смету скопирована. Отправьте её клиенту.');
-  }catch{
-   window.prompt('Скопируйте ссылку и отправьте клиенту:',result.url);
-  }
+  presentQuote(result);
  }catch(error){
   const messages={forbidden:'Недостаточно прав для отправки сметы.',calculation_not_found:'Сначала сохраните расчёт.',too_many_requests:'Слишком много запросов. Попробуйте позже.'};
   toast(messages[error.message]||'Не удалось создать ссылку: '+error.message);
