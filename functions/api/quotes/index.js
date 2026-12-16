@@ -14,6 +14,12 @@ export async function onRequestGet({ request, env }) {
   ).bind(companyId, user.id).first();
   if (!member || !MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
 
+  const cursor = url.searchParams.get("cursor");
+  const position = cursor === null ? null : /^(\d{1,12}):([a-zA-Z0-9_-]{1,128})$/.exec(cursor);
+  if (cursor !== null && !position) return json({ error: "invalid_cursor" }, 400);
+  const boundary = position ? "AND (q.created_at, q.id) < (?, ?)" : "";
+  const args = position ? [Number(position[1]), position[2]] : [];
+
   const rows = await env.DB.prepare(
     `SELECT q.id, q.calculation_id AS calculationId, q.created_at AS createdAt,
             q.expires_at AS expiresAt, q.revoked_at AS revokedAt,
@@ -28,8 +34,13 @@ export async function onRequestGet({ request, env }) {
              AND actor_m.is_active = 1
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
-      ORDER BY q.created_at DESC
-      LIMIT 100`
-  ).bind(companyId, user.id).all();
-  return json({ links: rows.results || [] });
+      ${boundary}
+      ORDER BY q.created_at DESC, q.id DESC
+      LIMIT 101`
+  ).bind(companyId, user.id, ...args).all();
+  const results = rows.results || [];
+  const links = results.slice(0, 100);
+  if (results.length <= 100) return json({ links });
+  const last = links[links.length - 1];
+  return json({ links, nextCursor: `${last.createdAt}:${last.id}` });
 }

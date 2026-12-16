@@ -1075,6 +1075,8 @@ button:disabled,.btn:disabled{
 </div>
 <div role="status" id="quoteCount"></div>
 <div id="quoteLinksList" class="list"><div class="empty">Загрузка ссылок…</div></div>
+<button type="button" class="btn secondary" id="quoteMore" hidden>Загрузить ещё</button>
+<div role="status" id="quoteMoreNotice"></div>
 </div>
 <div class="card" id="quoteLinksLocalNotice" hidden>
 <p class="sub">Управление публичными ссылками доступно в облачном кабинете компании.</p>
@@ -1193,7 +1195,7 @@ calc();
 }
 
 let quoteLinksRequest=0;
-function setupQuoteFilters(entries){
+function setupQuoteFilters(entries,hasMore){
  const search=$('quoteSearch'),status=$('quoteStatus');
  const normalize=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е');
  function filter(){
@@ -1207,7 +1209,8 @@ function setupQuoteFilters(entries){
    row.hidden=!match||!!(status.value&&status.value!==state);
    if(!row.hidden)count++;
   }
-  $('quoteCount').textContent=count?'Показано '+count+' из '+entries.length+(entries.length===100?' · Последние 100 ссылок':''):'Нет совпадений. Измените поиск или сбросьте фильтры.';
+  const scope=hasMore?' · Поиск среди загруженных ссылок':'';
+  $('quoteCount').textContent=count?'Показано '+count+' из '+entries.length+scope:(hasMore?'Нет совпадений среди загруженных ссылок. Загрузите ещё.':'Нет совпадений. Измените поиск или сбросьте фильтры.');
  }
  search.oninput=filter;
  status.onchange=filter;
@@ -1221,6 +1224,11 @@ async function loadCloudQuoteLinks(){
  // Invalidate every older request before checking the current company and role.
  // A response started under a previous company/role must never repaint this list.
  const requestId=++quoteLinksRequest;
+ const more=$('quoteMore'),noticeMore=$('quoteMoreNotice');
+ more.hidden=true;
+ more.disabled=false;
+ more.onclick=null;
+ noticeMore.textContent='';
  $('quoteFilters').hidden=true;
  $('quoteCount').textContent='';
  box.replaceChildren();
@@ -1248,6 +1256,8 @@ async function loadCloudQuoteLinks(){
    return;
   }
   const entries=[];
+  let cursor=data.nextCursor;
+  function appendPage(links){
   links.forEach(link=>{
    const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
    const details=document.createElement('div');
@@ -1264,15 +1274,42 @@ async function loadCloudQuoteLinks(){
      try{
       await apiRequest('/api/quotes/revoke',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,linkId:link.id})});
       toast('Доступ по ссылке отозван');
-      await loadCloudQuoteLinks();
+      if(requestId!==quoteLinksRequest)return;
+      link.revokedAt=Math.floor(Date.now()/1000);
+      entry.state='Отозвана';
+      meta.textContent=meta.textContent.replace(/Действует$/,entry.state);
+      revoke.remove();
+      setupQuoteFilters(entries,!!cursor);
      }catch(error){toast('Не удалось отозвать ссылку: '+error.message);revoke.disabled=false;}
     });
     row.append(revoke);
    }
    box.append(row);
-   entries.push({row,link,state:status});
+   const entry={row,link,state:status};
+   entries.push(entry);
   });
-  setupQuoteFilters(entries);
+  more.hidden=!cursor;
+  setupQuoteFilters(entries,!!cursor);
+  }
+  appendPage(links);
+  more.onclick=async()=>{
+   if(!cursor||more.disabled||requestId!==quoteLinksRequest)return;
+   more.disabled=true;
+   noticeMore.textContent='Загружаем ссылки…';
+   try{
+    const page=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+'&cursor='+encodeURIComponent(cursor));
+    if(requestId!==quoteLinksRequest)return;
+    cursor=page.nextCursor;
+    appendPage(page.links||[]);
+    noticeMore.textContent='';
+   }catch(error){
+    if(requestId!==quoteLinksRequest)return;
+    if(['forbidden','unauthorized'].includes(error.message)){await loadCloudQuoteLinks();return;}
+    noticeMore.textContent='Не удалось загрузить ссылки. Нажмите «Загрузить ещё» повторно.';
+   }finally{
+    if(requestId===quoteLinksRequest)more.disabled=false;
+   }
+  };
  }catch(error){
   if(requestId!==quoteLinksRequest)return;
   box.replaceChildren();
