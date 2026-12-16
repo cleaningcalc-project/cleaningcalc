@@ -777,7 +777,17 @@ button:disabled,.btn:disabled{
 #quoteDialog .btn{width:100%;min-height:44px;margin-top:8px}
 #quoteDialog [hidden]{display:none}
 #quoteDialog #quoteFeedback{color:#124fa5;font-weight:650}
-@media print{#quoteDialog{display:none!important}}
+#dispatchSheet{display:none}
+@media print{
+ #quoteDialog{display:none!important}
+ body.printDispatch> :not(#dispatchSheet){display:none!important}
+ body.printDispatch{margin:0!important;padding:0!important;background:white!important}
+ body.printDispatch>#dispatchSheet{display:block!important;color:#12243a;font:11pt/1.45 Arial,sans-serif;overflow-wrap:anywhere}
+ #dispatchSheet h1{font-size:20pt;margin:0 0 5pt}
+ #dispatchSheet h2{font-size:13pt;border-bottom:2px solid #375575;padding-bottom:4pt;margin:15pt 0 0;break-after:avoid}
+ #dispatchSheet article{display:grid;grid-template-columns:37% 1fr;gap:8pt;break-inside:avoid;padding:9pt 0;border-bottom:1px solid #ccd6e0}
+ #dispatchSheet p{margin:3pt 0;font-size:10pt}
+}
 :is(#quoteFilters,#calcFilters){display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
 :is(#quoteFilters,#calcFilters) label{flex:1 1 155px;min-width:0;font-size:14px;color:#294369;font-weight:700}
 :is(#quoteFilters,#calcFilters) label:first-child{flex-grow:2}
@@ -807,6 +817,7 @@ button:disabled,.btn:disabled{
 </style>
 </head>
 <body>
+<section id="dispatchSheet" aria-label="План выездов"></section>
 
 <header class="top">
 <div class="wrap nav">
@@ -1043,6 +1054,7 @@ button:disabled,.btn:disabled{
 <p class="sub">Запланированные работы на неделю. Время показано по часовому поясу вашего устройства.</p>
 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
  <select id="weekWorker" aria-label="Исполнитель в календаре" hidden style="max-width:100%;width:260px;padding:10px;font-size:16px;border:1px solid #bfd2eb;border-radius:10px;background:white;color:#19375b"></select>
+ <button type="button" class="btn ghost" id="printWeek" disabled>Распечатать план недели</button>
  <strong id="weekLoad" aria-live="polite" style="color:#24496e;font-size:14px;line-height:1.55"></strong>
 </div>
 <div class="calendar-nav">
@@ -1528,6 +1540,8 @@ async function loadOrderWeek(){
  if(picker.dataset.scope!==scope){picker.replaceChildren();picker.dataset.scope=scope;}
  picker.hidden=true;
  picker.onchange=null;
+ $('printWeek').disabled=true;
+ $('printWeek').onclick=null;
  $('weekLoad').textContent='';
  if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
  const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+7);
@@ -1729,7 +1743,41 @@ function openVisit(order,trigger){
  $('visitPanel').scrollIntoView({block:'start'});
 }
 const visitPlural=new Intl.PluralRules('ru');
+function clearDispatchSheet(){
+ document.body.classList.remove('printDispatch');
+ $('dispatchSheet').replaceChildren();
+}
+window.addEventListener('afterprint',clearDispatchSheet);
+function printDispatchSheet(visits,filter,summary){
+ clearDispatchSheet();
+ const sheet=$('dispatchSheet');
+ function append(parent,tag,value){
+  const node=document.createElement(tag);node.textContent=value;parent.append(node);return node;
+ }
+ append(sheet,'h1','План выездов');
+ append(sheet,'strong',$('calendarWeekLabel').textContent+' · '+filter);
+ append(sheet,'p',summary);
+ append(sheet,'p','Часовой пояс: '+Intl.DateTimeFormat().resolvedOptions().timeZone);
+ let previous='';
+ for(const visit of [...visits].sort((a,b)=>a.scheduledAt-b.scheduledAt)){
+  const start=new Date(visit.scheduledAt*1000),key=localDayKey(start);
+  if(previous!==key){
+   append(sheet,'h2',start.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'}));
+   previous=key;
+  }
+  const row=append(sheet,'article','');
+  const times=append(row,'div','');
+  append(times,'strong',start.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})+visitEndLabel(visit));
+  append(times,'p',visit.durationMinutes?visit.durationMinutes+' мин':'Длительность не указана');
+  const details=append(row,'div','');
+  append(details,'strong',visit.address||'Адрес не указан');
+  append(details,'p',[visit.executorName||(visit.assignedTo?'Исполнитель назначен':'Без исполнителя'),orderStatusLabels[visit.status]].filter(Boolean).join(' · '));
+ }
+ document.body.classList.add('printDispatch');
+ try{window.print();}catch{clearDispatchSheet();toast('Не удалось открыть печать');}
+}
 function showWeekWorkload(orders,picker,requestId,scope){
+ const viewer=currentUser;
  const manage=['owner','administrator','manager'].includes(currentRole);
  const previous=picker.value;
  picker.replaceChildren(new Option('Все исполнители',''),new Option('Без исполнителя','unassigned'));
@@ -1758,6 +1806,12 @@ function showWeekWorkload(orders,picker,requestId,scope){
   if(missing)parts.push('Без длительности: '+missing);
   $('weekLoad').textContent=parts.join(' · ');
   renderOrderCalendar(visible);
+  const filter=manage?picker.selectedOptions[0].textContent:'Мои выезды';
+  $('printWeek').disabled=!visits.length;
+  $('printWeek').onclick=()=>{
+   if(!visits.length||viewer!==currentUser||requestId!==weekRequest||scope!==JSON.stringify([currentCompanyId,currentRole]))return;
+   printDispatchSheet(visits,filter,parts.join(' · '));
+  };
  }
  picker.onchange=refresh;
  refresh();
@@ -3122,6 +3176,7 @@ $('shareQuote').addEventListener('click',async()=>{
 });
 
 $('pdf').addEventListener('click',()=>{
+clearDispatchSheet();
 calc();
 window.print();
 });

@@ -18,9 +18,9 @@ for(const width of [320,390,1440]){
    if(path==="/api/orders"){
     const start=Number(new URL(req.url()).searchParams.get("scheduledFrom"));
     json.orders=start?[
-     {id:"1",scheduledAt:start+36000,assignedTo:"a",executorName:"Ирина",durationMinutes:90,status:"assigned"},
-     {id:"2",scheduledAt:start+38000,assignedTo:"a",executorName:"Ирина",durationMinutes:60,status:"cancelled"},
-     {id:"3",scheduledAt:start+42000,status:"new"}
+     {id:"1",address:"Лесная 7",notes:"SECRET",priceAmount:54321,customerPhone:"79000000000",scheduledAt:start+36000,assignedTo:"a",executorName:"Ирина",durationMinutes:90,status:"assigned"},
+     {id:"2",address:"Отменённый адрес",scheduledAt:start+38000,assignedTo:"a",executorName:"Ирина",durationMinutes:60,status:"cancelled"},
+     {id:"3",address:"Садовая 2",scheduledAt:start+42000,status:"new"}
     ]:[];
    }
    return route.fulfill({json});
@@ -36,9 +36,27 @@ for(const width of [320,390,1440]){
   await worker.selectOption({label:"Ирина"});
   await expect(visits).toHaveCount(2);
   await expect(summary).not.toContainText("Без длительности");
+  await page.evaluate(()=>{window.print=()=>{window.printed=true;};});
+  const print=page.locator("#printWeek"),sheet=page.locator("#dispatchSheet");
+  await print.click();
+  expect(await page.evaluate(()=>window.printed)).toBe(true);
+  await page.emulateMedia({media:"print"});
+  await expect(sheet).toBeVisible();
+  await expect(page.locator("#calculator")).toBeHidden();
+  await expect(sheet.locator("article")).toHaveCount(1);
+  await expect(sheet).toContainText("Лесная 7");
+  await expect(sheet).toContainText("10:00 – 11:30");
+  await expect(sheet).not.toContainText(/SECRET|54321|79000000000|Отменённый адрес|Садовая 2/);
+  await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+  await expect(sheet).toBeEmpty();
+  await page.emulateMedia({media:"screen"});
   await worker.selectOption({label:"Без исполнителя"});
   await expect(visits).toHaveCount(1);
   await expect(summary).not.toContainText("По плану");
+  await print.click();
+  await expect(sheet).toContainText("Садовая 2");
+  await expect(sheet).not.toContainText("Лесная 7");
+  await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
   const label=await page.locator("#calendarWeekLabel").textContent();
   await page.locator("#calendarNext").click();
   await expect(worker).toBeVisible();
