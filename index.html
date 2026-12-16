@@ -1714,12 +1714,12 @@ function renderOrderCalendar(orders){
  const status=document.createElement('small');status.style.display='block';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');item.append(time,name,status);cell.append(item);});box.append(cell);}
  if(!scheduled.length){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
 }
-function visitEndLabel(order){
+function visitEndLabel(order,prefix=' – '){
  if(!order.scheduledAt||!order.durationMinutes)return '';
  const start=new Date(Number(order.scheduledAt)*1000);
  const end=new Date(start.getTime()+Number(order.durationMinutes)*60000);
  const clock=end.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
- return ' – '+clock+(localDayKey(start)===localDayKey(end)?'':' ('+end.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+')');
+ return prefix+clock+(localDayKey(start)===localDayKey(end)?'':' ('+end.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+')');
 }
 function formatOrderDateTime(timestamp){
  if(!timestamp)return '';
@@ -1856,7 +1856,19 @@ function buildOrderCard(order){
    duration.value=order.durationMinutes??'';
    durationLabel.append(duration);
    const saveSchedule=document.createElement('button');saveSchedule.type='button';saveSchedule.textContent='Сохранить время';saveSchedule.addEventListener('click',async()=>{saveSchedule.disabled=true;try{const scheduledAt=scheduleInput.value?Math.floor(new Date(scheduleInput.value).getTime()/1000):null;if(scheduleInput.value&&!Number.isFinite(scheduledAt))throw new Error('Проверьте дату и время');if(!duration.validity.valid)throw new Error('Укажите от 1 до 1440 минут или оставьте поле пустым');const durationMinutes=duration.value===''?null:Number(duration.value);if(!await saveVisitSlot(order,{scheduledAt,durationMinutes},scheduleInput,scheduleInput.value)){saveSchedule.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Расписание заказа обновлено');}catch(error){toast('Не удалось сохранить время: '+error.message);saveSchedule.disabled=false;}});
-   controls.append(scheduleInput,durationLabel,saveSchedule);
+   const endPreview=document.createElement('output');
+   endPreview.className='visitEndPreview';
+   endPreview.style.cssText='flex-basis:100%;font-size:14px;font-weight:600;color:#194671';
+   function previewVisitEnd(){
+    const scheduledAt=scheduleInput.value?new Date(scheduleInput.value).getTime()/1000:null;
+    const valid=duration.validity.valid&&scheduleInput.validity.valid;
+    endPreview.textContent=valid?visitEndLabel({scheduledAt,durationMinutes:duration.valueAsNumber},'Окончание выезда в '):'';
+    endPreview.hidden=!endPreview.textContent;
+   }
+   scheduleInput.addEventListener('input',previewVisitEnd);
+   duration.addEventListener('input',previewVisitEnd);
+   previewVisitEnd();
+   controls.append(scheduleInput,durationLabel,saveSchedule,endPreview);
   }
   if(['owner','administrator','manager'].includes(currentRole)&&['new','assigned'].includes(order.status)){
    const select=document.createElement('select');select.setAttribute('aria-label','Назначить исполнителя');select.style.padding='8px';select.style.border='1px solid var(--line)';select.style.borderRadius='8px';
