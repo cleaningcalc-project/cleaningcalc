@@ -1865,7 +1865,14 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
  const result=document.createElement('div');
  result.className='workerAvailability';result.setAttribute('aria-live','polite');
  result.style.cssText='flex:1 0 100%;min-width:0;display:grid;gap:7px;color:#234669;font-size:14px;overflow-wrap:anywhere';
- controls.append(lookup,result);
+ const bufferLabel=document.createElement('label');
+ bufferLabel.textContent='На дорогу, мин';
+ bufferLabel.style.cssText='display:grid;gap:4px;font-size:13px;color:#294369';
+ const buffer=document.createElement('input');
+ buffer.type='number';buffer.inputMode='numeric';buffer.min='0';buffer.max='1440';buffer.step='1';buffer.placeholder='0';
+ buffer.style.cssText='width:125px;max-width:100%;padding:8px;font-size:16px;border:1px solid var(--line);border-radius:8px';
+ bufferLabel.append(buffer);
+ controls.append(bufferLabel,lookup,result);
  let revision=0;
  function clear(){
   revision++;
@@ -1875,6 +1882,8 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
  controls.addEventListener('input',event=>{if(event.target!==select)clear();});
  lookup.addEventListener('click',async()=>{
   clear();
+  if(!buffer.validity.valid){result.textContent='Укажите от 0 до 1440 минут на дорогу.';return;}
+  const padding=Number(buffer.value)*60;
   if(scheduleChanged()){result.textContent='Сначала сохраните изменения времени выезда.';return;}
   if(!order.scheduledAt||!order.durationMinutes){result.textContent='Укажите и сохраните дату, время и длительность выезда.';return;}
   if(!people.length){result.textContent='Нет доступных для назначения сотрудников.';return;}
@@ -1885,8 +1894,8 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
   result.textContent='Сверяем расписание…';
   const start=Math.floor(order.scheduledAt/60)*60,end=start+order.durationMinutes*60;
   // A visit can last at most 24 hours, including across midnight.
-  const url=orderPageUrl()+'&scheduledFrom='+Math.max(0,start-86400)+'&scheduledTo='+end+'&limit=100';
-  const busy=new Set(),unknown=new Set(),seen=new Set();
+  const url=orderPageUrl()+'&scheduledFrom='+Math.max(0,start-padding-86400)+'&scheduledTo='+(end+padding)+'&limit=100';
+  const busy=new Set(),unknown=new Set(),seen=new Set(),shortages=new Map();
   try{
    let cursor='';
    do{
@@ -1896,16 +1905,27 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
     for(const visit of page.orders){
      if(visit.id===order.id||!visit.assignedTo||!['assigned','in_progress'].includes(visit.status))continue;
      const from=Math.floor(visit.scheduledAt/60)*60;
-     if(from>=end)continue;
-     if(!visit.durationMinutes&&from<start)unknown.add(visit.assignedTo);
-     else if(from+(visit.durationMinutes||1)*60>start)busy.add(visit.assignedTo);
+     if(from>=end+padding)continue;
+     const id=visit.assignedTo;
+     if(!visit.durationMinutes&&from<start){unknown.add(id);continue;}
+     const until=from+(visit.durationMinutes||1)*60;
+     if(from<end&&until>start){busy.add(id);continue;}
+     const before=until<=start;
+     const gap=before?start-until:from-end;
+     if(gap<padding){
+      const limits=shortages.get(id)||{};
+      const side=before?'before':'after';
+      limits[side]=Math.min(limits[side]??Infinity,gap/60);
+      shortages.set(id,limits);
+     }
     }
     cursor=page.nextCursor;
     if(cursor&&seen.has(cursor))throw new Error();
     seen.add(cursor);
    }while(cursor);
-   const free=people.filter(p=>!busy.has(p.userId)&&!unknown.has(p.userId));
+   const free=people.filter(p=>!busy.has(p.userId)&&!unknown.has(p.userId)&&!shortages.has(p.userId));
    result.textContent='Свободны по расписанию: '+free.length+' из '+people.length;
+   if(padding)result.textContent+=' · Запас до и после выезда: '+padding/60+' мин';
    for(const p of free){
     const button=document.createElement('button');
     button.type='button';button.className='btn ghost';
@@ -1920,6 +1940,17 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
      assign.focus();
     };
     result.append(button);
+   }
+   for(const p of people){
+    const gap=shortages.get(p.userId);
+    if(!gap||busy.has(p.userId)||unknown.has(p.userId))continue;
+    const line=document.createElement('div');
+    line.style.color='#854c00';
+    const times=[];
+    if(gap.before!=null)times.push('до выезда '+gap.before+' мин');
+    if(gap.after!=null)times.push('после выезда '+gap.after+' мин');
+    line.textContent=(p.fullName||p.email)+' — мало времени на дорогу: '+times.join(', ')+'.';
+    result.append(line);
    }
    for(const [label,list] of [['Заняты',people.filter(p=>busy.has(p.userId))],['Уточните длительность предыдущего выезда',people.filter(p=>!busy.has(p.userId)&&unknown.has(p.userId))]]){
     if(!list.length)continue;
