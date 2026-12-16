@@ -6,7 +6,7 @@ for(const width of [320,390,1440]){
  test("Client reminder privacy and editing at "+width,async({page})=>{
   const origin="https://example.test";
   const writes=[];
-  let userId="owner1",offset=0;
+  let userId="owner1",offset=0,shared=null;
   const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
   await page.setViewportSize({width,height:820});
   await page.addInitScript(()=>{
@@ -23,11 +23,19 @@ for(const width of [320,390,1440]){
     extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
    }});
    if(path==="/api/orders"){
+    if(req.method()==="PATCH"&&shared){
+     const payload=req.postDataJSON();
+     expect(payload.action).toBe("visitReminder");
+     expect(payload.orderId).toBe("early");
+     if(payload.revision!==shared.reminderRevision)return route.fulfill({status:409,json:{error:"order_changed_concurrently"}});
+     shared={reminderRevision:payload.revision+1,reminderSentAt:payload.sent?1700000000:null};
+     return route.fulfill({json:shared});
+    }
     if(req.method()!=="GET")writes.push(req.method());
     const params=new URL(req.url()).searchParams;
     const end=Number(params.get('scheduledTo'));
     if(end&&end-Number(params.get('scheduledFrom'))<=172800){
-     const upcoming={...record,scheduledAt:end-3600};
+     const upcoming={...record,scheduledAt:end-3600,...(params.has("reminders")?shared:null)};
      return route.fulfill({json:params.has('cursor')?{orders:[{...upcoming,id:"early",customerName:"Алина",scheduledAt:end-7200+offset},upcoming]}:
        {orders:[upcoming,{...upcoming,id:"cancelled",status:"cancelled"},{...upcoming,id:"later",scheduledAt:end}],nextCursor:"second"}});
     }
@@ -101,6 +109,22 @@ for(const width of [320,390,1440]){
   await page.locator("#ordersList .visitDuration").first().fill("45");
   await open.click();
   await expect(page.locator("#reminderDialog")).not.toBeVisible();
+  shared={reminderRevision:0,reminderSentAt:null};
+  await reopen();
+  const mark=queue.first().getByRole("checkbox");
+  await expect(page.locator("#reminderStorage")).toContainText("общие");
+  await mark.click();
+  await expect(page.locator("#reminderCount")).toContainText("1 из 2");
+  userId="owner2";
+  await reopen();
+  await expect(mark).toBeChecked();
+  shared={reminderRevision:2,reminderSentAt:null};
+  await mark.click();
+  await expect(queue.first()).toContainText("изменились");
+  await expect(mark).toBeDisabled();
+  await page.locator("#reloadReminders").click();
+  await expect(mark).toBeEnabled();
+  await expect(mark).not.toBeChecked();
   expect(writes).toEqual([]);
  });
 }
