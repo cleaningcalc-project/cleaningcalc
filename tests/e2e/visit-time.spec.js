@@ -6,6 +6,8 @@ for(const width of [320,390,1440]){
  test("Cancel and confirm same-minute schedule warnings at "+width,async({page})=>{
   const origin="https://example.test";
   const writes=[];
+  let listRequests=0,release;
+  const delayed=new Promise(resolve=>{release=resolve;});
   const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
   await page.setViewportSize({width,height:820});
   await page.route("**/*",route=>{
@@ -24,14 +26,19 @@ for(const width of [320,390,1440]){
      if(!body.confirmSameMinute)return route.fulfill({status:409,json:{error:"same_minute_visit"}});
     }
     json.orders=[{...record,assignedTo:"worker",status:"assigned",scheduledAt:1900000000}];
+    if(req.method()==="GET"&&!new URL(req.url()).searchParams.has("scheduledFrom")&&++listRequests===2){
+     await delayed;
+     json.orders.push({...record,id:"additional",customerName:"Обновление"});
+    }
    }
    return route.fulfill({json});
   });
   await page.goto(origin);
   await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  await expect(page.locator("#ordersList .record")).toHaveCount(1);
   if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
   await page.locator("#ordersTab").click();
-  const card=page.locator("#ordersList .record");
+  const card=page.locator("#ordersList .record").filter({hasText:"Мария"});
   const input=card.locator("input[type=datetime-local]");
   const button=card.getByRole("button",{name:"Сохранить время"});
   await input.fill("2030-03-10T12:30");
@@ -42,6 +49,8 @@ for(const width of [320,390,1440]){
   expect(message).toContain("другой выезд");
   expect(writes).toHaveLength(1);
   expect(writes[0].expectedSlot).toEqual({assignedTo:"worker",scheduledAt:1900000000});
+  release();
+  await expect(page.locator("#ordersList")).toContainText("Обновление");
   await expect(input).toHaveValue("2030-03-10T12:30");
   page.once("dialog",d=>d.accept());
   await button.click();
