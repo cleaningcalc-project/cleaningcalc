@@ -2183,6 +2183,12 @@ function updatePlanComparison(){
   if(!input.dataset.edited)input.value=usage?.[key]??'';
  }
  const values=Object.values(inputs).map(input=>input.validity.valid?input.valueAsNumber:NaN);
+ if(planComparison.summary){
+  const valid=values.every(n=>Number.isSafeInteger(n)&&n>=0);
+  const fit=rows.find(({plan})=>plan.maxActiveSeats>=values[0]&&plan.maxOrdersPerPeriod>=values[1]);
+  planComparison.summary.textContent=!valid?'Введите нагрузку или выберите пример ниже.':
+   fit?'Минимальный вариант для этой нагрузки — «'+fit.plan.displayName+'».':'Нагрузка превышает лимиты всех трёх примеров.';
+ }
  for(const {plan,result} of rows){
   if(!values.every(n=>Number.isSafeInteger(n)&&n>=0)){
    result.textContent='Для сравнения укажите число мест и заказов целыми числами.';
@@ -2287,6 +2293,42 @@ async function loadCloudSubscription(){
   box.append(note);
  }
 }
+function renderPlanExamples(box){
+ const notice=document.createElement('p');
+ notice.textContent='Лимиты ниже условные. Пример не меняет доступ компании и не подключает подписку.';
+ notice.style.cssText='color:#425774;font-size:14px;line-height:1.55;margin:0';
+ box.append(notice);
+ createPlanComparison(box);
+ const summary=document.createElement('strong');
+ summary.style.cssText='display:block;color:#193e67;font-size:15px;line-height:1.5';
+ planComparison.summary=summary;
+ const presets=document.createElement('div');
+ presets.style.cssText='display:flex;flex-wrap:wrap;gap:8px';
+ box.append(summary,presets);
+ for(const [seats,orders] of [[1,20],[5,100],[15,350]]){
+  const button=document.createElement('button');
+  button.type='button';button.className='btn secondary';
+  button.textContent=seats+' '+(seats===1?'место':'мест')+' · '+orders+' заказов';
+  button.onclick=()=>{
+   for(const [key,value] of Object.entries({seatsReserved:seats,ordersInPeriod:orders})){
+    const input=planComparison.inputs[key];input.dataset.edited='1';input.value=value;
+   }
+   updatePlanComparison();
+  };
+  presets.append(button);
+ }
+ for(const [displayName,maxActiveSeats,maxOrdersPerPeriod] of [['Старт',2,30],['Команда',8,150],['Компания',25,500]]){
+  const row=document.createElement('div');row.className='record';
+  row.style.cssText='display:grid;gap:5px;line-height:1.5';
+  const name=document.createElement('strong'),limits=document.createElement('small'),result=document.createElement('span');
+  name.textContent=displayName+' · пример';
+  limits.textContent='Мест: '+maxActiveSeats+' · Заказов за период: '+maxOrdersPerPeriod;
+  result.className='planCapacity';result.style.fontSize='14px';
+  row.append(name,limits,result);box.append(row);
+  planComparison.rows.push({plan:{displayName,maxActiveSeats,maxOrdersPerPeriod},result});
+ }
+ updatePlanComparison();
+}
 async function loadCloudPlanCatalog(){
  const box=$('billingCatalog');
  if(!box||!cloudMode||!['owner','administrator'].includes(currentRole))return;
@@ -2301,7 +2343,12 @@ async function loadCloudPlanCatalog(){
   if(!data.plans?.length){
    const empty=document.createElement('div');empty.className='empty';
    empty.textContent='Тарифные планы пока не опубликованы. Действующий доступ компании не меняется.';
-   box.append(empty);return;
+   box.append(empty);
+   if(Array.isArray(data.plans)&&location.hostname==='integration-saas-release-can.cleaningcalc.pages.dev'){
+    heading.textContent='Демонстрация подбора тарифа';
+    renderPlanExamples(box);
+   }
+   return;
   }
   createPlanComparison(box);
   const featureNames={quotes:'Публичные ссылки на сметы',team:'Командная работа',finance:'Финансовая аналитика',calendar:'Календарь заказов',exports:'Экспорт данных',priority_support:'Приоритетная поддержка'};

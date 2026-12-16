@@ -53,3 +53,46 @@ for(const width of [320,390,1440]){
   await expect(capacity.first()).toContainText("Лимитов хватает");
  });
 }
+
+for(const preview of [true,false]){
+ test("Empty catalog examples limited to Preview: "+preview,async({page})=>{
+  const width=320;
+  const origin=preview?"https://integration-saas-release-can.cleaningcalc.pages.dev":"https://example.test";
+  await page.setViewportSize({width,height:820});
+  await page.route("**/*",async route=>{
+   const req=route.request(), path=new URL(req.url()).pathname;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   let json={ok:true};
+   if(path==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(path==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(path==="/api/orders")json.orders=[];
+   if(path==="/api/subscription/plans")json.plans=[];
+   if(path==="/api/subscription/events")json.events=[];
+   if(path==="/api/subscription"){
+    json.legacy=true;
+    json.subscription={planName:"Старт",planCode:"start",status:"active",maxActiveSeats:5,maxOrdersPerPeriod:10};
+    json.usage={seatsReserved:3,activeSeats:2,pendingInvitations:1,ordersInPeriod:10};
+   }
+   return route.fulfill({json});
+  });
+
+  await page.goto(origin+"/?page=cabinet");
+  const box=page.locator("#billingCatalog");
+  await expect(box).toBeVisible();
+  await expect(box).toContainText("пока не опубликованы");
+  await expect(box.locator(".planCapacity")).toHaveCount(preview?3:0);
+  if(!preview)return;
+  await expect(box.getByLabel("Заказов за период")).toHaveValue("");
+  await box.getByText("5 мест · 100 заказов").click();
+  await expect(box).toContainText("нагрузки — «Команда»");
+  await box.getByLabel("Заказов за период").fill("501");
+  await expect(box).toContainText("превышает лимиты");
+  await box.getByText("Вернуть данные компании").click();
+  await expect(box.getByLabel("Мест в команде")).toHaveValue("3");
+  await expect(box.getByLabel("Заказов за период")).toHaveValue("");
+  await expect(box.getByText("Рассчитать за месяц")).toHaveCount(0);
+ });
+}
