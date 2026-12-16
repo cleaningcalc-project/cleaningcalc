@@ -167,7 +167,7 @@ test("orders workspace includes a weekly calendar and navigation controls", () =
   assert.ok(appHtml.includes('id="calendarPrev"'));
   assert.ok(appHtml.includes('id="calendarNext"'));
   assert.ok(appHtml.includes('id="calendarToday"'));
-  assert.ok(appHtml.includes("renderOrderCalendar([...week.values()])"));
+  assert.ok(appHtml.includes("showWeekWorkload([...week.values()],picker,requestId,scope)"));
   assert.ok(appHtml.includes("scheduledFrom="));
   assert.ok(appHtml.includes("scheduledTo="));
   assert.ok(appHtml.includes("Запланированные работы на неделю"));
@@ -254,7 +254,7 @@ test("order list and calendar ignore stale responses from an earlier refresh", (
   assert.ok(loader.includes("if(requestId!==orderLoadRequest)return;"));
   assert.ok(loader.includes("const requestId=++weekRequest;"));
   assert.ok(loader.includes("if(requestId!==weekRequest)return;"));
-  assert.ok(loader.indexOf("if(requestId!==weekRequest)return;") < loader.indexOf("renderOrderCalendar([...week.values()])"));
+  assert.ok(loader.indexOf("if(requestId!==weekRequest)return;") < loader.indexOf("showWeekWorkload([...week.values()],picker,requestId,scope)"));
   assert.ok(loader.indexOf("if(requestId!==orderLoadRequest)return;") < loader.indexOf("renderOrders(records,Boolean(cursor))"));
 });
 
