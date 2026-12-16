@@ -13,6 +13,7 @@ for(const width of [320,390,1440]){
    Object.defineProperty(navigator,'share',{value:async payload=>{window.shared=payload;}});
    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{if(window.blocked)throw Error();window.copied=text;}}});
   });
+  let earlyVisit;
   await page.route("**/*",async route=>{
    const req=route.request(), path=new URL(req.url()).pathname;
    if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
@@ -33,9 +34,11 @@ for(const width of [320,390,1440]){
     }
     if(req.method()!=="GET")writes.push(req.method());
     const params=new URL(req.url()).searchParams;
+    if(params.get('reminderOrderId')==='early')return route.fulfill({json:{orders:[{...earlyVisit,...shared}]}});
     const end=Number(params.get('scheduledTo'));
     if(end&&end-Number(params.get('scheduledFrom'))<=172800){
      const upcoming={...record,scheduledAt:end-3600,...(params.has("reminders")?shared:null)};
+     earlyVisit={...upcoming,id:"early",customerName:"Алина",scheduledAt:end-7200+offset};
      return route.fulfill({json:params.has('cursor')?{orders:[{...upcoming,id:"early",customerName:"Алина",scheduledAt:end-7200+offset},upcoming]}:
        {orders:[upcoming,{...upcoming,id:"cancelled",status:"cancelled"},{...upcoming,id:"later",scheduledAt:end}],nextCursor:"second"}});
     }
@@ -125,6 +128,15 @@ for(const width of [320,390,1440]){
   await page.locator("#reloadReminders").click();
   await expect(mark).toBeEnabled();
   await expect(mark).not.toBeChecked();
+  shared={reminderRevision:3,reminderSentAt:1700000000};
+  const dialog=page.waitForEvent('dialog');
+  const prepare=queue.first().getByRole('button').click();
+  const warning=await dialog;
+  expect(warning.message()).toContain("Подготовить повторно");
+  await warning.dismiss();
+  await prepare;
+  await expect(mark).toBeChecked();
+  await expect(page.locator("#reminderDialog")).not.toBeVisible();
   expect(writes).toEqual([]);
  });
 }
