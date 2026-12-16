@@ -11,6 +11,7 @@ for(const width of [320,390,1440]){
     totalAmount:9500,createdAt:now-1000,expiresAt:i===1?now-10:now+3600,revokedAt:i===2?now-20:null
   }));
   await page.setViewportSize({width,height:820});
+  let attempts=0;
   await page.route("**/*",route=>{
    const req=route.request(), path=new URL(req.url()).pathname;
    if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
@@ -21,7 +22,14 @@ for(const width of [320,390,1440]){
     extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
    }});
    if(path==="/api/calculations")json.calculation={id:"calc"};
-   if(path==="/api/quotes")json.links=links;
+   if(path==="/api/quotes"){
+    const cursor=new URL(req.url()).searchParams.get("cursor");
+    if(cursor===null){json.links=links;json.nextCursor="1000:abc";}
+    else if(cursor==="1000:abc"){
+     if(++attempts===1)return route.fulfill({status:503,json:{error:"temporary"}});
+     json.links=[{...links[0],id:"older",clientName:"Ирина",revokedAt:null}];
+    }else return route.fulfill({status:400,json:{error:"invalid_cursor"}});
+   }
    if(path==="/api/quotes/revoke")links.find(l=>l.id===req.postDataJSON().linkId).revokedAt=now;
    return route.fulfill({json});
   });
@@ -50,5 +58,19 @@ for(const width of [320,390,1440]){
   await status.selectOption("Отозвана");
   await expect(rows).toHaveCount(2);
   await expect(rows.getByRole("button")).toHaveCount(0);
+  await status.selectOption("Действует");
+  await search.fill("Ирина");
+  const more=page.locator("#quoteMore");
+  await more.click();
+  await expect(page.locator("#quoteMoreNotice")).toContainText("повторно");
+  await expect(page.locator("#quoteLinksList .record")).toHaveCount(3);
+  await more.click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Ирина");
+  await expect(more).toBeHidden();
+  await expect(search).toHaveValue("Ирина");
+  await expect(status).toHaveValue("Действует");
+  await page.locator("#quoteReset").click();
+  await expect(rows).toHaveCount(4);
  });
 }
