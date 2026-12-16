@@ -43,7 +43,15 @@ for(const width of [320,390,1440]){
   const button=card.getByRole("button",{name:"Сохранить время"});
   await input.fill("2030-03-10T12:30");
   const duration=card.getByLabel("Длительность, мин");
+  const end=card.locator(".visitEndPreview");
+  await expect(end).toBeHidden();
+  await duration.fill("90");
+  await expect(end).toHaveText("Окончание выезда в 14:00");
+  await input.fill("2030-03-10T23:30");
+  await expect(end).toContainText("01:00 (11");
+  await input.fill("2030-03-10T12:30");
   await duration.fill("1441");
+  await expect(end).toBeHidden();
   await button.click();
   expect(writes).toHaveLength(0);
   await duration.fill("90");
@@ -58,6 +66,7 @@ for(const width of [320,390,1440]){
   release();
   await expect(page.locator("#ordersList")).toContainText("Обновление");
   await expect(duration).toHaveValue("90");
+  await expect(end).toHaveText("Окончание выезда в 14:00");
   await expect(input).toHaveValue("2030-03-10T12:30");
   page.once("dialog",d=>d.accept());
   await button.click();
