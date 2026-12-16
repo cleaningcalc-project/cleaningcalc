@@ -1,0 +1,59 @@
+import {test, expect} from "@playwright/test";
+import {readFileSync} from "node:fs";
+
+const html=readFileSync(new URL("../../index.html",import.meta.url),"utf8");
+for(const width of [320,390,1440]){
+ test("Client reminder privacy and editing at "+width,async({page})=>{
+  const origin="https://example.test";
+  const writes=[];
+  const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
+  await page.setViewportSize({width,height:820});
+  await page.addInitScript(()=>{
+   Object.defineProperty(navigator,'share',{value:async payload=>{window.shared=payload;}});
+   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{if(window.blocked)throw Error();window.copied=text;}}});
+  });
+  await page.route("**/*",async route=>{
+   const req=route.request(), path=new URL(req.url()).pathname;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   let json={ok:true};
+   if(path==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(path==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(path==="/api/orders"){
+    if(req.method()!=="GET")writes.push(req.method());
+    const scheduledAt=new Date(2099,1,1,23,30).getTime()/1000;
+    json.orders=[{...record,scheduledAt,durationMinutes:90,address:"Лесная 7",notes:"SECRET"},
+      {...record,id:"past",scheduledAt:1700000000},{...record,id:"cancel",scheduledAt,status:"cancelled"}];
+   }
+   return route.fulfill({json});
+  });
+  await page.goto(origin);
+  await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
+  await page.locator("#ordersTab").click();
+  const open=page.locator("#ordersList").getByRole("button",{name:"Напомнить клиенту"});
+  await expect(open).toHaveCount(1);
+  await open.click();
+  const draft=page.locator("#reminderText");
+  await expect(draft).toHaveValue(/23:30.*01:00.*2 фев/);
+  await expect(draft).not.toHaveValue(/Лесная|SECRET|8000/);
+  await page.locator("#reminderAddress").click();
+  await expect(draft).toHaveValue(/Лесная 7/);
+  await draft.fill("Проверка");
+  await page.locator("#reminderCopy").click();
+  expect(await page.evaluate(()=>window.copied)).toBe("Проверка");
+  await page.locator("#reminderShare").click();
+  expect(await page.evaluate(()=>window.shared)).toEqual({text:"Проверка"});
+  await page.evaluate(()=>{window.blocked=true;});
+  await page.locator("#reminderCopy").click();
+  await expect(page.locator("#reminderFeedback")).toContainText("выделен");
+  await page.locator("#reminderClose").click();
+  await expect(draft).toHaveValue("");
+  await page.locator("#ordersList .visitDuration").first().fill("45");
+  await open.click();
+  await expect(page.locator("#reminderDialog")).not.toBeVisible();
+  expect(writes).toEqual([]);
+ });
+}
