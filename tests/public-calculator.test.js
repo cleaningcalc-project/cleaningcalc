@@ -1,3 +1,4 @@
+import * as leads from '../functions/api/leads.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -50,10 +51,47 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  assert.equal(data.rates.regular,90);
  db.exec("UPDATE company_settings SET rates_json=json_set(rates_json,'$.regular',110)");
  assert.equal((await (await read()).json()).rates.regular,110);
+ db.exec(readFileSync(new URL('../migrations/20261218_leads.sql',import.meta.url),'utf8'));
+ const payload={requestId:crypto.randomUUID(),name:"Тест",phone:"+7 000 000-00-00",consent:true,
+  area:55,type:"regular",rooms:3,baths:2,extraKeys:["windows"],windowsCount:2,amount:7350,companyId:"b"};
+ async function submit(data=payload){
+  const request=new Request(origin+"/api/leads",{method:"POST",headers:{origin,"X-Calculator-Key":linkKey},body:JSON.stringify(data)});
+  return leads.onRequestPost({request,env});
+ }
+ function inbox(params="",body){
+  const request=new Request(origin+"/api/leads?companyId=a"+params,{method:body?"PATCH":"GET",
+   headers:{origin,cookie:"__Host-ck_session=u"},body:body?JSON.stringify(body):undefined});
+  return (body?leads.onRequestPatch:leads.onRequestGet)({request,env});
+ }
+ assert.equal((await submit()).status,404);
+ env.CALCULATOR_LEADS="preview";
+ assert.equal((await submit()).status,404);
+ env.CALCULATOR_LEADS="enabled";
+ assert.equal((await submit({...payload,amount:1})).status,409);
+ assert.equal((await submit({...payload,consent:false})).status,400);
+ assert.equal((await submit({...payload,phone:"abc"})).status,400);
+ assert.equal((await submit()).status,200);
+ assert.equal((await submit()).status,200);
+ assert.equal((await submit({...payload,name:"Другой"})).status,409);
+ const list=(await (await inbox()).json()).leads;
+ assert.equal(list.length,1);
+ assert.equal(list[0].amount,7350);
+ assert.equal(list[0].phone,"+70000000000");
+ const update={id:list[0].id,handled:true};
+ assert.equal((await inbox("",update)).status,200);
+ assert.equal((await inbox("",update)).status,409);
+ assert.equal((await (await inbox()).json()).leads.length,0);
+ assert.equal((await (await inbox("&handled=1")).json()).leads.length,1);
+ db.exec("UPDATE company_memberships SET company_id='b' WHERE user_id='u'");
+ assert.equal((await inbox()).status,403);
+ assert.equal((await inbox("",update)).status,403);
+ db.exec("UPDATE company_memberships SET company_id='a',role='executor' WHERE user_id='u'");
+ assert.equal((await inbox()).status,403);
  const revoke={companyId:'a',action:'revoke',linkKey};
  assert.equal((await call(revoke,'u')).status,403);
  assert.equal((await call(revoke)).status,200);
  assert.equal((await read()).status,404);
+ assert.equal((await submit()).status,404);
  assert.notEqual((await (await call(publish)).json()).linkKey,linkKey);
  assert.equal((await call(revoke)).status,409);
  assert.equal((await read()).status,404);

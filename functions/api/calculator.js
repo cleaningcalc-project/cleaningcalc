@@ -1,3 +1,4 @@
+import {leadMode} from "./_lib/lead-mode.js";
 import {json,getSession,randomToken,sameOrigin,readJson,rateLimit} from "./_lib/auth.js";
 
 const owner = `EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id = ?
@@ -26,7 +27,8 @@ export async function onRequestGet({request,env}) {
    JOIN company_settings s ON s.company_id=c.id WHERE p.public_key=?`).bind(key).first();
   if(!row)return unavailable();
   try{
-   return json({name:row.name,city:row.city,phone:row.phone,
+   const mode=leadMode(request,env);
+   return json({...(mode?{leadMode:mode}:{}),name:row.name,city:row.city,phone:row.phone,
     rates:prices(row.rates_json,["regular","general","after"],1),
     extras:prices(row.extras_json,["windows","fridge","oven","balcony","ironing","supplies"],0)});
   }catch{return json({error:"invalid_prices"},503);}

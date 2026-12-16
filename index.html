@@ -1115,6 +1115,16 @@ button:disabled,.btn:disabled{
 <section class="page" id="customers">
 <div class="workspace-heading"><div class="workspace-heading-icon">♧</div><div><div class="workspace-kicker">КЛИЕНТСКАЯ БАЗА</div><h2>Ваши клиенты</h2><p>Храните контакты и быстро используйте их при создании расчётов и заказов.</p></div></div>
 <div class="card">
+<section id="leadInbox" hidden>
+<h2>Заявки из калькулятора</h2>
+<p class="sub">Здесь появляются запросы на обратный звонок. Откройте расчёт, чтобы подготовить заказ.</p>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+<label><input id="handledLeads" type="checkbox" style="width:20px;height:20px;vertical-align:middle"> Обработанные</label>
+<button type="button" class="btn ghost" id="refreshLeads">Обновить заявки</button></div>
+<p role="status" id="leadState"></p><div class="list" id="leadRows"></div>
+<button type="button" class="btn secondary" id="moreLeads" hidden>Показать ещё</button>
+<hr style="border:0;border-top:1px solid #dce6f4;margin:24px 0">
+</section>
 <h2>Клиентская база</h2><p class="sub">Карточки клиентов вашей компании. Выберите клиента, чтобы подставить его данные в расчёт.</p>
 <div class="grid2">
 <div class="field"><label for="customerSearch">Поиск по имени, телефону или городу</label><input id="customerSearch" maxlength="100" placeholder="Начните вводить..."></div>
@@ -3012,6 +3022,7 @@ $('retryCloud').onclick=async()=>{
   }else if(!companySettingsLoaded&&currentRole!=='executor'){
    await loadCloudSettings();
    companySettingsLoaded=true;
+   if($('customers').classList.contains('active'))loadLeads();
    lockPrices(false);
    $('storageNotice').textContent=cloudNotice;
    $('cloudRecovery').hidden=true;
@@ -3308,29 +3319,7 @@ let btn=document.createElement('button');
 btn.textContent='Повторить';
 
 btn.addEventListener('click',()=>{
-$('area').value=r.area;
-$('rooms').value=r.rooms;
-$('baths').value=r.baths;
-$('client').value=r.client||'';
-$('phone').value=r.phone||'';
-$('city').value=r.city||'';
-selectedCustomerId=r.customerId||null;
-$('windowsCount').value=r.windowsCount||1;
-
-type=r.type;
-
-document.querySelectorAll('.type').forEach(x=>{
-x.classList.toggle('active',x.dataset.type===type);
-x.setAttribute('aria-pressed',String(x.dataset.type===type));
-});
-
-document.querySelectorAll('[data-extra]').forEach(x=>{
-x.checked=(r.extraKeys||[]).includes(x.dataset.extra);
-});
-
-syncWindowsField();
-showPage('calculator');
-calc();
+restoreEstimate(r);
 toast('Расчёт восстановлен');
 });
 
@@ -3400,6 +3389,88 @@ $('copyCalcLink').onclick=async()=>{
  try{await navigator.clipboard.writeText(input.value);toast('Ссылка скопирована');}
  catch{input.select();toast('Скопируйте выделенную ссылку');}
 };
+function restoreEstimate(r){
+$('area').value=r.area;
+$('rooms').value=r.rooms;
+$('baths').value=r.baths;
+$('client').value=r.client||'';
+$('phone').value=r.phone||'';
+$('city').value=r.city||'';
+selectedCustomerId=r.customerId||null;
+$('windowsCount').value=r.windowsCount||1;
+
+type=r.type;
+
+document.querySelectorAll('.type').forEach(x=>{
+x.classList.toggle('active',x.dataset.type===type);
+x.setAttribute('aria-pressed',String(x.dataset.type===type));
+});
+
+document.querySelectorAll('[data-extra]').forEach(x=>{
+x.checked=(r.extraKeys||[]).includes(x.dataset.extra);
+});
+
+syncWindowsField();
+showPage('calculator');
+calc();
+}
+let leadVersion=0,leadNext=null;
+async function loadLeads(more=false){
+ const version=++leadVersion,company=currentCompanyId,user=currentUser;
+ const list=$('leadRows'),handled=$('handledLeads').checked,state=$('leadState');
+ const current=()=>version===leadVersion&&company===currentCompanyId&&user===currentUser&&cloudMode&&
+  ['owner','administrator','manager'].includes(currentRole)&&$('customers').classList.contains('active');
+ if(!current())return;
+ if(!more)list.replaceChildren();
+ $('moreLeads').hidden=true;state.textContent='Загружаем заявки…';
+ const url='/api/leads?companyId='+encodeURIComponent(company);
+ try{
+  const result=await readCloudState(url+'&handled='+Number(handled)+(more?'&before='+leadNext:''));
+  if(!current())return;
+  $('leadInbox').hidden=!result.enabled;
+  if(!result.enabled)return;
+  for(const item of result.leads){
+   const d=item.details;
+   const row=document.createElement('div');row.className='record';
+   row.style.cssText='display:grid;grid-template-columns:minmax(0,1fr);gap:9px;overflow-wrap:anywhere';
+   const title=document.createElement('strong'),phone=document.createElement('a'),details=document.createElement('div'),time=document.createElement('small');
+   title.textContent=item.name+' · '+rub(item.amount);
+   phone.textContent=item.phone;phone.href='tel:'+item.phone;
+   time.textContent=new Date(item.createdAt*1000).toLocaleString('ru-RU');
+   details.textContent=[labels[d.type],d.area+' м²','Комнат: '+d.rooms,'Санузлов: '+d.baths,
+    ...d.extraKeys.map(k=>extraLabels[k]+(k==='windows'?' × '+d.windowsCount:''))].join(' · ');
+   const open=document.createElement('button'),done=document.createElement('button');
+   open.type=done.type='button';open.textContent='Открыть расчёт';open.disabled=!companySettingsLoaded;
+   done.textContent=handled?'Вернуть в новые':'Отметить обработанной';
+   open.onclick=()=>{
+    if(!row.isConnected||company!==currentCompanyId||user!==currentUser||!companySettingsLoaded)return;
+    if(!confirm('Заменить текущий расчёт данными заявки? Стоимость пересчитается по текущим тарифам.'))return;
+    savedCalculationId=savedCalculationFingerprint=null;
+    restoreEstimate({...d,client:item.name,phone:item.phone});
+    toast('Сумма в заявке: '+rub(item.amount));
+   };
+   done.onclick=async()=>{
+    if(!row.isConnected||company!==currentCompanyId||user!==currentUser)return;
+    done.disabled=true;
+    try{
+     const answer=await apiRequest(url,{method:'PATCH',body:JSON.stringify({id:item.id,handled:!handled})});
+     if(!answer.ok)throw Error();
+     if(row.isConnected&&company===currentCompanyId&&user===currentUser)loadLeads();
+    }catch{done.disabled=false;if(row.isConnected)state.textContent='Не удалось изменить статус. Обновите заявки.';}
+   };
+   row.append(title,time,phone,details,open,done);list.append(row);
+  }
+  leadNext=result.next;$('moreLeads').hidden=!leadNext;
+  state.textContent=list.children.length?'Показано заявок: '+list.children.length:handled?'Обработанных заявок нет.':'Новых заявок пока нет.';
+ }catch{
+  if(current()){
+   $('leadInbox').hidden=false;state.textContent='Не удалось загрузить заявки. Повторите попытку.';
+   $('moreLeads').hidden=!more;
+  }
+ }
+}
+$('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
+$('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name){
 if(name!=='orders'&&activeVisit)closeVisit(false);
 if(name!=='orders'&&orderSource){addressRequest++;orderSource=null;}
@@ -3414,6 +3485,7 @@ else t.removeAttribute('aria-current');
 });
 if(name==='history'){$('quoteLinksCard').hidden=!cloudMode;renderHistory();}
 if(name==='history')loadCloudQuoteLinks().catch(error=>toast('Ошибка загрузки ссылок: '+error.message));
+if(name==='customers'&&cloudMode)loadLeads();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
 if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
  if(name==='finance'&&cloudMode)loadFinance().catch(error=>toast('Ошибка финансового отчёта: '+error.message));

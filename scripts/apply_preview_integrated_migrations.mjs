@@ -271,8 +271,21 @@ await query(`CREATE TABLE IF NOT EXISTS company_calculators (
   public_key TEXT NOT NULL UNIQUE,
   published_at INTEGER NOT NULL DEFAULT (unixepoch())
 );`);
+await query(`CREATE TABLE IF NOT EXISTS calculator_leads (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+ request_id TEXT NOT NULL,
+ contact_name TEXT NOT NULL,
+ phone TEXT NOT NULL,
+ details TEXT NOT NULL,
+ amount INTEGER NOT NULL,
+ created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+ handled_at INTEGER,
+ UNIQUE(company_id,request_id)
+)`);
+await query(`CREATE INDEX IF NOT EXISTS calculator_leads_inbox ON calculator_leads(company_id,handled_at,id);`);
 const finalTables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name));
-const requiredFinalTables = [...requiredTables, "company_calculators", "public_quote_links", "subscription_plans", "company_subscriptions", "subscription_events"];
+const requiredFinalTables = [...requiredTables, "calculator_leads", "company_calculators", "public_quote_links", "subscription_plans", "company_subscriptions", "subscription_events"];
 const missingFinalTables = requiredFinalTables.filter((name) => !finalTables.has(name));
 const requiredCalculationColumns = [
   "client_name_snapshot",
@@ -328,4 +341,4 @@ if (
   );
 }
 
-console.log("Preview D1 migrations 0008–0019 with visit reminders and company calculators applied and verified.");
+console.log("Preview D1 migrations 0008–0019 with visit reminders and calculator leads applied and verified.");
