@@ -1781,7 +1781,9 @@ function buildOrderCard(order){
   historyButton.addEventListener('click',async()=>{
    let historyBox=card.querySelector('.order-events');
    if(!historyBox){historyBox=document.createElement('div');historyBox.className='order-events';historyBox.style.flexBasis='100%';historyBox.style.fontSize='12px';historyBox.style.color='var(--muted)';historyBox.setAttribute('role','status');historyBox.setAttribute('aria-live','polite');card.append(historyBox);}
-   historyButton.disabled=true;
+   if(historyButton.getAttribute('aria-disabled')==='true')return;
+   if($('visitPanel').contains(historyButton))historyButton.setAttribute('aria-disabled','true');
+   else historyButton.disabled=true;
    historyBox.textContent='Загружаем историю заказа...';
    try{
     const data=await apiRequest('/api/orders/events?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id));
@@ -1803,7 +1805,7 @@ function buildOrderCard(order){
      (payments.payments||[]).forEach(payment=>{const line=document.createElement('div');line.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),rub(payment.amount),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.reversalReason?'Аннулировано: '+payment.reversalReason:payment.note].filter(Boolean).join(' · ');historyBox.append(line);});
     }
    }catch(error){historyBox.textContent='Не удалось загрузить историю: '+error.message;toast('Ошибка загрузки истории заказа');}
-   finally{historyButton.disabled=false;}
+   finally{historyButton.disabled=false;historyButton.removeAttribute("aria-disabled");}
   });
   controls.append(historyButton);
   if(['owner','administrator','manager'].includes(currentRole)&&!['completed','cancelled'].includes(order.status)){
