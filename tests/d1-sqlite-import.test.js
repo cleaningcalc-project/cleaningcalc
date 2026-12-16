@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -51,7 +51,9 @@ COMMIT;
       assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM company_memberships").get().count), 2);
       assert.equal(db.prepare("SELECT name FROM companies WHERE id = 'tenant-a'").get().name, "Company; A");
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-      assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM _schema_migrations").get().count), 18);
+      const expected = (await readdir(new URL("../migrations/", import.meta.url))).filter(name => name.endsWith(".sql")).sort();
+      assert.deepEqual(db.prepare("SELECT filename FROM _schema_migrations ORDER BY filename").all().map(row => row.filename), expected);
+      assert.ok(db.prepare("PRAGMA table_info(orders)").all().some(column => column.name === "duration_minutes" && !column.notnull));
     } finally {
       db.close();
     }
