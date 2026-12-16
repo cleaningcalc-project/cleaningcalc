@@ -1031,6 +1031,8 @@ button:disabled,.btn:disabled{
 <small id="addressStatus" role="status"></small></div>
 <div class="field"><label for="orderNotes">Комментарий для исполнителя</label><input id="orderNotes" maxlength="2000" placeholder="Детали и пожелания"></div>
 <div class="field"><label for="orderScheduledAt">Дата и время выполнения</label><input id="orderScheduledAt" type="datetime-local"></div>
+<div class="field"><label for="orderDuration">Длительность уборки, мин</label><input id="orderDuration" type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="Необязательно" aria-describedby="orderEndPreview">
+<output id="orderEndPreview" for="orderScheduledAt orderDuration" style="color:#194671;font-size:14px;font-weight:600"></output></div>
 </div>
 <p id="orderCustomerLabel" class="note">Клиент не выбран. Можно создать заказ без карточки клиента.</p>
 <button class="btn" id="createOrder">Создать заказ из текущего расчёта</button>
@@ -2064,13 +2066,23 @@ function showOrderSource(){
 }
 $('orderSourceReset').onclick=()=>{orderSource=null;syncOrderCustomer();};
 let displayedCustomer=null,addressRequest=0,addressLoading=false;
+function previewOrderEnd(){
+ const date=$('orderScheduledAt'),duration=$('orderDuration');
+ const scheduledAt=date.value?new Date(date.value).getTime()/1000:null;
+ $('orderEndPreview').textContent=!duration.validity.valid?'Укажите от 1 до 1440 минут.':
+  visitEndLabel({scheduledAt,durationMinutes:duration.valueAsNumber},'Окончание выезда в ');
+}
+$('orderScheduledAt').addEventListener('input',previewOrderEnd);
+$('orderDuration').addEventListener('input',previewOrderEnd);
 function orderFields(){
- return {address:$('orderAddress').value,notes:$('orderNotes').value,scheduledAt:$('orderScheduledAt').value};
+ return {address:$('orderAddress').value,notes:$('orderNotes').value,scheduledAt:$('orderScheduledAt').value,durationMinutes:$('orderDuration').value};
 }
 function writeOrderFields(draft={}){
  $('orderAddress').value=draft.address||'';
  $('orderNotes').value=draft.notes||'';
  $('orderScheduledAt').value=draft.scheduledAt||'';
+ $('orderDuration').value=draft.durationMinutes||'';
+ previewOrderEnd();
 }
 function syncAddressButton(){
  addressLoading=false;
@@ -2120,6 +2132,7 @@ $('useCustomerAddress').addEventListener('click',async()=>{
  }finally{if(requestId===addressRequest)syncAddressButton();}
 });
 async function createCloudOrder(){
+ if(!$('orderScheduledAt').reportValidity()||!$('orderDuration').reportValidity())return;
  if(addressLoading){toast('Дождитесь загрузки адреса или введите его вручную.');return;}
  const button=$('createOrder');button.disabled=true;$('orderCreateStatus').textContent='Проверяем расчёт и создаём заказ...';
  addressRequest++;$('addressStatus').textContent='';syncAddressButton();
@@ -2131,7 +2144,7 @@ async function createCloudOrder(){
   const identity=source
    ?{calculation:{savedId:source.id},customerId:source.customerId||null}
    :{calculation:cloudCalculationFingerprint(current),customerId:selectedCustomerId||null};
-  const fingerprint=JSON.stringify({...identity,address:draft.address.trim(),notes:draft.notes.trim(),scheduledAt:draft.scheduledAt||''});
+  const fingerprint=JSON.stringify({...identity,address:draft.address.trim(),notes:draft.notes.trim(),scheduledAt:draft.scheduledAt||'',...(draft.durationMinutes?{durationMinutes:Number(draft.durationMinutes)}:{})});
   let pending=null;
   try{pending=JSON.parse(localStorage.getItem(keyStorage)||'null');}catch{pending=null;}
   if(!pending||pending.fingerprint!==fingerprint||(source&&pending.calculationId!==source.id)||typeof pending.idempotencyKey!=='string'||typeof pending.calculationId!=='string'){
@@ -2141,6 +2154,7 @@ async function createCloudOrder(){
   }
   const submitOrder=checkActiveOrder=>apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
    checkActiveOrder,companyId,customerId:customerId||undefined,calculationId:pending.calculationId,idempotencyKey:pending.idempotencyKey,
+   ...(draft.durationMinutes?{durationMinutes:Number(draft.durationMinutes)}:{}),
    address:draft.address.trim(),notes:draft.notes.trim(),scheduledAt:draft.scheduledAt?Math.floor(new Date(draft.scheduledAt).getTime()/1000):null
   })});
   try{
