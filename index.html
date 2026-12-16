@@ -1818,11 +1818,14 @@ async function createCloudOrder(){
  const keyStorage='ck_pending_order_'+String(currentCompanyId||'');
  try{
   const current=source?null:calc();
-  const fingerprint=JSON.stringify({calculation:source?{savedId:source.id}:cloudCalculationFingerprint(current),customerId:customerId||null,address:$('orderAddress').value.trim(),notes:$('orderNotes').value.trim(),scheduledAt:$('orderScheduledAt').value||''});
+  const identity=source
+   ?{calculation:{savedId:source.id},customerId:source.customerId||null}
+   :{calculation:cloudCalculationFingerprint(current),customerId:selectedCustomerId||null};
+  const fingerprint=JSON.stringify({...identity,address:draft.address.trim(),notes:draft.notes.trim(),scheduledAt:draft.scheduledAt||''});
   let pending=null;
   try{pending=JSON.parse(localStorage.getItem(keyStorage)||'null');}catch{pending=null;}
-  if(!pending||pending.fingerprint!==fingerprint||typeof pending.idempotencyKey!=='string'||typeof pending.calculationId!=='string'){
-   const calculationId=source?source.id:savedCalculationId&&savedCalculationFingerprint===cloudCalculationFingerprint(current)?savedCalculationId:await saveCloudCalculation(current);
+  if(!pending||pending.fingerprint!==fingerprint||(source&&pending.calculationId!==source.id)||typeof pending.idempotencyKey!=='string'||typeof pending.calculationId!=='string'){
+   const calculationId=source?source.id:(savedCalculationId&&savedCalculationFingerprint===identity.calculation?savedCalculationId:await saveCloudCalculation(current));
    pending={fingerprint,calculationId,idempotencyKey:crypto.randomUUID()};
    localStorage.setItem(keyStorage,JSON.stringify(pending));
   }
