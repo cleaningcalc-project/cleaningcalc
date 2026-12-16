@@ -1861,7 +1861,7 @@ function renderOrderCalendar(orders){
  time.textContent+=visitEndLabel(o);
  const name=document.createElement('small');name.style.display='block';name.textContent=o.customerName||'Без клиента';
  const status=document.createElement('small');status.style.display='block';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');item.append(time,name,status);cell.append(item);});box.append(cell);}
- if(!scheduled.length){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
+ if(!scheduled.length&&dispatchDayIndex===''){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
 }
 function visitEndLabel(order,prefix=' – '){
  if(!order.scheduledAt||!order.durationMinutes)return '';
