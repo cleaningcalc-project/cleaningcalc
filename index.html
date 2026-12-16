@@ -1035,6 +1035,10 @@ button:disabled,.btn:disabled{
 <div class="card">
 <h2>Календарь заказов</h2>
 <p class="sub">Запланированные работы на неделю. Время показано по часовому поясу вашего устройства.</p>
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
+ <select id="weekWorker" aria-label="Исполнитель в календаре" hidden style="max-width:100%;width:260px;padding:10px;font-size:16px;border:1px solid #bfd2eb;border-radius:10px;background:white;color:#19375b"></select>
+ <strong id="weekLoad" aria-live="polite" style="color:#24496e;font-size:14px;line-height:1.55"></strong>
+</div>
 <div class="calendar-nav">
  <button class="btn ghost" type="button" id="calendarPrev">← Предыдущая</button><strong id="calendarWeekLabel" aria-live="polite"></strong>
  <div class="calendar-nav-actions"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext">Следующая →</button></div>
@@ -1495,6 +1499,12 @@ function orderPageUrl(){
 }
 async function loadOrderWeek(){
  const requestId=++weekRequest;
+ const scope=JSON.stringify([currentCompanyId,currentRole]);
+ const picker=$('weekWorker');
+ if(picker.dataset.scope!==scope){picker.replaceChildren();picker.dataset.scope=scope;}
+ picker.hidden=true;
+ picker.onchange=null;
+ $('weekLoad').textContent='';
  if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
  const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+7);
  const from=Math.floor(start.getTime()/1000),to=Math.floor(end.getTime()/1000);
@@ -1514,7 +1524,8 @@ async function loadOrderWeek(){
    if(cursor&&seen.has(cursor))throw new Error('Не удалось получить следующую страницу');
    seen.add(cursor);
   }while(cursor);
-  renderOrderCalendar([...week.values()]);
+  if(scope!==JSON.stringify([currentCompanyId,currentRole]))return;
+  showWeekWorkload([...week.values()],picker,requestId,scope);
  }catch(error){
   if(requestId!==weekRequest)return;
   $('calendarWeekLabel').textContent='Не удалось загрузить неделю';
@@ -1694,6 +1705,39 @@ function openVisit(order,trigger){
  $('visitPanel').scrollIntoView({block:'start'});
 }
 const visitPlural=new Intl.PluralRules('ru');
+function showWeekWorkload(orders,picker,requestId,scope){
+ const manage=['owner','administrator','manager'].includes(currentRole);
+ const previous=picker.value;
+ picker.replaceChildren(new Option('Все исполнители',''),new Option('Без исполнителя','unassigned'));
+ if(manage){
+  const names=new Map(cloudExecutors.map(p=>[p.userId,p.fullName||p.email]));
+  for(const o of orders){
+   if(o.assignedTo&&!names.has(o.assignedTo))names.set(o.assignedTo,o.executorName||'Прежний исполнитель');
+  }
+  for(const [id,name] of [...names].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'ru'))){
+   picker.add(new Option(name,'worker:'+id));
+  }
+  picker.value=previous;
+  if(picker.selectedIndex<0)picker.selectedIndex=0;
+  picker.hidden=false;
+ }
+ function refresh(){
+  if(requestId!==weekRequest||scope!==JSON.stringify([currentCompanyId,currentRole]))return;
+  closeVisit(false);
+  const key=manage?picker.value:'';
+  const visible=orders.filter(o=>!key||(key==='unassigned'?!o.assignedTo:key==='worker:'+o.assignedTo));
+  const visits=visible.filter(o=>o.scheduledAt&&o.status!=='cancelled');
+  const minutes=visits.reduce((total,o)=>total+Number(o.durationMinutes||0),0);
+  const missing=visits.filter(o=>!o.durationMinutes).length;
+  const parts=['Выездов без учёта отмен: '+visits.length];
+  if(minutes)parts.push('По плану: '+Math.floor(minutes/60)+' ч '+minutes%60+' мин');
+  if(missing)parts.push('Без длительности: '+missing);
+  $('weekLoad').textContent=parts.join(' · ');
+  renderOrderCalendar(visible);
+ }
+ picker.onchange=refresh;
+ refresh();
+}
 function renderOrderCalendar(orders){
  const box=$('ordersCalendar');if(!box)return;if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
  const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+6);
