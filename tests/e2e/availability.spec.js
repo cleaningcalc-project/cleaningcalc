@@ -25,6 +25,15 @@ for(const width of [320,390,1440]){
     json.orders=[base];
     if(params.has("scheduledFrom")){
      json.orders=[];
+     const buffer=start-86400-Number(params.get("scheduledFrom"));
+     if([900,1800].includes(buffer)&&Number(params.get("scheduledTo"))===start+5400+buffer){
+      const other={...base,status:"assigned"};
+      json.orders=[
+       {...other,id:"long",assignedTo:"1",scheduledAt:start-86400-900,durationMinutes:1440},
+       {...other,id:"after",assignedTo:"2",scheduledAt:start+5400+900},
+       {...other,id:"cancelled",assignedTo:"3",scheduledAt:start+5400,status:"cancelled"}
+      ];
+     }
      if(Number(params.get("scheduledFrom"))===start-86400){
       const other={...base,status:"assigned"};
       if(!params.has("cursor")){
@@ -49,6 +58,21 @@ for(const width of [320,390,1440]){
   await expect(result).toContainText("предыдущего выезда: Вера");
   await result.getByRole("button",{name:"Выбрать · Анна"}).click();
   await expect(card.getByLabel("Назначить исполнителя")).toHaveValue("1");
+  const buffer=card.getByLabel("На дорогу, мин");
+  await buffer.fill("30");
+  await lookup.click();
+  await expect(result).toContainText("1 из 3");
+  await expect(result).toContainText("до выезда 15 мин");
+  await expect(result).toContainText("после выезда 15 мин");
+  await expect(result.getByRole("button",{name:"Выбрать · Вера"})).toBeVisible();
+  await buffer.fill("15");
+  await expect(result).toBeEmpty();
+  await lookup.click();
+  await expect(result).toContainText("3 из 3");
+  await buffer.fill("-1");
+  await lookup.click();
+  await expect(result).toContainText("от 0 до 1440");
+  await buffer.fill("");
   await card.locator(".visitDuration").fill("60");
   await lookup.click();
   await expect(result).toContainText("Сначала сохраните");
