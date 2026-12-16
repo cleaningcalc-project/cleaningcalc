@@ -138,6 +138,10 @@ export async function onRequestPost({ request, env }) {
   }
   const address = cleanText(body.address, MAX_ADDRESS);
   const notes = cleanText(body.notes, MAX_NOTES);
+  const durationMinutes = body.durationMinutes ?? null;
+  if (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440)) {
+    return json({ error: "invalid_duration" }, 400);
+  }
   const scheduledAt = body.scheduledAt == null || body.scheduledAt === "" ? null : Number(body.scheduledAt);
   if (address === undefined || notes === undefined) return json({ error: "invalid_order" }, 400);
   if (scheduledAt !== null && (!Number.isSafeInteger(scheduledAt) || scheduledAt < 0 || scheduledAt > MAX_SCHEDULE_TIMESTAMP)) return json({ error: "invalid_schedule" }, 400);
@@ -165,12 +169,12 @@ export async function onRequestPost({ request, env }) {
   // has since reached its quota or expired. This read is tenant-scoped and the
   // payload comparison below prevents a key from being reused for another order.
   const prior = await env.DB.prepare(
-    "SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1"
+    "SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1"
   ).bind(companyId, idempotencyKey).first();
   if (prior) {
     const sameRequest = prior.customerId === customerId &&
       prior.calculationId === calculationId && prior.createdBy === auth.user.id &&
-      prior.scheduledAt === scheduledAt && prior.address === address &&
+      prior.scheduledAt === scheduledAt && (prior.durationMinutes ?? null) === durationMinutes && prior.address === address &&
       prior.notes === notes && Number(prior.priceAmount) === priceAmount;
     if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
     return json({ ok: true, order: { id: prior.id, status: prior.status }, replayed: true }, 200);
@@ -190,8 +194,8 @@ export async function onRequestPost({ request, env }) {
     env.DB.prepare(
       `INSERT INTO orders
         (id, company_id, customer_id, calculation_id, created_by, status,
-         scheduled_at, address, notes, price_amount, idempotency_key)
-       SELECT ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?
+         scheduled_at, address, notes, price_amount, idempotency_key, duration_minutes)
+       SELECT ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?
         WHERE (
           NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = ?)
           OR EXISTS (
@@ -232,9 +236,9 @@ export async function onRequestPost({ request, env }) {
         ))
        ${duplicateGuard}
        ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : [])),
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, durationMinutes, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : [])),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
-    env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
+    env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
       .bind(companyId, idempotencyKey, auth.user.id),
   ];
   const results = await env.DB.batch(statements);
@@ -262,7 +266,7 @@ export async function onRequestPost({ request, env }) {
   }
   const sameRequest = existing.customerId === customerId &&
     existing.calculationId === calculationId && existing.createdBy === auth.user.id &&
-    existing.scheduledAt === scheduledAt && existing.address === address &&
+    existing.scheduledAt === scheduledAt && (existing.durationMinutes ?? null) === durationMinutes && existing.address === address &&
     existing.notes === notes && Number(existing.priceAmount) === priceAmount;
   if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
   const replayed = Number(results?.[0]?.meta?.changes || 0) !== 1;
