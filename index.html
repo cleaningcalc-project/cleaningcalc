@@ -1400,10 +1400,18 @@ async function loadCloudCustomers(query=''){
  if(requestId!==customerSearchRequest)return;
  cloudCustomers=data.customers||[];renderCustomers();
 }
+const customerDrafts=new WeakMap();
 function renderCustomers(){
- const box=$('customerList');if(!box)return;box.innerHTML='';
+ const box=$('customerList');if(!box)return;
+ const drafts=new Map();
+ for(const row of box.children){
+  const draft=customerDrafts.get(row);
+  if(draft&&draft.company===currentCompanyId&&draft.user===currentUser&&draft.role===currentRole)drafts.set(draft.id,row);
+ }
+ box.innerHTML='';
  if(!cloudCustomers.length){box.innerHTML='<div class="empty">Клиентов пока нет. Добавьте первую карточку выше.</div>';return;}
  cloudCustomers.forEach(customer=>{
+  if(drafts.has(customer.id)){box.append(drafts.get(customer.id));return;}
   const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
   const details=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('small');
   name.textContent=customer.name||'Без имени';meta.textContent=[customer.phone,customer.city,'Расчётов: '+(customer.calculationsCount||0)].filter(Boolean).join(' · ');details.append(name,meta);row.append(details);
@@ -1441,7 +1449,11 @@ function renderCustomers(){
    const controls=document.createElement('div');controls.className='customer-edit-actions';
    const save=document.createElement('button');save.type='submit';save.textContent='Сохранить';
    const cancel=document.createElement('button');cancel.type='button';cancel.className='customer-edit-cancel';cancel.textContent='Отмена';
-   cancel.addEventListener('click',renderCustomers);
+   customerDrafts.set(row,{id:customer.id,company:currentCompanyId,user:currentUser,role:currentRole});
+   cancel.addEventListener('click',()=>{
+    customerDrafts.delete(row);
+    renderCustomers();
+   });
    controls.append(save,cancel);form.append(status,controls);
    form.addEventListener('submit',async event=>{
     event.preventDefault();
@@ -1453,8 +1465,9 @@ function renderCustomers(){
     save.disabled=true;cancel.disabled=true;status.textContent='Сохраняем изменения...';
     try{
      await apiRequest('/api/customers',{method:'PUT',body:JSON.stringify({companyId:currentCompanyId,customerId:customer.id,...profile})});
+     customerDrafts.delete(row);
      await loadCloudCustomers($('customerSearch').value);toast('Карточка клиента обновлена');
-    }catch(error){status.textContent='Не удалось сохранить: '+error.message;save.disabled=false;cancel.disabled=false;}
+    }catch(error){if(!customerDrafts.has(row)){Object.assign(customer,profile);renderCustomers();toast('Изменения сохранены. Не удалось обновить список');return;}status.textContent='Не удалось сохранить: '+error.message;save.disabled=false;cancel.disabled=false;}
    });
    row.append(form);inputs.name.focus();
   });

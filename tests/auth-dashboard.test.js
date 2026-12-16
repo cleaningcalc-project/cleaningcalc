@@ -408,7 +408,7 @@ test("customer editing uses an inline mobile-friendly form instead of browser pr
   assert.ok(renderer.includes("customer-edit-form"));
   assert.ok(renderer.includes("customer-edit-actions"));
   assert.ok(renderer.includes("await apiRequest('/api/customers',{method:'PUT'"));
-  assert.ok(renderer.includes("cancel.addEventListener('click',renderCustomers)"));
+  assert.ok(/cancel\.addEventListener\('click',\(\)=>\{\s*customerDrafts\.delete\(row\);\s*renderCustomers\(\);/.test(renderer));
   assert.ok(!renderer.includes("prompt("));
   assert.ok(appHtml.includes("#customers .customer-edit-form{display:grid"));
   assert.ok(appHtml.includes("@media(max-width:600px){#customers .customer-edit-form{grid-template-columns:1fr}"));
