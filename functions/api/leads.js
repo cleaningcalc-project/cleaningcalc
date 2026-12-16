@@ -1,4 +1,5 @@
 import {json,getSession,readJson,sameOrigin,rateLimit} from "./_lib/auth.js";
+import {notifyOwners,mailReady} from "./_lib/lead-mail.js";
 import {leadMode} from "./_lib/lead-mode.js";
 
 const permitted = `EXISTS (SELECT 1 FROM company_memberships m WHERE m.user_id=?
@@ -9,7 +10,7 @@ const invalid=()=>json({error:"invalid_lead"},400);
 const changed=()=>json({error:"refresh_estimate"},409);
 const services=["windows","fridge","oven","balcony","ironing","supplies"];
 
-export async function onRequestPost({request,env}){
+export async function onRequestPost({request,env,waitUntil}){
  if(!sameOrigin(request))return json({error:"invalid_origin"},403);
  const db=env.DB,key=request.headers.get("X-Calculator-Key");
  if(!leadMode(request,env)||!key||!/^[A-Za-z0-9_-]{43}$/.test(key))return json({error:"unavailable"},404);
@@ -28,9 +29,11 @@ export async function onRequestPost({request,env}){
   FROM company_calculators p JOIN company_settings s ON s.company_id=p.company_id WHERE p.public_key=?`).bind(key).first();
  if(!row)return json({error:"unavailable"},404);
  const details=JSON.stringify({type,area,rooms,baths,windowsCount,extraKeys});
- const existing=await db.prepare("SELECT contact_name,phone,details,amount FROM calculator_leads WHERE company_id=? AND request_id=?")
+ const previous=()=>db.prepare("SELECT contact_name,phone,details,amount FROM calculator_leads WHERE company_id=? AND request_id=?")
   .bind(row.cid,body.requestId).first();
- if(existing)return existing.contact_name===name&&existing.phone===phone&&existing.details===details&&existing.amount===amount?json({accepted:true}):changed();
+ const existing=await previous();
+ const replay=existing=>existing.contact_name===name&&existing.phone===phone&&existing.details===details&&existing.amount===amount?json({accepted:true}):changed();
+ if(existing)return replay(existing);
  let total;
  try{
   const rate=JSON.parse(row.rates)[type],extras=JSON.parse(row.extras);
@@ -46,11 +49,17 @@ export async function onRequestPost({request,env}){
  const saved=await db.prepare(`INSERT INTO calculator_leads(company_id,request_id,contact_name,phone,details,amount)
  SELECT p.company_id,?,?,?,?,? FROM company_calculators p JOIN company_settings s ON s.company_id=p.company_id
  WHERE p.company_id=? AND p.public_key=? AND s.rates_json=? AND s.extras_json=?
- ON CONFLICT(company_id,request_id) DO UPDATE SET request_id=excluded.request_id
- WHERE calculator_leads.contact_name=excluded.contact_name AND calculator_leads.phone=excluded.phone
- AND calculator_leads.details=excluded.details AND calculator_leads.amount=excluded.amount RETURNING id`)
+ ON CONFLICT(company_id,request_id) DO NOTHING RETURNING id`)
  .bind(body.requestId,name,phone,details,total,row.cid,key,row.rates,row.extras).first();
- return saved?json({accepted:true}):changed();
+ if(!saved){
+  const concurrent=await previous();
+  return concurrent?replay(concurrent):changed();
+ }
+ if(mailReady(request,env)){
+  const notification=notifyOwners(request,env,row.cid,saved.id).catch(()=>console.error("Lead notification failed"));
+  if(waitUntil)waitUntil(notification);else await notification;
+ }
+ return json({accepted:true});
 }
 
 async function inbox({request,env},write){

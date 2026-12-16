@@ -816,7 +816,7 @@ button:disabled,.btn:disabled{
 #visitClose{width:auto;margin:0 0 12px;min-height:44px}
 </style>
 <style>
-#publicCalc[hidden],#calcLinkTools[hidden]{display:none!important}
+#mailCard[hidden],#publicCalc[hidden],#calcLinkTools[hidden]{display:none!important}
 #calcLink{box-sizing:border-box;width:100%;min-width:0;padding:12px;border:1px solid #9db8db;border-radius:12px;font-size:16px}
 #publicCalc .btn{max-width:100%;white-space:normal;text-align:center;text-decoration:none}
 </style>
@@ -1079,6 +1079,12 @@ button:disabled,.btn:disabled{
 <button class="btn" id="saveSettings">Сохранить настройки</button>
 <p id="settingsStatus" class="success" aria-live="polite"></p>
 </div>
+<section class="card" id="mailCard" hidden>
+<h2>Уведомления о заявках</h2>
+<p class="sub">Получайте письма на подтверждённую почту владельца. Контакты клиента остаются в кабинете. За 15 минут приходит не более шести писем.</p>
+<p role="status" id="mailStatus"></p>
+<button type="button" class="btn secondary" id="mailToggle" disabled>Настроить уведомления</button>
+</section>
 <details class="card" id="publicCalc" hidden>
 <summary style="cursor:pointer;font-size:19px;font-weight:700;color:#153e7e">Калькулятор для клиентов</summary>
 <p class="sub">Отправьте ссылку клиенту или разместите её на сайте. По ссылке будут видны название, город, телефон и сохранённые цены компании. При следующем открытии клиент увидит обновлённые данные.</p>
@@ -2693,6 +2699,55 @@ function subscriptionDate(value){
  const date=new Date(Number(value)*1000);
  return Number.isNaN(date.getTime())?'—':date.toLocaleDateString('ru-RU');
 }
+let mailVersion=0,mailEnabled=false;
+async function syncMail(change=false){
+ const version=++mailVersion,company=currentCompanyId,user=currentUser;
+ const valid=()=>version===mailVersion&&cloudMode&&user===currentUser&&company===currentCompanyId&&currentRole==='owner';
+ if(!valid())return;
+ const button=$('mailToggle'),status=$('mailStatus');
+ button.disabled=true;status.textContent=change?'Сохраняем…':'Загружаем настройки…';
+ const path='/api/lead-mail?companyId='+encodeURIComponent(company);
+ try{
+  const result=change?await apiRequest(path,{method:'PUT',body:JSON.stringify({enabled:!mailEnabled})}):await readCloudState(path);
+  if(!valid())return;
+  if(typeof result.enabled!=='boolean'||typeof result.ready!=='boolean')throw Error();
+  mailEnabled=result.enabled;
+  status.textContent=result.ready?(mailEnabled?'Письма включены.':'Письма отключены.'):
+   'Почтовая отправка недоступна. Новые заявки видны в разделе «Клиенты».';
+  button.textContent=mailEnabled?'Отключить письма':'Включить письма';
+  button.onclick=()=>syncMail(true);
+  button.disabled=!result.ready&&!mailEnabled;
+ }catch{
+  if(!valid())return;
+  status.textContent='Не удалось проверить настройки уведомлений.';
+  button.textContent='Обновить настройки';button.disabled=false;
+  button.onclick=()=>syncMail();
+ }
+}
+function periodReminder(box,plan){
+ const trial=plan.status==='trialing';
+ const end=Number(trial?plan.trialEndsAt:plan.periodEndsAt)*1000;
+ if(!Number.isFinite(end)||end<=0||!Number.isFinite(new Date(end).getTime()))return;
+ const remaining=end-Date.now(),days=Math.ceil(remaining/86400000);
+ const title=trial?'Пробный период':'Расчётный период';
+ const note=document.createElement('div');note.className='notice';
+ note.style.cssText='display:grid;gap:10px;justify-items:start;overflow-wrap:anywhere';
+ const date=new Date(end).toLocaleString('ru-RU',{dateStyle:'long',timeStyle:'short'});
+ note.textContent=remaining<=0?title+' завершился '+date+'.':title+' до '+date+'. Осталось дней: '+days+'.';
+ if(remaining>0&&['active','trialing','past_due','canceled'].includes(plan.status)){
+  const when=remaining>3*86400000?end-3*86400000:remaining>86400000?end-86400000:end;
+  const stamp=ms=>new Date(ms).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CleaningCalc//Billing//RU','BEGIN:VEVENT',
+   'UID:'+encodeURIComponent(currentCompanyId)+'-'+end+'@cleaningcalc','DTSTAMP:'+stamp(Date.now()),
+   'DTSTART:'+stamp(when),'DURATION:PT15M','SUMMARY:КлинингКальк — проверить тариф',
+   'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:Проверить тариф','END:VALARM','END:VEVENT','END:VCALENDAR'];
+  const link=document.createElement('a');link.download='cleaningcalc-plan.ics';
+  link.href='data:text/calendar;charset=utf-8,'+encodeURIComponent(lines.join('\r\n')+'\r\n');
+  link.textContent='Напоминание в календарь на '+new Date(when).toLocaleDateString('ru-RU');
+  note.append(link);
+ }
+ box.append(note);
+}
 let billingRevision=0;
 let planComparison={};
 function updatePlanComparison(){
@@ -2791,17 +2846,18 @@ async function loadCloudSubscription(){
    return;
   }
   const plan=data.subscription,usage=data.usage;
+  periodReminder(box,plan);
   const seatLimit=plan.maxActiveSeats==null?'Без лимита':String(plan.maxActiveSeats);
   const orderLimit=plan.maxOrdersPerPeriod==null?'Без лимита':String(plan.maxOrdersPerPeriod);
   addMetric('Тариф',plan.planName||plan.planCode,'Код тарифа: '+plan.planCode);
-  addMetric('Статус подписки',subscriptionStatusLabel(plan.status),'Период до '+subscriptionDate(plan.periodEndsAt??plan.trialEndsAt));
+  addMetric('Статус подписки',subscriptionStatusLabel(plan.status),'Период до '+subscriptionDate(plan.status==='trialing'?plan.trialEndsAt:plan.periodEndsAt));
   addMetric('Сотрудники',usage.seatsReserved+' / '+seatLimit,'Занято мест: '+usage.activeSeats+' активных, '+usage.pendingInvitations+' приглашений');
   addUsageMeter(box,usage.seatsReserved,plan.maxActiveSeats,'seats');
   addMetric('Заказы',usage.ordersInPeriod+' / '+orderLimit,'Заказы за расчётный период');
   addUsageMeter(box,usage.ordersInPeriod,plan.maxOrdersPerPeriod,'orders');
   const price=plan.priceMonthlyRub==null?'Стоимость уточняется':Number(plan.priceMonthlyRub).toLocaleString('ru-RU')+' ₽ / месяц';
   addMetric('Стоимость',price,plan.priceYearlyRub==null?'Годовая цена не назначена':Number(plan.priceYearlyRub).toLocaleString('ru-RU')+' ₽ / год');
-  if(plan.cancelAtPeriodEnd){
+  if(plan.cancelAtPeriodEnd&&Number(plan.periodEndsAt)*1000>Date.now()){
    const note=document.createElement('div');note.className='notice';note.textContent='Подписка отменена и останется доступной до окончания оплаченного периода.';box.append(note);
   }
  }catch(error){
@@ -3140,7 +3196,9 @@ planComparison={};
 $('billingCard').style.display='none';
 if(['owner','administrator'].includes(currentRole)){ await Promise.all([loadCloudTeam(),loadCloudSubscription(),loadCloudPlanCatalog(),loadCloudSubscriptionEvents()]); }
 const requestedPage = new URLSearchParams(window.location.search).get('page');
-if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
+if(requestedPage==='customers' && canPrepareReminders() && new URLSearchParams(location.search).get('companyId')===currentCompanyId){
+ showPage('customers');
+}else if(requestedPage==='cabinet' && ['owner','administrator'].includes(currentRole)){
 showPage('cabinet');
 }else if(currentRole==='executor'){
 showPage('orders');
@@ -3190,6 +3248,8 @@ if(!canCalculate && $('customers').classList.contains('active'))showPage('calcul
 $('saveSettings').style.display=canManage?'':'none';
 $('teamCard').style.display=cloudMode&&canManage?'':'none';
 $('publicCalc').hidden=!(cloudMode&&currentRole==='owner');
+$('mailCard').hidden=$('publicCalc').hidden;
+if(!$('mailCard').hidden&&!$('mailStatus').textContent)syncMail();
 $('save').style.display=canCalculate?'':'none';
 const historyTab=document.querySelector('[data-page="history"]');
 if(historyTab)historyTab.style.display=canCalculate?'':'none';
