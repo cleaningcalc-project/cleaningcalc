@@ -23,7 +23,10 @@ for(const width of [320,390,1440]){
    }
    if(path==="/api/orders"){
     json.orders=[];
-    if(req.method()==="POST")orders.push(req.postDataJSON());
+    if(req.method()==="POST"){
+     orders.push(req.postDataJSON());
+     if(orders.length===1)return route.fulfill({status:503,json:{error:"temporary"}});
+    }
    }
    return route.fulfill({json});
   });
@@ -45,8 +48,13 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#orderAddress")).toHaveValue("Тестовый адрес");
   expect(orders).toHaveLength(0);
   await page.locator("#createOrder").click();
+  await expect(page.locator("#orderCreateStatus")).toContainText("Не удалось создать заказ");
+  await expect(page.locator("#orderAddress")).toHaveValue("Тестовый адрес");
+  await page.locator("#createOrder").click();
   await expect(page.locator("#orderCreateStatus")).toContainText("Заказ создан");
-  expect(orders).toHaveLength(1);
+  expect(orders).toHaveLength(2);
+  expect(orders[0].idempotencyKey).toBeTruthy();
+  expect(orders[1]).toEqual(orders[0]);
   expect(orders[0]).toMatchObject({calculationId:"saved",customerId:"customer-one",address:"Тестовый адрес"});
   expect(recalculated).toBe(0);
  });
