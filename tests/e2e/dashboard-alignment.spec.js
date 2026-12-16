@@ -1,7 +1,7 @@
 import {test,expect} from "@playwright/test";
 import {readFileSync} from "node:fs";
 const html=readFileSync(new URL("../../index.html",import.meta.url),"utf8");
-for(const width of [320,390,430,768,1440]){
+for(const width of [320,375,393,430,768,1440]){
  test("Aligned dashboard controls and readable subscription at "+width,async({page})=>{
   await page.setViewportSize({width,height:844});
   await page.route("**/*",route=>{
@@ -25,6 +25,8 @@ for(const width of [320,390,430,768,1440]){
     const rect=node.getBoundingClientRect();
     return {left:rect.left,top:rect.top,height:rect.height,width:rect.width,right:rect.right};
    })));
+  const clipped=await page.locator("#cabinet .grid2 label").evaluateAll(labels=>labels.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent));
+  expect(clipped).toEqual([]);
   expect(controls.flat()).toHaveLength(15);
   for(const rows of controls){
    for(const [i,field] of rows.entries()){
