@@ -44,5 +44,29 @@ for(const width of [320,375,393,430,768,1440]){
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   expect(await page.locator(".step-heading .section-title").first().evaluate(el=>getComputedStyle(el,"::before").content)).toBe("none");
   expect(await page.locator("#cabinet .card h2").first().evaluate(el=>getComputedStyle(el).color)).toBe("rgb(20, 43, 77)");
+  if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
+  await page.locator("#ordersTab").click();
+  await expect(page.locator("#weekWorker")).toBeVisible();
+  const nav=page.locator(".calendar-nav button");
+  const boxes=await nav.evaluateAll(nodes=>nodes.map(el=>{
+   const r=el.getBoundingClientRect();
+   return {y:r.y,w:r.width,h:r.height,overflow:el.scrollWidth-el.clientWidth};
+  }));
+  expect(boxes).toHaveLength(3);
+  for(const b of boxes){
+   expect(b.y).toBe(boxes[0].y);
+   expect(Math.abs(b.w-boxes[0].w)).toBeLessThan(1);
+   expect(b.h).toBe(48);
+   expect(b.overflow).toBeLessThanOrEqual(1);
+  }
+  const filters=await page.locator(".calendar-filters select").evaluateAll(nodes=>nodes.map(el=>[el.offsetWidth,el.offsetHeight]));
+  expect(filters[0]).toEqual(filters[1]);
+  expect(filters[0][1]).toBe(48);
+  const label=page.locator("#calendarWeekLabel");
+  const initial=await label.innerText();
+  await page.locator("#calendarNext").click();
+  await expect(label).not.toHaveText(initial);
+  await page.locator("#calendarPrev").click();
+  await expect(label).toHaveText(initial);
  });
 }

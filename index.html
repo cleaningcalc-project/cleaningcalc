@@ -866,6 +866,34 @@ button:disabled,.btn:disabled{
  #cabinet .extra-fields,.calc-section .grid2{grid-template-columns:minmax(0,1fr)}
 }
 </style>
+<style>
+@media screen{
+ #orders .calendar-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0;align-items:center}
+ #orders .calendar-filters select{
+  appearance:none;-webkit-appearance:none;box-sizing:border-box;width:100%;min-width:0;height:48px;
+  padding:0 36px 0 12px;font-size:16px;border:1px solid #dbe5f2;border-radius:12px;color:#19375b;
+  background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%23294369' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") right 13px center no-repeat
+ }
+ #orders #weekWorker[hidden]+#dispatchDay{grid-column:1/-1}
+ #orders #printWeek{margin:0;width:100%;min-height:48px}
+ #orders .calendar-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ #orders .calendar-nav-actions{display:contents}
+ #orders #calendarWeekLabel{grid-column:1/-1;grid-row:1;text-align:center;line-height:1.4;margin-bottom:4px;text-wrap:balance}
+ #orders .calendar-nav button.btn{display:flex;justify-content:center;align-items:center;gap:5px;width:100%;min-width:0;min-height:48px;margin:0;padding:8px 2px;font-size:14px;line-height:1.25;white-space:nowrap;letter-spacing:normal}
+ #orders .calendar-nav .week-short{display:none}
+}
+@media screen and (max-width:640px){
+ #orders .calendar-filters{grid-template-columns:minmax(0,1fr)}
+ #orders .calendar-nav{gap:6px}
+ #orders .calendar-nav .week-long{display:none}
+ #orders .calendar-nav .week-short{display:inline}
+ #orders .calendar-nav button.btn{font-size:13px;gap:4px}
+}
+@media screen and (max-width:359px){
+ #orders .calendar-nav .week-short{display:none}
+ #orders .calendar-nav button.btn span[aria-hidden]{font-size:20px}
+}
+</style>
 </head>
 <body>
 <section id="dispatchSheet" aria-label="План выездов"></section>
@@ -1130,15 +1158,15 @@ button:disabled,.btn:disabled{
  <div class="list" id="reminderList"></div>
 </details>
 <p class="sub">Запланированные работы на неделю. Время показано по часовому поясу вашего устройства.</p>
-<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0">
- <select id="weekWorker" aria-label="Исполнитель в календаре" hidden style="max-width:100%;width:260px;padding:10px;font-size:16px;border:1px solid #bfd2eb;border-radius:10px;background:white;color:#19375b"></select>
- <select id="dispatchDay" aria-label="День выезда" disabled style="max-width:100%;width:250px;padding:10px;font-size:16px;border:1px solid #bfd2eb;border-radius:10px;background:white;color:#19375b"><option value="">Вся неделя</option></select>
+<div class="calendar-filters">
+ <select id="weekWorker" aria-label="Исполнитель в календаре" hidden></select>
+ <select id="dispatchDay" aria-label="День выезда" disabled><option value="">Вся неделя</option></select>
  <button type="button" class="btn ghost" id="printWeek" disabled>Распечатать план недели</button>
  <strong id="weekLoad" aria-live="polite" style="color:#24496e;font-size:14px;line-height:1.55"></strong>
 </div>
 <div class="calendar-nav">
- <button class="btn ghost" type="button" id="calendarPrev">← Предыдущая</button><strong id="calendarWeekLabel" aria-live="polite"></strong>
- <div class="calendar-nav-actions"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext">Следующая →</button></div>
+ <button class="btn ghost" type="button" id="calendarPrev" aria-label="Предыдущая неделя"><span aria-hidden="true">←</span><span class="week-long">Предыдущая</span><span class="week-short">Назад</span></button><strong id="calendarWeekLabel" aria-live="polite"></strong>
+ <div class="calendar-nav-actions"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext" aria-label="Следующая неделя"><span class="week-long">Следующая</span><span class="week-short">Далее</span><span aria-hidden="true">→</span></button></div>
 </div><div id="ordersCalendar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 <section id="visitPanel" aria-label="Заказ из календаря" hidden>
 <button type="button" class="btn secondary" id="visitClose">Вернуться к календарю</button>
