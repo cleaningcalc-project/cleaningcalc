@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
@@ -165,4 +166,50 @@ test("production server startup fails before listening without trusted canonical
   assert.throws(() => startServer({
     env: { NODE_ENV: "production", HOST: "127.0.0.1", PORT: "0" },
   }), /canonical HTTPS/);
+});
+
+
+test("Node runtime drains active HTTP requests once on SIGTERM or SIGINT", async () => {
+  const { installGracefulShutdown } = await import("../server/http-server.js");
+  const processRef = new EventEmitter();
+  const state = { closeCalls: 0, idleCalls: 0, forceCalls: 0, closeCallback: null };
+  const server = {
+    close(callback) { state.closeCalls += 1; state.closeCallback = callback; },
+    closeIdleConnections() { state.idleCalls += 1; },
+    closeAllConnections() { state.forceCalls += 1; },
+  };
+  const cleanup = installGracefulShutdown(server, { processRef, timeoutMs: 1000 });
+
+  processRef.emit("SIGTERM");
+  processRef.emit("SIGINT");
+  assert.equal(state.closeCalls, 1, "repeated shutdown signals must not start a second close");
+  assert.equal(state.idleCalls, 1, "idle keep-alive connections should close immediately");
+  assert.equal(state.forceCalls, 0, "active connections should initially be allowed to drain");
+
+  state.closeCallback();
+  assert.equal(processRef.exitCode, 0);
+  cleanup();
+  assert.equal(processRef.listenerCount("SIGTERM"), 0);
+  assert.equal(processRef.listenerCount("SIGINT"), 0);
+});
+
+test("Node runtime force-closes remaining connections after the graceful shutdown deadline", async () => {
+  const { installGracefulShutdown } = await import("../server/http-server.js");
+  const processRef = new EventEmitter();
+  let closeCallback;
+  let forceCalls = 0;
+  const server = {
+    close(callback) { closeCallback = callback; },
+    closeIdleConnections() {},
+    closeAllConnections() { forceCalls += 1; },
+  };
+  const cleanup = installGracefulShutdown(server, { processRef, timeoutMs: 10 });
+
+  processRef.emit("SIGTERM");
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(forceCalls, 1, "remaining sockets should be closed at the configured deadline");
+
+  closeCallback();
+  assert.equal(processRef.exitCode, 1, "forced shutdown should be observable to the service manager");
+  cleanup();
 });
