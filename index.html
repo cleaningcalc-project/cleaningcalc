@@ -776,6 +776,15 @@ button:disabled,.btn:disabled{
 #quoteDialog [hidden]{display:none}
 #quoteDialog #quoteFeedback{color:#124fa5;font-weight:650}
 @media print{#quoteDialog{display:none!important}}
+#quoteFilters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+#quoteFilters label{flex:1 1 155px;min-width:0;font-size:14px;color:#294369;font-weight:700}
+#quoteFilters label:first-child{flex-grow:2}
+#quoteFilters input,#quoteFilters select,#quoteFilters button{width:100%;margin:6px 0 0;min-height:44px;background:#f6f9ff;border:1px solid #b1c8e6;border-radius:10px;padding:10px;color:#173c73;font-size:16px}
+#quoteFilters button{width:auto;cursor:pointer}
+#quoteLinksCard [hidden]{display:none!important}
+#quoteLinksList .record>div{min-width:0;overflow-wrap:anywhere;flex:1 1 230px}
+#quoteLinksList small{display:block;color:#405779;line-height:1.55}
+#quoteCount{font-size:14px;color:#294369}
 </style>
 </head>
 <body>
@@ -1059,6 +1068,12 @@ button:disabled,.btn:disabled{
 <div class="card" id="quoteLinksCard">
 <h2>Ссылки на сметы</h2>
 <p class="sub">Управляйте ссылками, отправленными клиентам. При необходимости доступ можно отозвать.</p>
+<div id="quoteFilters" hidden>
+<label>Поиск по клиенту<input id="quoteSearch" type="search" autocomplete="off" placeholder="Имя, телефон, город"></label>
+<label>Статус ссылки<select id="quoteStatus"><option value="">Все статусы</option><option>Действует</option><option>Срок истёк</option><option>Отозвана</option></select></label>
+<button type="button" id="quoteReset">Сбросить</button>
+</div>
+<div role="status" id="quoteCount"></div>
 <div id="quoteLinksList" class="list"><div class="empty">Загрузка ссылок…</div></div>
 </div>
 <div class="card" id="quoteLinksLocalNotice" hidden>
@@ -1178,12 +1193,36 @@ calc();
 }
 
 let quoteLinksRequest=0;
+function setupQuoteFilters(entries){
+ const search=$('quoteSearch'),status=$('quoteStatus');
+ const normalize=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е');
+ function filter(){
+  const query=normalize(search.value);
+  const digits=/^[+()\d\s.-]+$/.test(query)?query.replace(/\D/g,''):'';
+  let count=0;
+  for(const entry of entries){
+   const {row,link,state}=entry;
+   const match=!query||[link.clientName,link.clientCity].some(value=>normalize(value).includes(query))||
+    (digits&&String(link.clientPhone||'').replace(/\D/g,'').includes(digits));
+   row.hidden=!match||!!(status.value&&status.value!==state);
+   if(!row.hidden)count++;
+  }
+  $('quoteCount').textContent=count?'Показано '+count+' из '+entries.length+(entries.length===100?' · Последние 100 ссылок':''):'Нет совпадений. Измените поиск или сбросьте фильтры.';
+ }
+ search.oninput=filter;
+ status.onchange=filter;
+ $('quoteReset').onclick=()=>{search.value='';status.value='';filter();search.focus();};
+ $('quoteFilters').hidden=false;
+ filter();
+}
 async function loadCloudQuoteLinks(){
  const box=$('quoteLinksList');
  if(!box)return;
  // Invalidate every older request before checking the current company and role.
  // A response started under a previous company/role must never repaint this list.
  const requestId=++quoteLinksRequest;
+ $('quoteFilters').hidden=true;
+ $('quoteCount').textContent='';
  box.replaceChildren();
  if(!cloudMode||!currentCompanyId||!['owner','administrator','manager'].includes(currentRole)){
   const notice=document.createElement('div');
@@ -1208,18 +1247,19 @@ async function loadCloudQuoteLinks(){
    box.append(empty);
    return;
   }
+  const entries=[];
   links.forEach(link=>{
    const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
    const details=document.createElement('div');
    const title=document.createElement('strong');title.textContent=link.clientName||'Смета без имени клиента';
    const meta=document.createElement('small');
    const status=link.revokedAt?'Отозвана':(Number(link.expiresAt)<=Math.floor(Date.now()/1000)?'Срок истёк':'Действует');
-   meta.textContent=[rub(link.totalAmount),'Создана '+new Date(link.createdAt*1000).toLocaleString('ru-RU'),'До '+new Date(link.expiresAt*1000).toLocaleDateString('ru-RU'),status].join(' · ');
+   meta.textContent=[link.clientCity,rub(link.totalAmount),'Создана '+new Date(link.createdAt*1000).toLocaleString('ru-RU'),'До '+new Date(link.expiresAt*1000).toLocaleString('ru-RU'),status].filter(Boolean).join(' · ');
    details.append(title,meta);row.append(details);
    if(!link.revokedAt&&Number(link.expiresAt)>Math.floor(Date.now()/1000)){
     const revoke=document.createElement('button');revoke.type='button';revoke.className='btn ghost';revoke.textContent='Отозвать ссылку';
     revoke.addEventListener('click',async()=>{
-     if(!confirm('Сделать эту ссылку недействительной? Клиент больше не сможет открыть смету.'))return;
+     if(!confirm('Отозвать ссылку на смету?\n'+title.textContent+' · '+rub(link.totalAmount)+'\nСоздана '+new Date(link.createdAt*1000).toLocaleString('ru-RU')+'\nКлиент больше не сможет открыть смету по этой ссылке.'))return;
      revoke.disabled=true;
      try{
       await apiRequest('/api/quotes/revoke',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,linkId:link.id})});
@@ -1230,7 +1270,9 @@ async function loadCloudQuoteLinks(){
     row.append(revoke);
    }
    box.append(row);
+   entries.push({row,link,state:status});
   });
+  setupQuoteFilters(entries);
  }catch(error){
   if(requestId!==quoteLinksRequest)return;
   box.replaceChildren();
