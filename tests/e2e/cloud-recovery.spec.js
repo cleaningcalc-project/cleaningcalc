@@ -48,3 +48,22 @@ for(const width of [320,1440]){
   expect(writes).toEqual([]);
  });
 }
+
+test("A signed-out retry clears the outage warning and preserves guest input",async({page})=>{
+ let attempts=0;
+ await page.route("**/*",route=>{
+  if(route.request().resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+  if(new URL(route.request().url()).pathname==="/api/auth/me")
+   return route.fulfill({status:++attempts===1?503:401,json:{authenticated:false}});
+  return route.fulfill({json:{}});
+ });
+ await page.goto("https://example.test");
+ await expect(page.locator("#retryCloud")).toBeVisible();
+ await page.locator("#area").fill("88");
+ await page.locator("#retryCloud").click();
+ await expect(page.locator("#cloudRecovery")).toBeHidden();
+ await expect(page.locator("#storageNotice")).toContainText("локальная");
+ await expect(page.locator("#area")).toHaveValue("88");
+ await expect(page.locator("#authLink")).toContainText("Вход");
+ expect(attempts).toBe(2);
+});

@@ -51,7 +51,9 @@ test("failed company pricing load disables the calculator instead of showing loc
   assert.ok(handler.includes("companySettingsLoaded=false;"));
   assert.ok(handler.includes("await loadCloudSettings();"));
   assert.ok(handler.includes("companySettingsLoaded=true;"));
-  assert.ok(handler.includes("Калькулятор временно отключён"));
+  assert.ok(handler.includes("connectionFailure(true);"));
+  assert.ok(handler.includes("lockPrices(true);"));
+  assert.ok(appHtml.includes("Не удалось загрузить тарифы компании"));
   assert.ok(handler.includes("if(currentRole!=='executor'&&!companySettingsLoaded)"));
   assert.ok(handler.includes("calculatorTab.style.display='none'"));
   assert.ok(handler.includes("$('save').disabled=true;"));
@@ -192,7 +194,7 @@ test("finance workspace exposes audited reversals and employee/order reports", (
 
 test("an unauthenticated session is treated as signed out, not as a cloud connection failure", () => {
   assert.ok(appHtml.includes("error.status=response.status"));
-  assert.ok(appHtml.includes("if(error?.status===401||error?.message==='unauthorized')return;"));
+  assert.match(appHtml,/if\(error\?\.status===401\)\s*\{\s*\$\('cloudRecovery'\)\.hidden=true;\s*\$\('storageNotice'\)\.textContent=localNotice;\s*return;/);
 });
 
 
