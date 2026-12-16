@@ -89,6 +89,19 @@ async function ensureColumn(table, column, type) {
   }
 }
 
+// Enable shared reminder state after both columns exist, including on retries.
+await ensureColumn("orders", "reminder_sent_at", "INTEGER");
+await ensureColumn("orders", "reminder_revision", "INTEGER NOT NULL DEFAULT 0");
+await query(`CREATE TRIGGER IF NOT EXISTS reset_visit_reminder
+AFTER UPDATE OF scheduled_at, duration_minutes, status ON orders
+WHEN OLD.scheduled_at IS NOT NEW.scheduled_at
+  OR OLD.duration_minutes IS NOT NEW.duration_minutes
+  OR (NEW.status NOT IN ('new','assigned') AND OLD.status IS NOT NEW.status)
+BEGIN
+  UPDATE orders SET reminder_sent_at = NULL, reminder_revision = reminder_revision + 1
+   WHERE company_id = NEW.company_id AND id = NEW.id;
+END;`);
+
 // Migration 0009: idempotency key for safe retries of payment writes.
 await ensureColumn("order_payments", "idempotency_key", "TEXT");
 
@@ -262,8 +275,9 @@ const requiredCalculationColumns = [
   "client_city_snapshot",
 ];
 const requiredPaymentColumns = ["idempotency_key"];
-const requiredOrderColumns = ["idempotency_key", "duration_minutes"];
+const requiredOrderColumns = ["idempotency_key", "duration_minutes", "reminder_sent_at", "reminder_revision"];
 const requiredTriggers = [
+  "reset_visit_reminder",
   "prevent_order_payment_update",
   "prevent_order_payment_delete",
   "prevent_order_payment_reversal_update",
@@ -309,4 +323,4 @@ if (
   );
 }
 
-console.log("Preview D1 migrations 0008–0019 applied and verified.");
+console.log("Preview D1 migrations 0008–0019 and shared visit reminders applied and verified.");
