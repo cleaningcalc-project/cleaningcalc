@@ -51,6 +51,10 @@ test("verified renewal resolves company from provider subscription and updates p
   assert.match(batch.statements[1].sql, /COALESCE\(provider_event_at, 0\) < \?/);
   assert.match(batch.statements[1].sql, /processing_status = 'received'/);
   assert.deepEqual(batch.statements[0].values.slice(1, 4), ["testpay", "evt-100", COMPANY]);
+  assert.ok(batch.statements[1].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
+  assert.equal(batch.statements[1].values.at(-3), batch.statements[0].values[0]);
+  assert.ok(batch.statements[2].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
+  assert.equal(batch.statements[2].values.at(-3), batch.statements[0].values[0]);
 });
 
 test("identical provider event retry is acknowledged without applying a second update", async () => {
@@ -62,6 +66,11 @@ test("identical provider event retry is acknowledged without applying a second u
   });
   const result = await applyVerifiedSubscriptionEvent(db, EVENT);
   assert.deepEqual(result, { ok: true, duplicate: true, applied: false });
+  const batch = db.calls.find(x => x.type === "batch");
+  assert.ok(batch.statements[1].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
+  assert.equal(batch.statements[1].values.at(-3), batch.statements[0].values[0]);
+  assert.ok(batch.statements[2].sql.includes("WHERE id = ? AND provider = ? AND provider_event_id = ?"));
+  assert.equal(batch.statements[2].values.at(-3), batch.statements[0].values[0]);
   assert.ok(db.calls.some(call => call.type === "first" && call.sql.includes("FROM subscription_events") && call.sql.includes("payload_hash")));
 });
 
