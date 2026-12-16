@@ -7,7 +7,7 @@ import { openSqliteD1Database } from "./d1-adapter.js";
 
 const ROOT = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const MAX_BODY_BYTES = 1024 * 1024;
-const STATIC_FILES = new Set(["index.html", "landing.html", "auth.html", "quote.html"]);
+const STATIC_FILES = new Set(["index.html", "landing.html", "auth.html", "quote.html", "estimate.html"]);
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -22,6 +22,7 @@ const MIME_TYPES = {
 };
 
 export const API_ROUTES = new Map([
+  ["/api/calculator", "../functions/api/calculator.js"],
   ["/api/auth/login", "../functions/api/auth/login.js"],
   ["/api/auth/logout", "../functions/api/auth/logout.js"],
   ["/api/auth/me", "../functions/api/auth/me.js"],

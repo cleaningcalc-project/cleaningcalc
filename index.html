@@ -997,6 +997,18 @@ button:disabled,.btn:disabled{
 <button class="btn" id="saveSettings">Сохранить настройки</button>
 <p id="settingsStatus" class="success" aria-live="polite"></p>
 </div>
+<details class="card" id="publicCalc" hidden>
+<summary style="cursor:pointer;font-size:19px;font-weight:700;color:#153e7e">Калькулятор для клиентов</summary>
+<p class="sub">Отправьте ссылку клиенту или разместите её на сайте. По ссылке будут видны название, город, телефон и сохранённые цены компании. При следующем открытии клиент увидит обновлённые данные.</p>
+<p id="calcLinkState" role="status" style="overflow-wrap:anywhere"></p>
+<div id="calcLinkTools" hidden>
+<input id="calcLink" readonly aria-label="Ссылка на калькулятор компании">
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0">
+<button type="button" class="btn" id="copyCalcLink">Скопировать ссылку</button>
+<a class="btn secondary" id="visitCalcLink" rel="noopener noreferrer" target="_blank">Открыть как клиент</a>
+</div></div>
+<button type="button" class="btn secondary" id="manageCalcLink" disabled>Создать ссылку</button>
+</details>
 <div class="card" id="teamCard" style="display:none">
 <h2>Сотрудники компании</h2>
 <p class="sub">Пригласите сотрудника по электронной почте и назначьте ему роль.</p>
@@ -3062,6 +3074,7 @@ $('customersTab').style.display=cloudMode&&canCalculate?'':'none';
 if(!canCalculate && $('customers').classList.contains('active'))showPage('calculator');
 $('saveSettings').style.display=canManage?'':'none';
 $('teamCard').style.display=cloudMode&&canManage?'':'none';
+$('publicCalc').hidden=!(cloudMode&&currentRole==='owner');
 $('save').style.display=canCalculate?'':'none';
 const historyTab=document.querySelector('[data-page="history"]');
 if(historyTab)historyTab.style.display=canCalculate?'':'none';
@@ -3272,6 +3285,42 @@ box.append(el);
 });
 }
 
+let calcLinkKey=null,calcLinkBusy=false;
+async function syncCalcLink(change=false){
+ if(calcLinkBusy||!cloudMode||currentRole!=='owner')return;
+ const company=currentCompanyId,button=$('manageCalcLink'),state=$('calcLinkState');
+ const valid=()=>company===currentCompanyId&&currentRole==='owner'&&cloudMode;
+ if(change&&!confirm(calcLinkKey?'Отключить ссылку? При следующем открытии она перестанет работать.':'Открыть доступ по ссылке к сохранённым ценам, названию, городу и телефону компании?'))return;
+ calcLinkBusy=true;button.disabled=true;
+ $('calcLinkTools').hidden=true;$('calcLink').value='';$('visitCalcLink').removeAttribute('href');
+ state.textContent='Загружаем…';
+ try{
+  if(change)await apiRequest('/api/calculator',{method:'POST',body:JSON.stringify({companyId:company,action:calcLinkKey?'revoke':'publish',linkKey:calcLinkKey})});
+  const data=await readCloudState('/api/calculator?companyId='+encodeURIComponent(company));
+  if(!valid())return;
+  if(data.linkKey!==null&&!/^[A-Za-z0-9_-]{43}$/.test(data.linkKey))throw Error();
+  calcLinkKey=data.linkKey;
+  state.textContent=[data.name,data.city,data.phone].filter(Boolean).join(' · ');
+  if(calcLinkKey){
+   const url=location.origin+'/estimate.html#'+calcLinkKey;
+   $('calcLink').value=url;$('visitCalcLink').href=url;$('calcLinkTools').hidden=false;
+  }
+  button.textContent=calcLinkKey?'Отключить ссылку':'Создать ссылку';
+  button.disabled=false;
+ }catch{
+  if(valid()){
+   state.textContent='Не удалось проверить ссылку. Закройте и снова откройте этот раздел.';
+   button.textContent='Ссылка недоступна';
+  }
+ }finally{calcLinkBusy=false;}
+}
+$('publicCalc').ontoggle=()=>{if($('publicCalc').open)syncCalcLink();};
+$('manageCalcLink').onclick=()=>syncCalcLink(true);
+$('copyCalcLink').onclick=async()=>{
+ const input=$('calcLink');if(!input.value)return;
+ try{await navigator.clipboard.writeText(input.value);toast('Ссылка скопирована');}
+ catch{input.select();toast('Скопируйте выделенную ссылку');}
+};
 function showPage(name){
 if(name!=='orders'&&activeVisit)closeVisit(false);
 if(name!=='orders'&&orderSource){addressRequest++;orderSource=null;}
@@ -3590,6 +3639,7 @@ store('ck_settings',nextSettings);
 }
 
 settings=nextSettings;
+if($('publicCalc').open)syncCalcLink();
 $('settingsStatus').textContent=cloudMode
 ?'Настройки компании сохранены в облаке.'
 :'Настройки сохранены на этом устройстве.';

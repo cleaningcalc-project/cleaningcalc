@@ -266,8 +266,13 @@ const indexNames = new Set([
   ...(await query("PRAGMA index_list(orders)")).map((row) => row.name),
   ...(await query("PRAGMA index_list(public_quote_links)")).map((row) => row.name),
 ]);
+await query(`CREATE TABLE IF NOT EXISTS company_calculators (
+  company_id TEXT PRIMARY KEY NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  public_key TEXT NOT NULL UNIQUE,
+  published_at INTEGER NOT NULL DEFAULT (unixepoch())
+);`);
 const finalTables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name));
-const requiredFinalTables = [...requiredTables, "public_quote_links", "subscription_plans", "company_subscriptions", "subscription_events"];
+const requiredFinalTables = [...requiredTables, "company_calculators", "public_quote_links", "subscription_plans", "company_subscriptions", "subscription_events"];
 const missingFinalTables = requiredFinalTables.filter((name) => !finalTables.has(name));
 const requiredCalculationColumns = [
   "client_name_snapshot",
@@ -323,4 +328,4 @@ if (
   );
 }
 
-console.log("Preview D1 migrations 0008–0019 and shared visit reminders applied and verified.");
+console.log("Preview D1 migrations 0008–0019 with visit reminders and company calculators applied and verified.");
