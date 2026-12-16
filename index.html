@@ -776,15 +776,18 @@ button:disabled,.btn:disabled{
 #quoteDialog [hidden]{display:none}
 #quoteDialog #quoteFeedback{color:#124fa5;font-weight:650}
 @media print{#quoteDialog{display:none!important}}
-#quoteFilters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
-#quoteFilters label{flex:1 1 155px;min-width:0;font-size:14px;color:#294369;font-weight:700}
-#quoteFilters label:first-child{flex-grow:2}
-#quoteFilters input,#quoteFilters select,#quoteFilters button{width:100%;margin:6px 0 0;min-height:44px;background:#f6f9ff;border:1px solid #b1c8e6;border-radius:10px;padding:10px;color:#173c73;font-size:16px}
-#quoteFilters button{width:auto;cursor:pointer}
+:is(#quoteFilters,#calcFilters){display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+:is(#quoteFilters,#calcFilters) label{flex:1 1 155px;min-width:0;font-size:14px;color:#294369;font-weight:700}
+:is(#quoteFilters,#calcFilters) label:first-child{flex-grow:2}
+:is(#quoteFilters,#calcFilters) input,:is(#quoteFilters,#calcFilters) select,:is(#quoteFilters,#calcFilters) button{width:100%;margin:6px 0 0;min-height:44px;background:#f6f9ff;border:1px solid #b1c8e6;border-radius:10px;padding:10px;color:#173c73;font-size:16px}
+:is(#quoteFilters,#calcFilters) button{width:auto;cursor:pointer}
 #quoteLinksCard [hidden]{display:none!important}
 #quoteLinksList .record>div{min-width:0;overflow-wrap:anywhere;flex:1 1 230px}
 #quoteLinksList small{display:block;color:#405779;line-height:1.55}
 #quoteCount{font-size:14px;color:#294369}
+#history [hidden]{display:none!important}
+#calcCount{color:#294369;font-size:14px}
+#historyList .record>div{min-width:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -1060,9 +1063,17 @@ button:disabled,.btn:disabled{
 <div class="card">
 <h2>История расчётов</h2>
 <p class="sub" id="historyDescription">Сохранённые расчёты на этом устройстве.</p>
+<div id="calcFilters" hidden>
+<label>Поиск в расчётах<input type="search" autocomplete="off" id="calcSearch" placeholder="Имя, телефон, город"></label>
+<label>Тип уборки<select id="calcType"><option value="">Все виды</option><option value="regular">Поддерживающая</option><option value="general">Генеральная</option><option value="after">После ремонта</option></select></label>
+<button type="button" id="calcReset">Сбросить</button>
+</div>
+<div role="status" id="calcCount"></div>
 <div id="historyList" class="list">
 <div class="empty">Пока нет сохранённых расчётов.</div>
 </div>
+<button type="button" class="btn secondary" id="calcMore" hidden>Загрузить ещё расчёты</button>
+<div role="status" id="calcError"></div>
 <button class="btn ghost" id="clearHistory">Очистить историю</button>
 </div>
 <div class="card" id="quoteLinksCard">
@@ -1324,11 +1335,38 @@ async function loadCloudQuoteLinks(){
   box.append(message,retry);
  }
 }
-async function loadCloudHistory(){
- const data=await apiRequest('/api/calculations?companyId='+encodeURIComponent(currentCompanyId));
- history=(data.calculations||[]).map(cloudRecord);
- renderHistory();
+let historyRequest=0,historyCursor=null,historyFailed=false;
+async function loadCloudHistory(append=false){
+ const requestId=++historyRequest;
+ const cursor=append?historyCursor:null;
+ $('calcMore').disabled=true;
+ $('calcError').textContent='';
+ try{
+  const path='/api/calculations?companyId='+encodeURIComponent(currentCompanyId);
+  const data=await apiRequest(path+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+  if(requestId!==historyRequest)return;
+  const records=(data.calculations||[]).map(cloudRecord);
+  history=cursor?history.concat(records):records;
+  historyCursor=data.nextCursor||null;
+  historyFailed=false;
+ }catch(error){
+  if(requestId!==historyRequest)return;
+  if(!cursor||['unauthorized','forbidden'].includes(error.message)){
+   history=[];historyCursor=null;
+  }
+  historyFailed=true;
+  $('calcError').textContent='Не удалось загрузить расчёты. Повторите попытку.';
+ }finally{
+  if(requestId===historyRequest){
+   $('calcMore').disabled=false;
+   renderHistory();
+  }
+ }
 }
+$('calcMore').onclick=()=>loadCloudHistory(true);
+$('calcSearch').oninput=renderHistory;
+$('calcType').onchange=renderHistory;
+$('calcReset').onclick=()=>{$('calcSearch').value='';$('calcType').value='';renderHistory();$('calcSearch').focus();};
 let customerSearchRequest=0;
 async function loadCloudCustomers(query=''){
  const requestId=++customerSearchRequest;
@@ -2211,6 +2249,11 @@ $('extra-'+k).textContent=k==='windows'
 
 function renderHistory(){
 let box=$('historyList');
+$('calcFilters').hidden=!history.length;
+$('calcMore').hidden=!cloudMode||(!historyCursor&&!historyFailed);
+$('calcMore').textContent=historyFailed?'Повторить загрузку расчётов':'Загрузить ещё расчёты';
+$('calcCount').textContent='';
+if(historyFailed&&!history.length){box.replaceChildren();return;}
 
 if(!history.length){
 box.innerHTML='<div class="empty">Пока нет сохранённых расчётов. Создайте расчёт и нажмите «Сохранить расчёт».</div>';
@@ -2219,7 +2262,16 @@ return;
 
 box.innerHTML='';
 
-history.forEach(r=>{
+const normalize=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е');
+const query=normalize($('calcSearch').value),kind=$('calcType').value;
+const digits=/^[+()\d\s.-]+$/.test(query)?query.replace(/\D/g,''):'';
+const matches=history.filter(r=>(!kind||r.type===kind)&&(!query||
+ [r.client,r.city].some(value=>normalize(value).includes(query))||
+ (digits&&String(r.phone||'').replace(/\D/g,'').includes(digits))));
+if(!cloudMode)matches.reverse();
+$('calcCount').textContent=matches.length?'Показано '+matches.length+' из '+history.length+(historyCursor?' · Поиск среди загруженных расчётов':''):
+ (historyCursor?'Нет совпадений среди загруженных расчётов. Загрузите ещё.':'Нет совпадений. Измените поиск или сбросьте фильтры.');
+matches.forEach(r=>{
 let el=document.createElement('div');
 el.className='record';
 

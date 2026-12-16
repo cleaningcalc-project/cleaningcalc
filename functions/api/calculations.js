@@ -23,7 +23,12 @@ export async function onRequestGet({ request, env }) {
     return json({ error: "forbidden" }, 403);
   }
 
-  const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
+  const limit = Math.max(1, Math.min(100, Math.trunc(Number(url.searchParams.get("limit"))) || 50));
+  const cursor = url.searchParams.get("cursor");
+  const position = cursor === null ? null : /^(\d{1,12}):([a-zA-Z0-9_-]{1,128})$/.exec(cursor);
+  if (cursor !== null && !position) return json({ error: "invalid_cursor" }, 400);
+  const boundary = position ? "AND (x.created_at, x.id) < (?, ?)" : "";
+  const args = position ? [Number(position[1]), position[2]] : [];
   const rows = await env.DB.prepare(
     `SELECT x.id, x.customer_id AS customerId, x.cleaning_type AS cleaningType, x.area, x.rooms, x.bathrooms,
             x.windows_count AS windowsCount, x.base_amount AS baseAmount,
@@ -45,11 +50,16 @@ export async function onRequestGet({ request, env }) {
              AND actor_m.is_active = 1
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
-      ORDER BY x.created_at DESC
+      ${boundary}
+      ORDER BY x.created_at DESC, x.id DESC
       LIMIT ?`
-  ).bind(companyId, user.id, limit).all();
+  ).bind(companyId, user.id, ...args, limit + 1).all();
 
-  return json({ calculations: rows.results || [] });
+  const results = rows.results || [];
+  const calculations = results.slice(0, limit);
+  if (results.length <= limit) return json({ calculations });
+  const last = calculations[calculations.length - 1];
+  return json({ calculations, nextCursor: `${last.createdAt}:${last.id}` });
 }
 
 export async function onRequestPost({ request, env }) {
