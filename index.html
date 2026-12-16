@@ -767,19 +767,19 @@ button:disabled,.btn:disabled{
 #useCustomerAddress[hidden],#addressStatus:empty{display:none}
 #useCustomerAddress:disabled{opacity:.7;cursor:wait}
 #addressStatus{color:#405779;font-size:13px;line-height:1.45}
-#quoteDialog{box-sizing:border-box;width:min(440px,94vw);padding:22px;border:1px solid #d5e4fa;border-radius:20px;color:#142746;background:white;box-shadow:0 24px 80px #102f6033}
-#quoteDialog::backdrop{background:#0b224c77}
-#quoteDialog h2{margin:0 0 12px;font-size:21px}
-#quoteDialog p{color:#405779;font-size:14px;line-height:1.5;margin:10px 0}
-#quoteDialog input{box-sizing:border-box;width:100%;min-width:0;font-size:16px;border:1px solid #91afd6;border-radius:10px;padding:12px;color:#154f9f;background:#f4f8ff}
-#quoteDialog textarea{box-sizing:border-box;display:block;width:100%;margin:6px 0 10px;padding:10px;font:inherit;font-size:16px;line-height:1.4;border:1px solid #91afd6;border-radius:10px;color:#142746;background:#fff;resize:vertical}
-#quoteDialog{max-height:90dvh;overflow-y:auto}
-#quoteDialog .btn{width:100%;min-height:44px;margin-top:8px}
-#quoteDialog [hidden]{display:none}
-#quoteDialog #quoteFeedback{color:#124fa5;font-weight:650}
+:is(#quoteDialog,#reminderDialog){box-sizing:border-box;width:min(440px,94vw);padding:22px;border:1px solid #d5e4fa;border-radius:20px;color:#142746;background:white;box-shadow:0 24px 80px #102f6033}
+:is(#quoteDialog,#reminderDialog)::backdrop{background:#0b224c77}
+:is(#quoteDialog,#reminderDialog) h2{margin:0 0 12px;font-size:21px}
+:is(#quoteDialog,#reminderDialog) p{color:#405779;font-size:14px;line-height:1.5;margin:10px 0}
+:is(#quoteDialog,#reminderDialog) input{box-sizing:border-box;width:100%;min-width:0;font-size:16px;border:1px solid #91afd6;border-radius:10px;padding:12px;color:#154f9f;background:#f4f8ff}
+:is(#quoteDialog,#reminderDialog) textarea{box-sizing:border-box;display:block;width:100%;margin:6px 0 10px;padding:10px;font:inherit;font-size:16px;line-height:1.4;border:1px solid #91afd6;border-radius:10px;color:#142746;background:#fff;resize:vertical}
+:is(#quoteDialog,#reminderDialog){max-height:90dvh;overflow-y:auto}
+:is(#quoteDialog,#reminderDialog) .btn{width:100%;min-height:44px;margin-top:8px}
+:is(#quoteDialog,#reminderDialog) [hidden]{display:none}
+:is(#quoteDialog,#reminderDialog) #quoteFeedback{color:#124fa5;font-weight:650}
 #dispatchSheet{display:none}
 @media print{
- #quoteDialog{display:none!important}
+ :is(#quoteDialog,#reminderDialog){display:none!important}
  body.printDispatch> :not(#dispatchSheet){display:none!important}
  body.printDispatch{margin:0!important;padding:0!important;background:white!important}
  body.printDispatch>#dispatchSheet{display:block!important;color:#12243a;font:11pt/1.45 Arial,sans-serif;overflow-wrap:anywhere}
@@ -1145,6 +1145,17 @@ button:disabled,.btn:disabled{
 </footer>
 <div class="toast" id="toast"></div>
 
+<dialog id="reminderDialog" aria-labelledby="reminderTitle">
+<h2 id="reminderTitle">Напоминание клиенту</h2>
+<p id="reminderRecipient"></p>
+<label for="reminderText">Текст сообщения</label>
+<textarea id="reminderText" rows="7" maxlength="1600" autocomplete="off"></textarea>
+<button type="button" class="btn secondary" id="reminderAddress">Добавить адрес</button>
+<p id="reminderFeedback" role="status"></p>
+<button type="button" class="btn primary" id="reminderCopy">Скопировать</button>
+<button type="button" class="btn secondary" id="reminderShare">Поделиться…</button>
+<button type="button" class="btn secondary" id="reminderClose">Закрыть</button>
+</dialog>
 <dialog id="quoteDialog" aria-labelledby="quoteTitle">
 <h2 id="quoteTitle">Ссылка на смету</h2>
 <p id="quoteDeadline"></p>
@@ -2044,6 +2055,51 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
   }finally{if(current())lookup.disabled=false;}
  });
 }
+function openVisitReminder(order){
+ const modal=$('reminderDialog'),field=$('reminderText'),feedback=$('reminderFeedback');
+ const copy=$('reminderCopy'),share=$('reminderShare'),address=$('reminderAddress');
+ const start=new Date(order.scheduledAt*1000);
+ if(start.getTime()<=Date.now()){toast('Время начала выезда уже прошло.');return;}
+ const date=start.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+ const clock=start.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+ $('reminderRecipient').textContent=(order.customerName||'Клиент без имени')+' · Время устройства ('+Intl.DateTimeFormat().resolvedOptions().timeZone+')';
+ field.value='Здравствуйте! Напоминаем об уборке '+date+' в '+clock+'.'+(order.durationMinutes?' Планируем закончить в '+visitEndLabel(order,'')+'.':'')+' Подтвердите, пожалуйста, что время вам подходит.';
+ const ready=()=>modal.open&&field.value.trim()&&start.getTime()>Date.now();
+ function refresh(){
+  feedback.textContent='';
+  copy.disabled=share.disabled=!field.value.trim();
+ }
+ field.oninput=refresh;
+ address.hidden=!order.address;
+ address.onclick=()=>{
+  const text=field.value.trim()+'\nАдрес: '+order.address;
+  if(text.length>field.maxLength){feedback.textContent='Сократите сообщение, чтобы добавить адрес.';return;}
+  field.value=text;address.hidden=true;refresh();
+ };
+ copy.onclick=async()=>{
+  if(!ready()){feedback.textContent='Проверьте текст и время выезда.';return;}
+  const text=field.value.trim();
+  try{
+   await navigator.clipboard.writeText(text);
+   if(modal.open&&field.value.trim()===text)feedback.textContent='Скопировано. Вставьте сообщение в переписку с клиентом.';
+  }catch{
+   if(!modal.open||field.value.trim()!==text)return;
+   field.focus();field.select();feedback.textContent='Текст выделен. Выберите «Скопировать» в меню устройства.';
+  }
+ };
+ share.hidden=typeof navigator.share!=='function';
+ share.onclick=async()=>{
+  if(!ready()){feedback.textContent='Проверьте текст и время выезда.';return;}
+  try{await navigator.share({text:field.value.trim()});}
+  catch(error){if(error.name!=='AbortError'&&modal.open)feedback.textContent='Не удалось открыть меню. Скопируйте текст вручную.';}
+ };
+ $('reminderClose').onclick=()=>modal.close();
+ modal.onclose=()=>{
+  field.value='';feedback.textContent='';$('reminderRecipient').textContent='';
+  address.onclick=copy.onclick=share.onclick=field.oninput=modal.onclose=null;
+ };
+ refresh();modal.showModal();
+}
 function buildOrderCard(order){
   const card=document.createElement('div');card.className='record';card.style.alignItems='flex-start';card.style.flexWrap='wrap';
   const details=document.createElement('div');details.style.minWidth='220px';
@@ -2147,6 +2203,15 @@ function buildOrderCard(order){
    const assign=document.createElement('button');assign.type='button';assign.textContent=order.assignedTo?'Изменить назначение':'Назначить';assign.addEventListener('click',async()=>{if(!allowOrderAction('assignment'))return;assign.disabled=true;try{if(!await saveVisitSlot(order,{assignedTo:select.value||null},select,select.value)){assign.disabled=false;return;}orderFilterIndex.get(card).editing=false;await loadCloudOrders();toast('Назначение обновлено');}catch(error){toast('Ошибка назначения: '+error.message);assign.disabled=false;}});
    controls.append(select,assign);
    addAvailabilityPicker(order,controls,select,assign,scheduleChanged);
+  }
+  if(['owner','administrator','manager'].includes(currentRole)&&['new','assigned'].includes(order.status)&&order.scheduledAt*1000>Date.now()){
+   const remind=document.createElement('button');
+   remind.type='button';remind.textContent='Напомнить клиенту';
+   remind.onclick=()=>{
+    if(scheduleChanged()){toast('Сначала сохраните изменения времени выезда.');return;}
+    openVisitReminder(order);
+   };
+   controls.append(remind);
   }
   const transitions=currentRole==='executor'?(order.status==='assigned'?['in_progress','cancelled']:order.status==='in_progress'?['completed','cancelled']:[]):({new:['cancelled'],assigned:['in_progress','cancelled'],in_progress:['completed','cancelled'],cancelled:['new'],completed:[]}[order.status]||[]);
   transitions.forEach(status=>{
