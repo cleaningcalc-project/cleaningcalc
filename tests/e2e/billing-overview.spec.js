@@ -18,7 +18,7 @@ for(const width of [320,390,1440]){
     extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
    }});
    if(path==="/api/orders")json.orders=[];
-   if(path==="/api/subscription/plans")json.plans=[{code:"plus",displayName:"Пакет Плюс",features:[]}];
+   if(path==="/api/subscription/plans")json.plans=[{code:"plus",displayName:"Пакет Плюс",features:[],maxActiveSeats:4,maxOrdersPerPeriod:10},{code:"large",displayName:"Бизнес",maxActiveSeats:null,maxOrdersPerPeriod:null}];
    if(path==="/api/subscription/events")json.events=[];
    if(path==="/api/subscription"){
     await pending;
@@ -31,7 +31,7 @@ for(const width of [320,390,1440]){
   const catalog=page.locator("#billingCatalog");
   const events=page.locator("#billingEvents");
   try{
-   await page.goto(origin,{waitUntil:"domcontentloaded"});
+   await page.goto(origin+"/?page=cabinet",{waitUntil:"domcontentloaded"});
    await expect(catalog).toContainText("Пакет Плюс");
    await expect(events).toContainText("История подписки");
   }finally{release();}
@@ -39,5 +39,17 @@ for(const width of [320,390,1440]){
   await expect(overview).toContainText("Лимит заказов исчерпан");
   await expect(catalog).toContainText("Пакет Плюс");
   await expect(events).toContainText("История подписки");
+  const capacity=catalog.locator(".planCapacity");
+  await expect(capacity.first()).toContainText("Места: в запасе 1");
+  await expect(capacity.first()).toContainText("Заказы: без запаса");
+  const seats=catalog.getByLabel("Мест в команде");
+  await seats.fill("6");
+  await expect(capacity.first()).toContainText("Места: не хватает 2");
+  await expect(capacity.last()).toContainText("Заказы: без ограничений");
+  await seats.fill("-1");
+  await expect(capacity.first()).toContainText("Для сравнения");
+  await catalog.getByText("Вернуть данные компании").click();
+  await expect(seats).toHaveValue("3");
+  await expect(capacity.first()).toContainText("Лимитов хватает");
  });
 }
