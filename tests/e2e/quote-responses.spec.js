@@ -22,7 +22,9 @@ test('Mobile customer response is explicit and appears under the matching quote 
    json.links[0].unread=Number(unread);
    Object.assign(json.links[0],{workState,mine:workState!=='free',workRevision:'test'});
    if(params.get('inbox')==='unread')json.links=json.links.filter(link=>link.unread);
-   if(params.get('inbox')==='summary')json={unread:Number(unread)};
+   const filter=params.get('work');
+   if(filter)json.links=json.links.filter(link=>filter==='mine'?link.mine&&link.workState==='busy':link.workState===filter);
+   if(params.get('inbox')==='summary')json={unread:Number(unread),free:Number(workState==='free'),mine:Number(workState==='busy')};
    if(req.method()==='PATCH'){
     const patch=req.postDataJSON();
     if(patch.companyId==='a'&&patch.linkId==='0'){
@@ -53,15 +55,22 @@ test('Mobile customer response is explicit and appears under the matching quote 
  await expect(page.locator('#quoteLinksList .record')).toHaveCount(1);
  await page.getByText('Взять в работу',{exact:true}).click();
  await expect(page.locator('#quoteLinksList')).toContainText('В работе · вы');
- await page.selectOption('#quoteWork','mine');
+ await page.click('#myQuoteTasks');
+ await expect(page.locator('#quoteWork')).toHaveValue('mine');
+ await expect(page.locator('#unreadQuotes')).toHaveAttribute('aria-pressed','false');
  await page.getByText('Завершить обработку',{exact:true}).click();
- await expect(page.locator('#quoteLinksList .record:visible')).toHaveCount(0);
+ await expect(page.locator('#quoteLinksList')).toContainText('Нет ответов с выбранным статусом');
+ await expect(page.locator('#myQuoteTasks')).toBeHidden();
  await page.selectOption('#quoteWork','done');
  await expect(page.locator('#quoteLinksList')).toContainText('Обработан · вы');
  await page.click('#quoteReset');
  await page.getByText('Вернуть в работу',{exact:true}).click();
  await page.getByText('Освободить',{exact:true}).click();
  await expect(page.locator('#quoteLinksList')).toContainText('Ответ свободен');
+ await page.click('#freeQuoteTasks');
+ await expect(page.locator('#quoteWork')).toHaveValue('free');
+ await expect(page.locator('#quoteLinksList .record')).toHaveCount(1);
+ await page.click('#goToReplies');
  await page.getByText('Отметить прочитанным',{exact:true}).click();
  await expect(page.locator('#quoteLinksList')).toContainText('Нет непрочитанных ответов');
  await expect(page.locator('#replyAlert')).toBeHidden();

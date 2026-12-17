@@ -66,14 +66,37 @@ test('Quote feedback is scoped, immutable, idempotent and only accepted for live
  assert.equal((await state()).workState,'free');
  assert.equal((await act('claim',null,'session','b')).status,409);
  assert.equal((await act('claim',null,'session','a','b')).status,409);
+ const counts=async()=> (await get('a&inbox=summary')).json();
+ const queue=async query=>(await get('a&work='+query)).json();
+ assert.deepEqual(await counts(),{unread:1,free:1,mine:0});
+ assert.equal((await get('a&work=constructor')).status,400);
+ assert.equal((await queue('free')).links.length,1);
  const first=await act('claim');
  assert.equal(first.status,200);
  const rev=(await first.json()).revision;
  assert.equal((await state()).mine,1);
+ assert.deepEqual(await counts(),{unread:1,free:0,mine:1});
+ db.exec("SAVEPOINT pages");
+ for(let i=0;i<105;i++){
+  const id='recent-'+i;
+  db.prepare("INSERT INTO public_quote_links VALUES(?,'a','c',2,?,4000000000,NULL)").run(id,id);
+  db.prepare("INSERT INTO quote_responses(link_id,decision) VALUES(?,'changes')").run(id);
+ }
+ assert.deepEqual(await counts(),{unread:106,free:105,mine:1});
+ assert.deepEqual((await queue('mine')).links.map(row=>row.id),['a']);
+ const page=await queue('free');
+ assert.equal(page.links.length,100);
+ assert.equal((await queue('free&cursor='+encodeURIComponent(page.nextCursor))).links.length,5);
+ assert.equal((await change(true)).status,200);
+ assert.equal((await queue('mine&inbox=unread')).links.length,0);
+ assert.equal((await queue('mine')).links.length,1);
+ db.exec("ROLLBACK TO pages; RELEASE pages");
  assert.equal((await act('claim',null,'second')).status,409);
  assert.equal((await act('release',rev,'second')).status,409);
  assert.equal((await act('finish',rev)).status,200);
  assert.equal((await state()).workState,'done');
+ assert.equal((await queue('done')).links.length,1);
+ assert.deepEqual(await counts(),{unread:1,free:0,mine:0});
  assert.equal((await act('reopen',rev)).status,409);
  const reopened=await act('reopen',(await state()).workRevision);
  assert.equal(reopened.status,200);
@@ -81,6 +104,8 @@ test('Quote feedback is scoped, immutable, idempotent and only accepted for live
  assert.equal((await act('release',(await reopened.json()).revision)).status,200);
  assert.equal((await act('claim',null,'second')).status,200);
  assert.equal((await state()).mine,0);
+ assert.equal((await queue('busy')).links.length,1);
+ assert.equal((await queue('mine')).links.length,0);
  db.exec("UPDATE company_memberships SET is_active=0 WHERE user_id='v'");
  assert.equal((await state()).workState,'free');
  assert.equal((await act('claim')).status,200);

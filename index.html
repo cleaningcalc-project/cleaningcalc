@@ -804,6 +804,10 @@ button:disabled,.btn:disabled{
 #history [hidden]{display:none!important}
 #calcCount{color:#294369;font-size:14px}
 #historyList .record>div{min-width:0;overflow-wrap:anywhere}
+#replyTasks{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#replyTasks[hidden],#replyTasks button[hidden]{display:none!important}
+#replyTasks button{flex:1 1 200px;min-width:0;height:auto;min-height:44px;white-space:normal;font-size:15px}
+#quoteLinksCard{scroll-margin-top:88px}
 #repeatPricing{margin:12px 0;color:#294369;line-height:1.55;overflow-wrap:anywhere}
 #repeatPricing button,#createOrder{white-space:normal;height:auto;min-height:46px}
 #repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
@@ -958,6 +962,10 @@ button:disabled,.btn:disabled{
 </div>
 <div class="no-print" id="leadAlert" hidden aria-live="polite">
 <button type="button" id="goToLeads" style="display:block;width:100%;margin:12px 0;padding:13px 15px;border:1px solid #bdd6ff;border-radius:14px;background:#edf5ff;color:#154f9f;font:inherit;font-weight:650;cursor:pointer;text-align:left"></button>
+</div>
+<div id="replyTasks" class="no-print" hidden>
+<button type="button" class="btn secondary" id="myQuoteTasks" hidden></button>
+<button type="button" class="btn secondary" id="freeQuoteTasks" hidden></button>
 </div>
 <div id="cloudRecovery" class="no-print" hidden>
  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;margin:12px 0;background:#fff6dd;color:#633f09;border:1px solid #e4b85e;border-radius:14px">
@@ -1453,19 +1461,29 @@ function setReplyMode(unread){
 }
 async function checkReplies(){
  const ticket=++replyCheck,company=currentCompanyId,user=currentUser;
- if(!canPrepareReminders()||!company){$('replyAlert').hidden=true;return;}
+ if(!canPrepareReminders()||!company){$('replyAlert').hidden=$('replyTasks').hidden=true;return;}
  if(document.hidden)return;
  const valid=()=>ticket===replyCheck&&company===currentCompanyId&&user===currentUser&&canPrepareReminders();
  try{
-  const {unread}=await readCloudState('/api/quotes?inbox=summary&companyId='+encodeURIComponent(company));
+  const {unread,mine,free}=await readCloudState('/api/quotes?inbox=summary&companyId='+encodeURIComponent(company));
   if(!valid())return;
+  const my=$('myQuoteTasks'),available=$('freeQuoteTasks');
+  my.hidden=!Number.isSafeInteger(mine)||mine<1;
+  available.hidden=!Number.isSafeInteger(free)||free<1;
+  my.textContent='Ответы в работе у меня: '+(mine||0);
+  available.textContent='Свободные ответы: '+(free||0);
+  $('replyTasks').hidden=my.hidden&&available.hidden;
   $('replyAlert').hidden=!Number.isSafeInteger(unread)||unread<1;
   $('goToReplies').textContent='Новые ответы на сметы: '+unread+' · Открыть →';
- }catch{if(valid())$('replyAlert').hidden=true;}
+ }catch{if(valid())$('replyAlert').hidden=$('replyTasks').hidden=true;}
 }
-$('goToReplies').onclick=()=>{
+$('goToReplies').onclick=()=>openQuoteQueue('');
+$('myQuoteTasks').onclick=()=>openQuoteQueue('mine');
+$('freeQuoteTasks').onclick=()=>openQuoteQueue('free');
+function openQuoteQueue(work){
  if(!canPrepareReminders())return;
- setReplyMode(true);
+ setReplyMode(!work);
+ $('quoteWork').value=work;
  showPage('history');
  requestAnimationFrame(()=>{if($('history').classList.contains('active'))$('quoteLinksCard').scrollIntoView({block:'start'});});
 };
@@ -1500,9 +1518,14 @@ function setupQuoteFilters(entries,hasMore){
  }
  search.oninput=filter;
  status.onchange=filter;
- work.onchange=filter;
+ const reload=()=>loadCloudQuoteLinks().catch(()=>toast('Не удалось загрузить ответы.'));
+ work.onchange=reload;
  decision.onchange=filter;
- $('quoteReset').onclick=()=>{work.value=decision.value='';search.value='';status.value='';filter();search.focus();};
+ $('quoteReset').onclick=()=>{
+  const refresh=!!work.value;
+  work.value=decision.value='';search.value='';status.value='';
+  if(refresh)reload();else{filter();search.focus();}
+ };
  $('quoteFilters').hidden=false;
  filter();
 }
@@ -1536,7 +1559,9 @@ function addResponseWork(details,link,requestId,refilter){
     if(!result.ok||!result.revision)throw Error();
     link.workState=name==='release'?'free':name==='finish'?'done':'busy';
     link.mine=name!=='release';link.workRevision=result.revision;
-    render();refilter();
+    checkReplies();
+    if($('quoteWork').value)loadCloudQuoteLinks().catch(()=>toast('Обновите ответы.'));
+    else{render();refilter();}
    }catch(error){
     if(!valid())return;
     if(error.status===409){
@@ -1589,7 +1614,8 @@ async function loadCloudQuoteLinks(){
  // Invalidate every older request before checking the current company and role.
  // A response started under a previous company/role must never repaint this list.
  const requestId=++quoteLinksRequest;
- const unread=unreadOnly(),suffix=unread?'&inbox=unread':'';
+ const unread=unreadOnly(),work=$('quoteWork').value;
+ const suffix=(unread?'&inbox=unread':'')+(work?'&work='+encodeURIComponent(work):'');
  const more=$('quoteMore'),noticeMore=$('quoteMoreNotice');
  more.hidden=true;
  more.disabled=false;
@@ -1617,7 +1643,8 @@ async function loadCloudQuoteLinks(){
   if(!links.length){
    const empty=document.createElement('div');
    empty.className='empty';
-   empty.textContent=unread?'Нет непрочитанных ответов.':'Пока нет отправленных ссылок на сметы.';
+   if(work){setupQuoteFilters([],false);$('quoteCount').textContent='';}
+   empty.textContent=work?'Нет ответов с выбранным статусом обработки.':unread?'Нет непрочитанных ответов.':'Пока нет отправленных ссылок на сметы.';
    box.append(empty);
    return;
   }
@@ -4073,7 +4100,7 @@ async function loadLeads(more=false){
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name){
-if(name!=='history'&&unreadOnly())setReplyMode(false);
+if(name!=='history'&&(unreadOnly()||$('quoteWork').value))setReplyMode(false);
 if(name!=='customers'){
  leadVersion++;leadDigits=leadName='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
  $('leadRows').replaceChildren();$('leadState').textContent='';$('leadInbox').hidden=true;

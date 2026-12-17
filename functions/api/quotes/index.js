@@ -17,15 +17,21 @@ export async function onRequestGet({ request, env }) {
   const inbox = url.searchParams.get("inbox");
   if (inbox === "summary") {
     const row = await env.DB.prepare(
-      `SELECT COUNT(*) AS unread FROM public_quote_links q
+      `SELECT COUNT(*) FILTER (WHERE seen.link_id IS NULL) AS unread,
+              COUNT(*) FILTER (WHERE work.finished=0 AND work.user_id=?) AS mine,
+              COUNT(*) FILTER (WHERE COALESCE(work.finished,0)=0 AND worker.user_id IS NULL) AS free
+         FROM public_quote_links q
          JOIN quote_responses r ON r.link_id=q.id
          JOIN calculations c ON c.company_id=q.company_id AND c.id=q.calculation_id
+         LEFT JOIN quote_response_reads seen ON seen.link_id=q.id AND seen.user_id=?
+         LEFT JOIN quote_response_owners work ON work.link_id=q.id
+         LEFT JOIN company_memberships worker ON worker.company_id=q.company_id AND worker.user_id=work.user_id
+           AND worker.is_active=1 AND worker.role IN ('owner','administrator','manager')
         WHERE q.company_id=? AND EXISTS (SELECT 1 FROM company_memberships m
           WHERE m.company_id=q.company_id AND m.user_id=? AND m.is_active=1
-            AND m.role IN ('owner','administrator','manager'))
-          AND NOT EXISTS (SELECT 1 FROM quote_response_reads seen WHERE seen.link_id=q.id AND seen.user_id=?)`
-    ).bind(companyId,user.id,user.id).first();
-    return json({unread:row.unread});
+            AND m.role IN ('owner','administrator','manager'))`
+    ).bind(user.id,user.id,companyId,user.id).first();
+    return json({unread:row.unread,mine:row.mine,free:row.free});
   }
   const responseFor = url.searchParams.get("responseFor");
   if (responseFor !== null) {
@@ -62,6 +68,15 @@ export async function onRequestGet({ request, env }) {
 
   const responses = await env.DB.prepare("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_response_reads') AS hasReads, EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_response_owners') AS hasOwners FROM sqlite_master WHERE type='table' AND name='quote_responses'").first();
   const owners = !!responses?.hasOwners;
+  const workFilter = url.searchParams.get("work") || "";
+  const filters = {
+    free: "COALESCE(work.finished,0)=0 AND worker.user_id IS NULL",
+    busy: "work.finished=0 AND worker.user_id IS NOT NULL",
+    mine: "work.finished=0 AND worker.user_id=?",
+    done: "work.finished=1"
+  };
+  if (workFilter && !Object.hasOwn(filters,workFilter)) return json({error:"invalid_work_filter"},400);
+  if (workFilter && !owners) return json({error:"inbox_unavailable"},503);
   const track = !!responses?.hasReads;
   if (inbox === "unread" && !track) return json({error:"inbox_unavailable"},503);
   const rows = await env.DB.prepare(
@@ -89,10 +104,11 @@ export async function onRequestGet({ request, env }) {
              AND actor_m.is_active = 1
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
+      ${workFilter ? "AND r.link_id IS NOT NULL AND "+filters[workFilter] : ""}
       ${boundary}
       ORDER BY q.created_at DESC, q.id DESC
       LIMIT 101`
-  ).bind(...(owners ? [user.id] : []),...(track ? [user.id] : []),companyId, user.id, ...args).all();
+  ).bind(...(owners ? [user.id] : []),...(track ? [user.id] : []),companyId, user.id, ...(workFilter==="mine"?[user.id]:[]), ...args).all();
   const results = rows.results || [];
   const links = results.slice(0, 100);
   if (results.length <= 100) return json({ links });
