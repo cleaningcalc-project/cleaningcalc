@@ -818,6 +818,23 @@ button:disabled,.btn:disabled{
 #repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
 #orderSourceNote,#orderCustomerLabel{overflow-wrap:anywhere;color:#294369;line-height:1.55}
 #orderSourceReset{margin:0 0 14px}
+#teamDispatch[hidden]{display:none!important}
+#teamDispatch{margin:12px 0;padding:14px;border:1px solid #c9d9f4;background:#f5f8ff;border-radius:14px;color:#183d74}
+#teamDispatch summary{cursor:pointer;font-weight:700;line-height:1.55}
+#teamBadge{font-size:13px;color:#24496e}
+#teamDispatch :is(.teamFilters,#dispatchRoster){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:12px 0}
+#teamDispatch label{display:grid;gap:6px;min-width:0;font-size:14px;font-weight:700}
+#teamDispatch :is(button,select){box-sizing:border-box;min-width:0;max-width:100%;margin:0;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#teamDispatch select{width:100%;background:white;color:#183d74;border:1px solid #b1c8e6;border-radius:11px;padding:10px;font-size:16px}
+#dispatchRoster button{display:grid;gap:4px;text-align:left;background:white;color:#173c73;border:1px solid #c4d8f6;padding:10px;border-radius:11px;cursor:pointer}
+#dispatchRoster button[aria-pressed=true]{border-color:#2260c9;background:#e6efff;box-shadow:inset 0 0 0 1px #2260c9}
+#teamDispatch :is(small,.sub){color:#365479;font-size:14px;line-height:1.5}
+#teamSummary{font-size:14px;font-weight:700;margin:10px 0}
+#teamQueue{display:grid;gap:8px}
+#teamQueue article{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;background:white;border:1px solid #d5e0f3;border-radius:12px}
+#teamQueue article>div{flex:1 1 235px;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+#teamQueue article b{color:#754204;font-size:14px}
+#teamQueue article button{flex:0 1 auto;padding:10px 14px}
 #dispatchTools{margin:12px 0;padding:14px;border:1px solid #c9d9f4;background:#f5f8ff;border-radius:14px;color:#183d74}
 #dispatchTools summary{cursor:pointer;font-weight:700;line-height:1.45}
 #dispatchTools .dispatchOptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:end;gap:12px;margin:12px 0}
@@ -1258,6 +1275,22 @@ button:disabled,.btn:disabled{
  <button type="button" class="btn ghost" id="printWeek" disabled>Распечатать план недели</button>
  <strong id="weekLoad" aria-live="polite" style="color:#24496e;font-size:14px;line-height:1.55"></strong>
 </div>
+<details id="teamDispatch" hidden>
+ <summary>Распределение выездов <span id="teamBadge"></span></summary>
+ <p class="sub" id="teamPeriod"></p>
+ <div id="dispatchRoster" aria-label="Загрузка сотрудников"></div>
+ <div class="teamFilters">
+  <label>Запас на дорогу<select id="teamTravel">
+   <option value="0">Без запаса</option><option value="15">15 минут</option><option value="30">30 минут</option><option value="45">45 минут</option><option value="60">1 час</option><option value="90">1 ч 30 мин</option>
+  </select></label>
+  <label>Проверить<select id="teamIssue">
+   <option value="all">Все замечания</option><option value="unassigned">Без исполнителя</option><option value="overlap">Пересечения</option><option value="travel">Мало времени на дорогу</option><option value="duration">Без длительности</option><option value="address">Без адреса</option>
+  </select></label>
+ </div>
+ <p class="sub">Список учитывает выбранные день и сотрудника. Перерывы рассчитаны между выездами этой недели с известной длительностью. Время в пути задаётся вручную.</p>
+ <div id="teamSummary" role="status"></div>
+ <div id="teamQueue"></div>
+</details>
 <details id="dispatchTools">
  <summary>План для исполнителя и проверка расписания</summary>
  <div class="dispatchOptions">
@@ -2141,14 +2174,19 @@ function orderPageUrl(){
 }
 async function loadOrderWeek(){
  const requestId=++weekRequest;
+ const weekUser=currentUser;
+ $('teamDispatch').hidden=true;
+ $('teamQueue').replaceChildren();$('dispatchRoster').replaceChildren();
+ $('teamTravel').onchange=$('teamIssue').onchange=null;
  clearDispatchTools();
  $('dispatchDate').value='';
  $('dispatchView').disabled=true;
  $('dispatchView').onchange=null;
  const scope=JSON.stringify([currentCompanyId,currentRole]);
  const picker=$('weekWorker');
- if(picker.dataset.scope!==scope){picker.replaceChildren();picker.dataset.scope=scope;$('dispatchView').value='all';}
- picker.hidden=true;
+ if(picker.dataset.scope!==scope){picker.replaceChildren();picker.dataset.scope=scope;$('dispatchView').value='all';$('teamTravel').value='0';$('teamIssue').value='all';}
+ picker.hidden=!['owner','administrator','manager'].includes(currentRole);
+ picker.disabled=true;
  picker.onchange=null;
  $('dispatchDay').disabled=true;
  $('dispatchDay').onchange=null;
@@ -2175,6 +2213,7 @@ async function loadOrderWeek(){
    seen.add(cursor);
   }while(cursor);
   if(scope!==JSON.stringify([currentCompanyId,currentRole]))return;
+  if(weekUser!==currentUser)return;
   showWeekWorkload([...week.values()],picker,requestId,scope);
  }catch(error){
   if(requestId!==weekRequest)return;
@@ -2396,6 +2435,26 @@ async function refreshReminders(){
 }
 $('reminderQueue').ontoggle=refreshReminders;
 $('reloadReminders').onclick=refreshReminders;
+let ordersOpening=null;
+function openCloudOrders(){
+ const company=currentCompanyId,user=currentUser,role=currentRole;
+ const current=()=>company===currentCompanyId&&user===currentUser&&role===currentRole;
+ if(ordersOpening?.current())return ordersOpening.ready;
+ const entry={current};
+ ordersOpening=entry;
+ entry.ready=(async()=>{
+  try{
+   try{await loadCloudExecutors();}
+   catch(error){
+    if(!current())return;
+    cloudExecutors=[];
+    toast('Не удалось обновить список исполнителей: '+error.message);
+   }
+   if(current())await loadCloudOrders();
+  }finally{if(ordersOpening===entry)ordersOpening=null;}
+ })();
+ return entry.ready;
+}
 async function loadCloudOrders(){
  if($('reminderQueue').open)refreshReminders();
  await Promise.all([loadOrderList(),loadOrderWeek()]);
@@ -3088,6 +3147,111 @@ $('dispatchDate').onchange=()=>{
  calendarWeekStart=mondayOf(date);
  loadOrderWeek().catch(()=>toast('Не удалось загрузить календарь'));
 };
+function dispatchTravelGaps(orders,minimum){
+ const gaps=new Map(),latest=new Map();
+ if(!minimum)return gaps;
+ for(const visit of orders.filter(dispatchActive).sort((a,b)=>a.scheduledAt-b.scheduledAt)){
+  if(!visit.assignedTo||!(Number(visit.durationMinutes)>0))continue;
+  const start=Number(visit.scheduledAt),end=start+Number(visit.durationMinutes)*60;
+  const prev=latest.get(visit.assignedTo);
+  if(prev&&prev.end<=start&&start-prev.end<minimum*60){
+   const minutes=Math.floor((start-prev.end)/60);
+   for(const [id,side] of [[prev.id,'after'],[visit.id,'before']]){
+    const value=gaps.get(id)||{};
+    value[side]=minutes;gaps.set(id,value);
+   }
+  }
+  if(!prev||end>prev.end)latest.set(visit.assignedTo,{end,id:visit.id});
+ }
+ return gaps;
+}
+function renderDispatchTeam(orders,conflicts,picker,selected,valid){
+ const root=$('teamDispatch'),roster=$('dispatchRoster'),queue=$('teamQueue');
+ root.hidden=false;
+ const day=orders.filter(o=>dispatchActive(o)&&(!selected||localDayKey(new Date(o.scheduledAt*1000))===selected.key));
+ const groups=new Map();
+ for(const o of day){
+  const key=o.assignedTo?'worker:'+o.assignedTo:'unassigned';
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(o);
+ }
+ $('teamPeriod').textContent=(selected?selected.label:$('calendarWeekLabel').textContent)+' · Открытые выезды. Часы указаны без дороги и без вычетов за пересечения.';
+ roster.replaceChildren();
+ for(const opt of picker.options){
+  const list=opt.value?(groups.get(opt.value)||[]):day;
+  const minutes=list.reduce((sum,o)=>sum+Number(o.durationMinutes||0),0);
+  const missing=list.filter(o=>!o.durationMinutes).length;
+  const btn=document.createElement('button'),name=document.createElement('strong'),meta=document.createElement('small');
+  btn.type='button';btn.setAttribute('aria-pressed',String(opt.value===picker.value));
+  name.textContent=opt.textContent;
+  meta.textContent='Выездов: '+list.length+' · '+Math.floor(minutes/60)+' ч '+minutes%60+' мин'+(missing?' · Без длительности: '+missing:'');
+  btn.append(name,meta);
+  btn.onclick=()=>{
+   if(!valid())return;
+   picker.value=opt.value;picker.dispatchEvent(new Event('change'));
+   roster.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+  };
+  roster.append(btn);
+ }
+ function updateQueue(){
+  if(!valid())return;
+  const buffer=Number($('teamTravel').value);
+  const gaps=dispatchTravelGaps(orders,buffer);
+  const issues=[];
+  for(const order of picker.value?(groups.get(picker.value)||[]):day){
+   const flags=new Map(),gap=gaps.get(order.id);
+   if(!order.assignedTo)flags.set('unassigned','Без исполнителя');
+   if(conflicts.has(order.id))flags.set('overlap','Пересечение');
+   if(gap){
+    const labels=[];
+    if(gap.before!=null)labels.push('до выезда '+gap.before+' мин');
+    if(gap.after!=null)labels.push('после выезда '+gap.after+' мин');
+    flags.set('travel','Мало времени на дорогу: '+labels.join(', '));
+   }
+   if(!order.durationMinutes)flags.set('duration','Без длительности');
+   if(!String(order.address||'').trim())flags.set('address','Без адреса');
+   if(flags.size)issues.push({order,flags});
+  }
+  issues.sort((a,b)=>a.order.scheduledAt-b.order.scheduledAt);
+  const kind=$('teamIssue').value,rows=issues.filter(x=>kind==='all'||x.flags.has(kind));
+  $('teamBadge').textContent='· Проверить: '+issues.length;
+  $('teamSummary').textContent=kind==='travel'&&!buffer?'Выберите запас на дорогу для проверки.':rows.length?'Показано выездов: '+rows.length+' из '+issues.length:'По этим условиям замечаний нет.';
+  queue.replaceChildren();
+  let start=0;
+  function showNext(){
+   if(!valid())return;
+   const page=rows.slice(start,start+20);start+=page.length;
+   for(const {order,flags} of page){
+    const row=document.createElement('article'),details=document.createElement('div'),time=document.createElement('strong'),meta=document.createElement('small'),reason=document.createElement('b');
+    time.textContent=formatOrderDateTime(order.scheduledAt)+visitEndLabel(order);
+    meta.textContent=[order.executorName,order.address].filter(Boolean).join(' · ');
+    reason.textContent=[...flags.values()].join(' · ');
+    details.append(time,meta,reason);
+    const choose=['new','assigned'].includes(order.status)&&order.durationMinutes&&(flags.has('unassigned')||flags.has('overlap')||flags.has('travel'));
+    const action=document.createElement('button');action.type='button';action.className='btn ghost';
+    action.textContent=choose?'Подобрать исполнителя':'Открыть выезд';
+    action.setAttribute('aria-controls','visitPanel');action.setAttribute('aria-expanded','false');
+    action.onclick=()=>{
+     if(!valid()||!action.isConnected)return;
+     openVisit(order,action);
+     if(!choose||activeVisit!==action)return;
+     const panel=$('visitDetails'),input=panel.querySelector('.availabilityBuffer'),lookup=panel.querySelector('.availabilityLookup');
+     if(!input||!lookup)return;
+     input.value=String(buffer);lookup.click();lookup.focus({preventScroll:true});
+     lookup.scrollIntoView({block:'center'});
+    };
+    row.append(details,action);queue.append(row);
+   }
+   if(start<rows.length){
+    const more=document.createElement('button');more.type='button';more.className='btn ghost';more.textContent='Ещё выезды ('+(rows.length-start)+')';
+    more.onclick=()=>{more.remove();showNext();};queue.append(more);
+   }
+  }
+  showNext();
+ }
+ $('teamTravel').onchange=$('teamIssue').onchange=updateQueue;
+ updateQueue();
+}
 function showWeekWorkload(orders,picker,requestId,scope){
  const viewer=currentUser;
  const manage=['owner','administrator','manager'].includes(currentRole);
@@ -3114,6 +3278,7 @@ function showWeekWorkload(orders,picker,requestId,scope){
   picker.value=previous;
   if(picker.selectedIndex<0)picker.selectedIndex=0;
   picker.hidden=false;
+  picker.disabled=false;
  }
  function refresh(){
   if(requestId!==weekRequest||scope!==JSON.stringify([currentCompanyId,currentRole]))return;
@@ -3151,6 +3316,7 @@ function showWeekWorkload(orders,picker,requestId,scope){
   $('dispatchDate').value=selected?localDayKey(chosen):'';
   renderOrderCalendar(visible,conflicts);
   const choice=view.value,day=dayPicker.value;
+  if(manage)renderDispatchTeam(orders,conflicts,picker,selected,()=>requestId===weekRequest&&viewer===currentUser&&scope===JSON.stringify([currentCompanyId,currentRole]));
   configureDispatch(visible,conflicts,!manage||key.startsWith('worker:'),()=>requestId===weekRequest&&viewer===currentUser&&scope===JSON.stringify([currentCompanyId,currentRole])&&(!manage||picker.value===key)&&view.value===choice&&dayPicker.value===day);
   const filter=manage?picker.selectedOptions[0].textContent:'Мои выезды';
   $('printWeek').disabled=!visits.length;
@@ -3289,7 +3455,7 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
  const company=currentCompanyId,role=currentRole;
  const people=cloudExecutors.slice();
  const lookup=document.createElement('button');
- lookup.type='button';lookup.className='btn ghost';lookup.textContent='Кто свободен?';
+ lookup.type='button';lookup.className='btn ghost availabilityLookup';lookup.textContent='Кто свободен?';
  const result=document.createElement('div');
  result.className='workerAvailability';result.setAttribute('aria-live','polite');
  result.style.cssText='flex:1 0 100%;min-width:0;display:grid;gap:7px;color:#234669;font-size:14px;overflow-wrap:anywhere';
@@ -3297,7 +3463,7 @@ function addAvailabilityPicker(order,controls,select,assign,scheduleChanged){
  bufferLabel.textContent='На дорогу, мин';
  bufferLabel.style.cssText='display:grid;gap:4px;font-size:13px;color:#294369';
  const buffer=document.createElement('input');
- buffer.type='number';buffer.inputMode='numeric';buffer.min='0';buffer.max='1440';buffer.step='1';buffer.placeholder='0';
+ buffer.className='availabilityBuffer';buffer.type='number';buffer.inputMode='numeric';buffer.min='0';buffer.max='1440';buffer.step='1';buffer.placeholder='0';
  buffer.style.cssText='width:125px;max-width:100%;padding:8px;font-size:16px;border:1px solid var(--line);border-radius:8px';
  bufferLabel.append(buffer);
  controls.append(bufferLabel,lookup,result);
@@ -4349,7 +4515,7 @@ if(currentRole==='executor'){
  try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
  try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
 }
-try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('orderMatchCount').textContent='';$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
+try{await openCloudOrders();}catch(error){$('orderMatchCount').textContent='';$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
 if(currentRole!=='executor'&&!companySettingsLoaded){
  const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
@@ -4860,7 +5026,7 @@ if(name==='history')loadCloudQuoteLinks().catch(error=>toast('Ошибка за�
 showLeadCount();
 if(name==='customers'&&cloudMode)loadLeads();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
-if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
+if(name==='orders'&&cloudMode)openCloudOrders().catch(error=>toast('Ошибка загрузки заказов: '+error.message));
  if(name==='finance'&&cloudMode)loadFinance(priorityOrderId).catch(error=>toast('Ошибка финансового отчёта: '+error.message));
 if(name==='orders')syncOrderCustomer();
 window.scrollTo({top:0,behavior:'smooth'});
