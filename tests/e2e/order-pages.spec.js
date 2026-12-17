@@ -18,11 +18,16 @@ for(const width of [320,390,1440]){
     rates:{regular:90,general:160,after:220},
     extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
    }});
+   if(path==="/api/orders/assignees")json.executors=[{userId:"worker",fullName:"Дарья"}];
    if(path==="/api/orders"){
     const q=new URL(req.url()).searchParams;
     const query=decodeURIComponent(req.headers()["x-order-search"]||"");
     if(query)searches.push({query,url:req.url(),status:q.get("status")});
-    if(q.has("scheduledFrom")){
+    if(q.get("unassigned")==="1"&&q.get("unscheduled")==="1"){
+     json.orders=[{...record,customerName:"Свободный заказ"}];
+    }else if(q.get("workerId")==="worker"&&q.has("scheduledFrom")){
+     json.orders=[{...record,customerName:"Антон",address:"Выбранный период"}];
+    }else if(q.has("scheduledFrom")){
      const scheduledAt=Number(q.get("scheduledFrom"))+3600;
      if(!q.has("cursor")){json.orders=[{...record,scheduledAt}];json.nextCursor="week";}
      else if(q.get("cursor")==="week")json.orders=[{...record,id:"extra",customerName:"Второй выезд",address:"Улица Тестовая, 12",customerPhone:"+7 (999) 123-45-67",scheduledAt}];
@@ -85,6 +90,26 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#ordersCalendar")).toContainText("Второй выезд");
   await expect(search).toHaveValue("антон");
   await expect(page.locator("#ordersList .record")).toHaveCount(2);
+  await page.selectOption("#orderWorkerFilter","id:worker");
+  await page.selectOption("#orderPeriod","custom");
+  await page.fill("#orderFrom","2026-12-17");
+  await page.fill("#orderTo","2026-12-16");
+  await expect(page.locator("#orderMatchCount")).toContainText("раньше");
+  await page.fill("#orderTo","2026-12-18");
+  await expect(page.locator("#ordersList")).toContainText("Выбранный период");
+  const period=new URL(searches.at(-1).url).searchParams;
+  expect(period.get("workerId")).toBe("worker");
+  expect(period.get("status")).toBe("new");
+  expect(Number(period.get("scheduledTo"))-Number(period.get("scheduledFrom"))).toBe(172800);
+  expect(await page.locator("#orderFilters").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.click("#resetOrderFilters");
+  await page.selectOption("#orderPeriod","none");
+  await page.selectOption("#orderWorkerFilter","none");
+  await expect(page.locator("#ordersList")).toContainText("Свободный заказ");
+  await expect(page.locator("#ordersCalendar")).toContainText("Второй выезд");
+  await page.click("#resetOrderFilters");
+  await expect(page.locator("#orderWorkerFilter")).toHaveValue("");
+  await expect(page.locator("#orderPeriod")).toHaveValue("");
  });
 }
 
@@ -99,6 +124,7 @@ test("Executor calendar exposes no pricing or assignment controls",async({page})
  });
  await page.goto("https://example.test");
  await expect(page.locator("#ordersCalendar")).toContainText("Клиент");
+ await expect(page.locator("#orderWorkerField")).toBeHidden();
  await page.locator("#ordersCalendar .visit").click();
  const panel=page.locator("#visitPanel");
  await expect(panel).toContainText("Клиент");

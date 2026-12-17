@@ -804,6 +804,11 @@ button:disabled,.btn:disabled{
 #history [hidden]{display:none!important}
 #calcCount{color:#294369;font-size:14px}
 #historyList .record>div{min-width:0;overflow-wrap:anywhere}
+#orderFilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
+#orderFilters [hidden]{display:none!important}
+#orderFilters label{display:grid;gap:6px;min-width:0;margin:0;color:#294369;font-weight:700;font-size:14px}
+#orderFilters :is(select,input,button){box-sizing:border-box;min-width:0;width:100%;margin:0;min-height:46px;font-size:16px}
+#orderFilters :is(select,input){border:1px solid #b1c8e6;border-radius:11px;background-color:#f6f9ff;color:#173c73;padding:10px}
 #replyTasks{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #replyTasks[hidden],#replyTasks button[hidden]{display:none!important}
 #replyTasks button{flex:1 1 200px;min-width:0;height:auto;min-height:44px;white-space:normal;font-size:15px}
@@ -1241,9 +1246,13 @@ button:disabled,.btn:disabled{
 </section>
 </div>
 <div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск по всем заказам</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
-<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-<select id="orderFilterStatus" aria-label="Статус заказа" style="flex:1 1 155px"><option value="">Все статусы</option></select>
-<button type="button" class="btn ghost" id="resetOrderFilters" style="width:auto">Сбросить фильтры</button></div>
+<div id="orderFilters">
+<label>Статус заказа<select id="orderFilterStatus" aria-label="Статус заказа"><option value="">Все статусы</option></select></label>
+<label id="orderWorkerField" hidden>Исполнитель<select id="orderWorkerFilter"><option value="">Все исполнители</option><option value="none">Без исполнителя</option></select></label>
+<label>Дата выезда<select id="orderPeriod"><option value="">Все даты</option><option value="today">Сегодня</option><option value="tomorrow">Завтра</option><option value="week">Эта неделя</option><option value="custom">Выбрать период</option><option value="none">Без даты</option></select></label>
+<label hidden id="fromField">С даты<input id="orderFrom" type="date" min="1970-01-01" max="2099-12-31"></label>
+<label hidden id="toField">По дату включительно<input id="orderTo" type="date" min="1970-01-01" max="2099-12-31"></label>
+<button type="button" class="btn ghost" id="resetOrderFilters">Сбросить фильтры</button></div>
 <p class="sub" id="orderMatchCount" role="status"></p><div id="ordersList" class="list"><div class="empty">Загрузка заказов...</div></div>
 <button type="button" class="btn secondary" id="ordersMore" hidden>Показать ещё заказы</button>
 <p id="ordersMoreNotice" class="sub" role="status"></p></div>
@@ -2019,10 +2028,25 @@ async function saveCloudCalculation(c){
 let executorLoadRequest=0;
 async function loadCloudExecutors(){
  const requestId=++executorLoadRequest;
- if(!['owner','administrator','manager'].includes(currentRole)){cloudExecutors=[];return;}
+ const picker=$('orderWorkerFilter'),field=$('orderWorkerField');
+ const scope=JSON.stringify([currentCompanyId,currentUser?.id,currentRole]);
+ if(picker.dataset.scope!==scope){
+  picker.dataset.scope=scope;picker.options.length=2;picker.value='';
+ }
+ field.hidden=!['owner','administrator','manager'].includes(currentRole);
+ if(field.hidden){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  if(requestId!==executorLoadRequest)return;
  cloudExecutors=data.executors||[];
+ const selected=picker.value;
+ picker.options.length=2;
+ for(const person of cloudExecutors){
+  picker.add(new Option(person.fullName||person.email||'Сотрудник','id:'+person.userId));
+ }
+ picker.value=selected;
+ if(picker.selectedIndex<0){
+  picker.add(new Option('Прежний исполнитель',selected));picker.value=selected;
+ }
 }
 let orderLoadRequest=0,weekRequest=0,ordersCursor=null;
 const loadedOrderIds=new Set();
@@ -2070,7 +2094,32 @@ async function loadOrderWeek(){
   $('ordersCalendar').replaceChildren(retry);
  }
 }
-let orderSearchTimer;
+let orderSearchTimer,orderListFilters='';
+function orderDateAndWorker(){
+ const params=new URLSearchParams(),period=$('orderPeriod').value;
+ const worker=$('orderWorkerField').hidden?'':$('orderWorkerFilter').value;
+ if(worker==='none')params.set('unassigned','1');
+ else if(worker.startsWith('id:'))params.set('workerId',worker.slice(3));
+ if(period==='none')params.set('unscheduled','1');
+ else if(period){
+  const now=new Date();
+  let start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),end;
+  if(period==='custom'){
+   const from=$('orderFrom'),to=$('orderTo');
+   if(!from.value||!to.value||!from.validity.valid||!to.validity.valid)return {error:'Укажите начало и конец периода.'};
+   if(from.value>to.value)return {error:'Дата окончания раньше даты начала. Исправьте период.'};
+   start=new Date(from.value+'T00:00:00');end=new Date(to.value+'T00:00:00');
+  }else{
+   if(period==='week')start=mondayOf(now);
+   if(period==='tomorrow')start.setDate(start.getDate()+1);
+   end=new Date(start);
+  }
+  end.setDate(end.getDate()+(period==='week'?7:1));
+  params.set('scheduledFrom',String(start.getTime()/1000));
+  params.set('scheduledTo',String(end.getTime()/1000));
+ }
+ return {suffix:params.size?'&'+params.toString():''};
+}
 const orderEdits=new Map();
 function rememberOrderEdits(){
  for(const card of $('ordersList').children){
@@ -2085,9 +2134,17 @@ async function loadOrderList(append=false){
  const requestId=++orderLoadRequest;
  const more=$('ordersMore'),notice=$('ordersMoreNotice');
  const cursor=append?ordersCursor:null;
+ if(!cursor){
+  const filters=orderDateAndWorker();
+  if(filters.error){
+   rememberOrderEdits();$('ordersList').replaceChildren();$('orderMatchCount').textContent=filters.error;
+   ordersCursor=null;more.hidden=true;notice.textContent='';return;
+  }
+  orderListFilters=filters.suffix;
+ }
  more.disabled=true;notice.textContent='';
  try{
-  const url=orderPageUrl()+(status?'&status='+encodeURIComponent(status):'')+(cursor?'&cursor='+encodeURIComponent(cursor):'');
+  const url=orderPageUrl()+orderListFilters+(status?'&status='+encodeURIComponent(status):'')+(cursor?'&cursor='+encodeURIComponent(cursor):'');
   const data=await readCloudState(url,query?{'X-Order-Search':encodeURIComponent(query)}:{});
   if(company!==currentCompanyId||user!==currentUser||role!==currentRole)return;
   if(requestId!==orderLoadRequest)return;
@@ -2557,7 +2614,15 @@ function refreshOrderSearch(delay=0){
 }
 $('orderSearch').addEventListener('input',()=>refreshOrderSearch(250));
 $('orderFilterStatus').addEventListener('change',()=>refreshOrderSearch());
+function syncOrderPeriod(){
+ $('fromField').hidden=$('toField').hidden=$('orderPeriod').value!=='custom';
+}
+for(const id of ['orderPeriod','orderFrom','orderTo','orderWorkerFilter']){
+ $(id).addEventListener('change',()=>{syncOrderPeriod();refreshOrderSearch();});
+}
 $('resetOrderFilters').addEventListener('click',()=>{
+ $('orderFrom').value=$('orderTo').value=$('orderPeriod').value=$('orderWorkerFilter').value='';
+ syncOrderPeriod();
  $('orderSearch').value='';$('orderFilterStatus').value='';refreshOrderSearch();
 });
 function renderOrders(orders,append=false){
@@ -2570,7 +2635,7 @@ function renderOrders(orders,append=false){
  if(append&&!orders.length){filterOrderCards();return;}
  if(!orders.length){
   const empty=document.createElement('div');empty.className='empty';
-  empty.textContent=$('orderSearch').value.trim()||$('orderFilterStatus').value?
+  empty.textContent=orderListFilters||$('orderSearch').value.trim()||$('orderFilterStatus').value?
    'Совпадений нет. Измените запрос или сбросьте фильтры.':'Заказов пока нет. Создайте первый заказ выше.';
   box.append(empty);return;
  }
