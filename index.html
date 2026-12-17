@@ -1160,7 +1160,7 @@ button:disabled,.btn:disabled{
 </section>
 <h2>Клиентская база</h2><p class="sub">Карточки клиентов вашей компании. Выберите клиента, чтобы подставить его данные в расчёт.</p>
 <div class="grid2">
-<div class="field"><label for="customerSearch">Поиск по имени, телефону или городу</label><input id="customerSearch" maxlength="100" placeholder="Начните вводить..."></div>
+<div class="field"><label for="customerSearch">Поиск по имени, телефону или городу</label><input id="customerSearch" type="search" autocomplete="off" maxlength="100" placeholder="Начните вводить..."></div>
 <div class="field"><label for="customerName">Имя клиента</label><input id="customerName" maxlength="100" placeholder="Имя или название"></div>
 <div class="field"><label for="customerPhone">Телефон / мессенджер</label><input id="customerPhone" maxlength="40" placeholder="+7 ..."></div>
 <div class="field"><label for="customerCity">Город</label><input id="customerCity" maxlength="80" placeholder="Город"></div></div>
@@ -1168,7 +1168,7 @@ button:disabled,.btn:disabled{
 <div class="field"><label for="customerNotes">Внутренние заметки</label><textarea id="customerNotes" maxlength="2000" rows="3" placeholder="Например, пожелания по уборке" aria-describedby="customerPrivacy"></textarea>
 <small id="customerPrivacy">Адрес и заметки не попадут в смету для клиента.</small></div>
 <button class="btn" id="createCustomer">Добавить клиента</button><p id="customerStatus" class="success" aria-live="polite"></p>
-</div><div class="card"><h2>Список клиентов</h2><div id="customerList" class="list"><div class="empty">Загрузка клиентской базы...</div></div></div>
+</div><div class="card"><h2>Список клиентов</h2><p class="sub" id="customerCount" role="status"></p><div id="customerList" class="list"><div class="empty">Загрузка клиентской базы...</div></div><button id="customerMore" type="button" class="btn secondary" hidden>Показать ещё клиентов</button></div>
 </section>
 
 <section class="page" id="orders">
@@ -1586,13 +1586,56 @@ $('calcSearch').oninput=renderHistory;
 $('calcType').onchange=renderHistory;
 $('calcReset').onclick=()=>{$('calcSearch').value='';$('calcType').value='';renderHistory();$('calcSearch').focus();};
 let customerSearchRequest=0;
+let customerCursor=null,customerQuery='';
+function customerPage(query,cursor){
+ const path='/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&paged=1'+
+  (cursor?'&cursor='+encodeURIComponent(cursor):'');
+ return readCloudState(path,query?{'X-Customer-Search':encodeURIComponent(query)}:{});
+}
+function displayCustomers(data){
+ customerCursor=data.nextCursor||null;
+ $('customerMore').hidden=!customerCursor;
+ $('customerMore').disabled=false;
+ $('customerCount').textContent=cloudCustomers.length?'Показано клиентов: '+cloudCustomers.length:'';
+ renderCustomers();
+}
 async function loadCloudCustomers(query=''){
  const requestId=++customerSearchRequest;
- const data=await apiRequest('/api/customers?companyId='+encodeURIComponent(currentCompanyId)+'&q='+encodeURIComponent(query));
- // Search requests can finish out of order; only the newest query may update the list.
- if(requestId!==customerSearchRequest)return;
- cloudCustomers=data.customers||[];renderCustomers();
+ const company=currentCompanyId,user=currentUser;
+ $('customerMore').hidden=true;
+ $('customerCount').textContent='Загружаем клиентов…';
+ try{
+  const data=await customerPage(query.trim());
+  if(requestId!==customerSearchRequest)return;
+  if(company!==currentCompanyId||user!==currentUser)return;
+  customerQuery=query.trim();
+  cloudCustomers=data.customers||[];
+  displayCustomers(data);
+ }catch(error){
+  if(requestId!==customerSearchRequest||company!==currentCompanyId||user!==currentUser)return;
+  $('customerCount').textContent='Не удалось обновить список. Показаны предыдущие результаты.';
+  throw error;
+ }
 }
+$('customerMore').onclick=async()=>{
+ const button=$('customerMore'),company=currentCompanyId,user=currentUser;
+ if(!customerCursor||!cloudMode||button.disabled||button.hidden)return;
+ const requestId=++customerSearchRequest;
+ const current=()=>requestId===customerSearchRequest&&company===currentCompanyId&&user===currentUser;
+ button.disabled=true;
+ try{
+  const data=await customerPage(customerQuery,customerCursor);
+  if(!current())return;
+  const seen=new Set(cloudCustomers.map(customer=>customer.id));
+  cloudCustomers.push(...data.customers.filter(customer=>!seen.has(customer.id)));
+  displayCustomers(data);
+ }catch{
+  if(current()){
+   button.disabled=false;
+   $('customerCount').textContent='Не удалось загрузить следующую страницу. Попробуйте ещё раз.';
+  }
+ }
+};
 const customerDrafts=new WeakMap();
 function renderCustomers(){
  const box=$('customerList');if(!box)return;
@@ -1602,7 +1645,11 @@ function renderCustomers(){
   if(draft&&draft.company===currentCompanyId&&draft.user===currentUser&&draft.role===currentRole)drafts.set(draft.id,row);
  }
  box.innerHTML='';
- if(!cloudCustomers.length){box.innerHTML='<div class="empty">Клиентов пока нет. Добавьте первую карточку выше.</div>';return;}
+ if(!cloudCustomers.length){
+  const empty=document.createElement('div');empty.className='empty';
+  empty.textContent=customerQuery?'Клиенты не найдены. Измените запрос.':'Клиентов пока нет. Добавьте первую карточку выше.';
+  box.append(empty);return;
+ }
  cloudCustomers.forEach(customer=>{
   if(drafts.has(customer.id)){box.append(drafts.get(customer.id));return;}
   const row=document.createElement('div');row.className='record';row.style.flexWrap='wrap';
