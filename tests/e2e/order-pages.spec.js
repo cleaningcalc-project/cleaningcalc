@@ -445,3 +445,70 @@ for(const width of [320,390,1440]){
   await expect(team.getByRole("button",{name:/Вера/})).toContainText("Выездов: 1");
  });
 }
+
+for(const width of [320,390,1440]){
+ test("Plan monthly repeats, skip overlaps and retry only unfinished dates at "+width,async({page})=>{
+  await page.setViewportSize({width,height:860});
+  const sent=[];
+  page.on("dialog",dialog=>dialog.accept());
+  await page.route("**/*",route=>{
+   const req=route.request(),url=new URL(req.url()),q=url.searchParams;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   const json={ok:true};
+   if(url.pathname==="/api/auth/me")Object.assign(json,{user:{id:"u",fullName:"Tester"},companies:[{companyId:"company",role:"manager",companyName:"Demo"}]});
+   if(url.pathname==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(url.pathname==="/api/customers")json.customers=[{id:"client",name:"Анна"}];
+   if(url.pathname==="/api/orders"&&req.method()==="POST"){
+    sent.push(req.postDataJSON());
+    if(sent.length===2)return route.fulfill({status:503,json:{error:"unavailable"}});
+    json.order={id:"saved-"+sent.length,status:"new"};
+   }
+   if(url.pathname==="/api/orders"&&req.method()==="GET"){
+    json.orders=[];
+    if(q.get("customerId")==="client"){
+     json.orders=q.has("scheduledFrom")?
+      [{customerId:"client",status:"assigned",scheduledAt:Number(q.get("scheduledFrom"))+86400+1800,durationMinutes:60}]:
+      [{id:"prior",customerId:"client",customerName:"Анна",status:"completed",calculationId:"estimate",repeatType:"regular",repeatArea:50,repeatTotal:4500,priceAmount:4500,address:"Дом 1",durationMinutes:90,createdAt:1700000000}];
+    }
+   }
+   return route.fulfill({json});
+  });
+  await page.goto("https://example.test");
+  await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  if(await page.locator("#menuToggle").isVisible())await page.click("#menuToggle");
+  await page.click("#customersTab");
+  await page.locator("#customerList").getByRole("button",{name:"Заказы",exact:true}).click();
+  await page.locator("#customerList").getByText("Повторить заказ").click();
+  await expect(page.locator("#orderDuration")).toHaveValue("90");
+  await page.fill("#orderScheduledAt","2032-01-31T10:00");
+  await page.selectOption("#seriesMode","month");
+  await page.click("#seriesPlan");
+  const dates=page.locator("#seriesDates");
+  await expect(dates.locator("input")).toHaveCount(4);
+  await expect(dates.locator("input").first()).toBeDisabled();
+  await expect(dates).toContainText("29 февраля");
+  await expect(dates).toContainText("31 марта");
+  await dates.locator("input").last().uncheck();
+  await expect(page.locator("#seriesAmount")).toContainText(/9\s?000/);
+  await expect(page.locator("#seriesMessage")).not.toHaveValue(/апреля/);
+  expect(await page.locator("#seriesPanel").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  expect(sent).toHaveLength(0);
+  await page.click("#seriesSave");
+  await expect(page.locator("#seriesStatus")).toContainText("Подтверждено заказов: 1");
+  await page.click("#seriesSave");
+  await expect(page.locator("#seriesStatus")).toContainText("Подтверждено заказов: 2");
+  expect(sent).toHaveLength(3);
+  expect(sent[0]).toMatchObject({customerId:"client",seriesVisit:true,calculationId:"estimate",expectedAmount:4500,durationMinutes:90,address:"Дом 1"});
+  expect(sent[0].idempotencyKey).not.toBe(sent[1].idempotencyKey);
+  expect(sent[1]).toEqual(sent[2]);
+  await page.selectOption("#seriesMode","7");
+  await page.click("#seriesPlan");
+  await expect(dates).toContainText("7 февраля");
+  await page.fill("#orderDuration","75");
+  await expect(dates).toBeEmpty();
+  await page.selectOption("#seriesMode","");
+  await expect(page.locator("#createOrder")).toBeVisible();
+ });
+}
