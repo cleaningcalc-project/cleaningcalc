@@ -100,7 +100,7 @@ export async function onRequestGet({ request, env }) {
     scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
     queryValues.push(start, end);
   }
-  const reminderOrderId = url.searchParams.get("reminderOrderId");
+  const reminderOrderId = url.searchParams.get("reminderOrderId") ?? url.searchParams.get("orderId");
   if (reminderOrderId !== null) {
     if (executor) return json({ error: "forbidden" }, 403);
     if (!validId(reminderOrderId)) return json({ error: "invalid_order_id" }, 400);
