@@ -754,6 +754,10 @@ button:disabled,.btn:disabled{
 }
 
 #customers .customer-wide{grid-column:1/-1}
+#customers .customer-orders{flex:1 0 100%;max-width:100%;overflow-wrap:anywhere}
+#customers .customer-orders article{display:grid;gap:6px;border-top:1px solid #dce6f4;padding:14px 0}
+#customers .customer-orders article span{color:#334f73;font-size:14px;line-height:1.45}
+#customers .customer-orders [role=status]{font-size:14px;color:#405779;margin:6px 0}
 #customers .customer-summary{min-width:0;max-width:100%;overflow-wrap:anywhere}
 #customers .customer-summary small{display:block;color:#405779}
 #customers .customer-summary summary{cursor:pointer;color:#1458ab;font-size:14px;font-weight:650;padding:10px 0}
@@ -1636,6 +1640,57 @@ $('customerMore').onclick=async()=>{
   }
  }
 };
+function addCustomerOrders(row,actions,customerId){
+ const company=currentCompanyId,user=currentUser;
+ const toggle=document.createElement('button'),panel=document.createElement('section');
+ const list=document.createElement('div'),state=document.createElement('div'),more=document.createElement('button');
+ toggle.type=more.type='button';toggle.textContent='Заказы';
+ panel.className='customer-orders';panel.hidden=true;panel.id='customer-orders-'+customerId;
+ panel.setAttribute('aria-label','Заказы клиента');
+ toggle.setAttribute('aria-controls',panel.id);toggle.setAttribute('aria-expanded','false');
+ state.setAttribute('role','status');panel.append(list,state,more);actions.append(toggle);row.append(panel);
+ let revision=0,cursor=null;
+ const valid=()=>panel.isConnected&&company===currentCompanyId&&user===currentUser&&
+  canPrepareReminders()&&$('customers').classList.contains('active');
+ async function loadPage(){
+  if(!valid()||panel.hidden)return;
+  const ticket=++revision;
+  const current=()=>ticket===revision&&valid()&&!panel.hidden;
+  more.hidden=true;state.textContent='Загружаем заказы…';
+  try{
+   const data=await readCloudState(orderPageUrl()+'&limit=10&customerId='+encodeURIComponent(customerId)+
+    (cursor?'&cursor='+encodeURIComponent(cursor):''));
+   if(!current())return;
+   const page=document.createDocumentFragment();
+   for(const order of data.orders){
+    if(order.customerId!==customerId)throw Error('customer_mismatch');
+    const card=document.createElement('article');
+    const line=(value,tag='span')=>{const el=document.createElement(tag);el.textContent=value;card.append(el);};
+    line((orderStatusLabels[order.status]||'Заказ')+' · '+rub(order.priceAmount),'strong');
+    line('Создан '+formatOrderDateTime(order.createdAt));
+    if(order.scheduledAt)line('Выезд '+formatOrderDateTime(order.scheduledAt)+visitEndLabel(order));
+    if(order.address)line(order.address);
+    if(order.executorName)line('Исполнитель: '+order.executorName);
+    line('Получено: '+rub(order.paidAmount)+(order.status==='cancelled'?'':' · Остаток: '+rub(order.balanceAmount)));
+    page.append(card);
+   }
+   list.append(page);cursor=data.nextCursor||null;
+   state.textContent=list.childElementCount?'Показано заказов: '+list.childElementCount:'У клиента пока нет заказов.';
+   more.textContent='Показать ещё заказы';more.hidden=!cursor;
+  }catch{
+   if(!current())return;
+   state.textContent='Не удалось загрузить заказы.';more.textContent='Повторить загрузку';more.hidden=false;
+  }
+ }
+ more.onclick=loadPage;
+ toggle.onclick=()=>{
+  if(!valid())return;
+  revision++;panel.hidden=!panel.hidden;cursor=null;list.replaceChildren();
+  toggle.setAttribute('aria-expanded',String(!panel.hidden));
+  toggle.textContent=panel.hidden?'Заказы':'Скрыть заказы';
+  if(!panel.hidden)loadPage();
+ };
+}
 const customerDrafts=new WeakMap();
 function renderCustomers(){
  const box=$('customerList');if(!box)return;
@@ -1711,7 +1766,7 @@ function renderCustomers(){
    });
    row.append(form);inputs.name.focus();
   });
-  actions.append(use,edit);row.append(actions);box.append(row);
+  actions.append(use,edit);row.append(actions);addCustomerOrders(row,actions,customer.id);box.append(row);
  });
 }
 const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
