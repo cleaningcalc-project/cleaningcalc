@@ -1,6 +1,6 @@
 import * as mail from '../functions/api/lead-mail.js';
 import * as leads from '../functions/api/leads.js';
-import {onRequestPost as createOrder} from '../functions/api/orders.js';
+import {onRequestGet as readOrders,onRequestPost as createOrder} from '../functions/api/orders.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -13,7 +13,9 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  t.after(()=>db.close());
  db.exec(`
 
- CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,duration_minutes,created_at DEFAULT (unixepoch()));
+ CREATE TABLE order_payments(id,company_id,order_id,amount);
+ CREATE TABLE order_payment_reversals(id,company_id,payment_id);
+ CREATE TABLE orders(assigned_to,updated_at,id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,duration_minutes,created_at DEFAULT (unixepoch()));
  CREATE UNIQUE INDEX order_keys ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
  CREATE TABLE customers(id,company_id,name,phone,created_by);
  CREATE TABLE calculations(id,company_id,created_by,customer_id,cleaning_type,area,rooms,bathrooms,windows_count,base_amount,extras_amount,adjustment_amount,total_amount,details_json,client_name_snapshot,client_phone_snapshot);
@@ -150,13 +152,21 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  }
  assert.equal(db.prepare('SELECT price_amount FROM orders').get().price_amount,7350);
  assert.equal((await (await inbox('&summary=1')).json()).pending,0);
- assert.ok((await (await inbox('&handled=1')).json()).leads[0].orderId);
+ const linkedId=(await (await inbox('&handled=1')).json()).leads[0].orderId;
+ assert.ok(linkedId);
+ const lookup=id=>readOrders({env,request:new Request(origin+'/api/orders?companyId=a&orderId='+encodeURIComponent(id),
+  {headers:{origin,cookie:'__Host-ck_session=u'}})});
+ db.exec("INSERT INTO orders(id,company_id,status) VALUES('another','a','new'),('private','b','new')");
+ assert.deepEqual((await (await lookup(linkedId)).json()).orders.map(o=>o.id),[linkedId]);
+ assert.deepEqual((await (await lookup('private')).json()).orders,[]);
+ assert.equal((await lookup('')).status,400);
  assert.equal((await inbox("",{...update,handled:false})).status,409);
  db.exec("UPDATE company_memberships SET company_id='b' WHERE user_id='u'");
  assert.equal((await inbox()).status,403);
  assert.equal((await inbox("",update)).status,403);
  db.exec("UPDATE company_memberships SET company_id='a',role='executor' WHERE user_id='u'");
  assert.equal((await inbox()).status,403);
+ assert.equal((await lookup(linkedId)).status,403);
  const revoke={companyId:'a',action:'revoke',linkKey};
  assert.equal((await call(revoke,'u')).status,403);
  assert.equal((await call(revoke)).status,200);
