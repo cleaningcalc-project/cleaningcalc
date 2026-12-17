@@ -1299,7 +1299,7 @@ button:disabled,.btn:disabled{
 <button class="btn secondary" type="button" id="unreadQuotes" aria-pressed="false">Только непрочитанные</button>
 <button class="btn secondary" type="button" id="refreshQuoteReplies">Обновить ответы</button>
 <div id="quoteFilters" hidden>
-<label>Поиск по клиенту<input id="quoteSearch" type="search" autocomplete="off" placeholder="Имя, телефон, город"></label>
+<label>Поиск по клиенту<input id="quoteSearch" maxlength="100" type="search" autocomplete="off" placeholder="Имя, телефон, город"></label>
 <label>Статус ссылки<select id="quoteStatus"><option value="">Все статусы</option><option>Действует</option><option>Срок истёк</option><option>Отозвана</option></select></label>
 <label>Ответ по ссылке<select id="quoteDecision"><option value="">Все ответы</option><option value="interested">Стоимость подходит</option><option value="changes">Нужны изменения</option><option value="pending">Без ответа</option></select></label>
 <label>Обработка ответа<select id="quoteWork"><option value="">Все ответы и ссылки</option><option value="free">Свободные</option><option value="mine">В работе у меня</option><option value="busy">Все в работе</option><option value="done">Обработанные</option></select></label>
@@ -1451,7 +1451,7 @@ $('brandTitle').textContent=settings.profile.company||'КлинингКальк'
 calc();
 }
 
-let quoteLinksRequest=0,replyCheck=0;
+let quoteLinksRequest=0,replyCheck=0,quoteSearchTimer;
 function unreadOnly(){return $('unreadQuotes').getAttribute('aria-pressed')==='true';}
 function setReplyMode(unread){
  const button=$('unreadQuotes');
@@ -1503,7 +1503,8 @@ function setupQuoteFilters(entries,hasMore){
  const normalize=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е');
  function filter(){
   const query=normalize(search.value);
-  const digits=/^[+()\d\s.-]+$/.test(query)?query.replace(/\D/g,''):'';
+  const raw=/^[+()\d\s.‑–-]+$/.test(query)?query.replace(/\D/g,''):'';
+  const digits=/^[78]\d{10}$/.test(raw)?raw.slice(1):raw;
   let count=0;
   for(const entry of entries){
    const {row,link,state}=entry;
@@ -1513,18 +1514,22 @@ function setupQuoteFilters(entries,hasMore){
    row.hidden=!workMatch||!match||!!(status.value&&status.value!==state)||!!(decision.value&&decision.value!==(link.decision||'pending'));
    if(!row.hidden)count++;
   }
-  const scope=hasMore?' · Поиск среди загруженных ссылок':'';
-  $('quoteCount').textContent=count?'Показано '+count+' из '+entries.length+scope:(hasMore?'Нет совпадений среди загруженных ссылок. Загрузите ещё.':'Нет совпадений. Измените поиск или сбросьте фильтры.');
+  const scope=hasMore?' · Есть ещё результаты':'';
+  $('quoteCount').textContent=count?'Показано '+count+' из '+entries.length+scope:(hasMore?'Нет совпадений на странице.':'Нет совпадений. Измените поиск или сбросьте фильтры.');
  }
- search.oninput=filter;
- status.onchange=filter;
  const reload=()=>loadCloudQuoteLinks().catch(()=>toast('Не удалось загрузить ответы.'));
- work.onchange=reload;
- decision.onchange=filter;
+ search.oninput=()=>{
+  clearTimeout(quoteSearchTimer);
+  ++quoteLinksRequest;
+  $('quoteMore').hidden=true;
+  $('quoteLinksList').replaceChildren();
+  $('quoteCount').textContent='Ищем сметы…';
+  quoteSearchTimer=setTimeout(reload,250);
+ };
+ status.onchange=work.onchange=decision.onchange=reload;
  $('quoteReset').onclick=()=>{
-  const refresh=!!work.value;
   work.value=decision.value='';search.value='';status.value='';
-  if(refresh)reload();else{filter();search.focus();}
+  reload();search.focus();
  };
  $('quoteFilters').hidden=false;
  filter();
@@ -1614,17 +1619,23 @@ async function loadCloudQuoteLinks(){
  // Invalidate every older request before checking the current company and role.
  // A response started under a previous company/role must never repaint this list.
  const requestId=++quoteLinksRequest;
+ clearTimeout(quoteSearchTimer);
  const unread=unreadOnly(),work=$('quoteWork').value;
- const suffix=(unread?'&inbox=unread':'')+(work?'&work='+encodeURIComponent(work):'');
+ const query=$('quoteSearch').value.trim(),decision=$('quoteDecision').value;
+ const statusCode={'Действует':'active','Срок истёк':'expired','Отозвана':'revoked'}[$('quoteStatus').value];
+ const suffix=(unread?'&inbox=unread':'')+(work?'&work='+encodeURIComponent(work):'')+
+  (statusCode?'&status='+statusCode:'')+(decision?'&decision='+encodeURIComponent(decision):'');
+ const headers=query?{'X-Quote-Search':encodeURIComponent(query)}:{};
+ const filtered=!!(query||decision||statusCode);
  const more=$('quoteMore'),noticeMore=$('quoteMoreNotice');
  more.hidden=true;
  more.disabled=false;
  more.onclick=null;
  noticeMore.textContent='';
- $('quoteFilters').hidden=true;
  $('quoteCount').textContent='';
  box.replaceChildren();
  if(!cloudMode||!currentCompanyId||!['owner','administrator','manager'].includes(currentRole)){
+  $('quoteFilters').hidden=true;
   const notice=document.createElement('div');
   notice.className='empty';
   notice.textContent='Управление ссылками доступно владельцу, администратору и менеджеру в облачном кабинете.';
@@ -1636,13 +1647,14 @@ async function loadCloudQuoteLinks(){
  loading.textContent='Загружаем ссылки…';
  box.append(loading);
  try{
-  const data=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+suffix);
+  const data=await readCloudState('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+suffix,headers);
   if(requestId!==quoteLinksRequest)return;
   box.replaceChildren();
   const links=data.links||[];
   if(!links.length){
    const empty=document.createElement('div');
    empty.className='empty';
+   if(filtered){setupQuoteFilters([],false);return;}
    if(work){setupQuoteFilters([],false);$('quoteCount').textContent='';}
    empty.textContent=work?'Нет ответов с выбранным статусом обработки.':unread?'Нет непрочитанных ответов.':'Пока нет отправленных ссылок на сметы.';
    box.append(empty);
@@ -1719,7 +1731,7 @@ async function loadCloudQuoteLinks(){
    more.disabled=true;
    noticeMore.textContent='Загружаем ссылки…';
    try{
-    const page=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+suffix+'&cursor='+encodeURIComponent(cursor));
+    const page=await readCloudState('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+suffix+'&cursor='+encodeURIComponent(cursor),headers);
     if(requestId!==quoteLinksRequest)return;
     cursor=page.nextCursor;
     appendPage(page.links||[]);

@@ -82,6 +82,19 @@ test('Quote feedback is scoped, immutable, idempotent and only accepted for live
   db.prepare("INSERT INTO public_quote_links VALUES(?,'a','c',2,?,4000000000,NULL)").run(id,id);
   db.prepare("INSERT INTO quote_responses(link_id,decision) VALUES(?,'changes')").run(id);
  }
+ db.exec(`INSERT INTO calculations VALUES('old','a',1000,'Алёна','+7 (900) 123-45-67','Орёл','client','regular',50,2,1,2,'{"extras":[]}',100);
+ UPDATE public_quote_links SET calculation_id='old' WHERE id='a';`);
+ const search=async(query,filter='')=>list({env,request:new Request(origin+'/api/quotes?companyId=a'+filter,
+  {headers:{cookie:'__Host-ck_session=session','X-Quote-Search':encodeURIComponent(query)}})});
+ for(const query of ['алена','ОРЕЛ','89001234567','+7 900 123-45-67','123 45']){
+  const result=await (await search(query,'&status=active&decision=changes&work=mine&inbox=unread')).json();
+  assert.deepEqual(result.links.map(l=>l.id),['a']);
+ }
+ for(const query of ['*','?','%','_'])assert.equal((await (await search(query)).json()).links.length,0);
+ for(const status of ['revoked','expired'])assert.equal((await (await search('Test','&status='+status+'&decision=pending')).json()).links.length,1);
+ assert.equal((await search('','&status=constructor')).status,400);
+ assert.equal((await search('','&decision=invalid')).status,400);
+ assert.equal((await search('x'.repeat(101))).status,400);
  assert.deepEqual(await counts(),{unread:106,free:105,mine:1});
  assert.deepEqual((await queue('mine')).links.map(row=>row.id),['a']);
  const page=await queue('free');
