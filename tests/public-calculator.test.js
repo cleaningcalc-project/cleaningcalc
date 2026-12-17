@@ -215,6 +215,24 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  const older=await (await history(client,"&cursor="+encodeURIComponent(recent.nextCursor))).json();
  assert.deepEqual(older.orders.map(o=>o.id),["old-a"]);
  assert.equal(older.nextCursor,undefined);
+ const findOrder=(query,params="")=>readOrders({env,request:new Request(origin+"/api/orders?companyId=a&paged=1&limit=1"+params,
+  {headers:{origin,cookie:"__Host-ck_session=u","X-Order-Search":encodeURIComponent(query)}})});
+ db.exec("SAVEPOINT directory_search");
+ db.prepare("UPDATE customers SET name=?, phone=? WHERE id=?").run("Алёна","+7 (999) 123-45-67",client);
+ db.exec("UPDATE users SET full_name='Семён' WHERE id='v'");
+ db.exec("UPDATE orders SET assigned_to='v',address='Берёзовая улица' WHERE id IN ('old-a','old-b','foreign')");
+ for(const term of ['алена','8 999 1234567','123-45','БЕРЕЗОВАЯ','семен']){
+  const first=(await (await findOrder(term,"&status=completed")).json());
+  assert.deepEqual(first.orders.map(row=>row.id),["old-a"]);
+  const second=await (await findOrder(term,"&status=completed&cursor="+encodeURIComponent(first.nextCursor))).json();
+  assert.deepEqual(second.orders.map(row=>row.id),["old-b"]);
+  assert.equal(second.nextCursor,undefined);
+ }
+ assert.equal((await findOrder("x".repeat(101))).status,400);
+ assert.deepEqual((await (await findOrder("*")).json()).orders,[]);
+ db.exec("UPDATE company_memberships SET role='executor' WHERE user_id='u'");
+ assert.deepEqual((await (await findOrder("семён")).json()).orders,[]);
+ db.exec("ROLLBACK TO directory_search; RELEASE directory_search");
  const repeat=(params={})=>calculateRepeat({env,request:new Request(origin+"/api/calculations",{
   method:"POST",headers:{origin,cookie:"__Host-ck_session=u"},body:JSON.stringify({companyId:"a",
    customerId:client,repeatOrderId:linkedId,repeatAction:"preview",area:999,extras:{},...params})})});
