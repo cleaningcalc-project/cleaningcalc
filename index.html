@@ -2335,7 +2335,7 @@ $('paymentBack').addEventListener('click',async()=>{
  if(!saved)return;
  const version=receiptVersion,box=$('orderReceipt');
  const current=()=>version===receiptVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
- const title=(saved.replayed?'Платёж был записан ранее':'Оплата записана')+' · '+rub(saved.amount);
+ const title=(saved.replayed?'Оплата записана ранее':'Оплата записана')+' · '+rub(saved.amount);
  box.hidden=false;
  box.textContent=title+' · Уточняем остаток…';
  try{
@@ -2506,8 +2506,8 @@ async function recordPayment(){
   if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
   else localStorage.removeItem(storageKey);
   if(returnContext&&returnContext===paymentReturn)returnContext.saved={orderId:saved.orderId,amount:saved.amount,replayed:result.replayed===true};
-  $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent=result.replayed?'Платёж был записан ранее.':'Оплата записана.';
-  toast('Оплата зарегистрирована');
+  $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent=result.replayed?'Оплата записана ранее.':'Оплата записана.';
+  toast(result.replayed?'Повторная запись не создана':'Оплата зарегистрирована');
   try{await loadFinance();}
   catch(refreshError){$('paymentStatus').textContent='Оплата сохранена. Не удалось обновить финансовый экран: '+refreshError.message;}
  }catch(error){
