@@ -7,6 +7,7 @@ for(const width of [320,390,1440]){
   const origin="https://example.test";
   let retries=0;
   const searches=[];
+  let writes=0;
   const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
   await page.setViewportSize({width,height:820});
   await page.route("**/*",route=>{
@@ -19,6 +20,10 @@ for(const width of [320,390,1440]){
     extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
    }});
    if(path==="/api/orders/assignees")json.executors=[{userId:"worker",fullName:"Дарья"}];
+   if(path==="/api/payments"&&req.method()==="POST")writes++;
+   if(path==="/api/payments"&&new URL(req.url()).searchParams.get("priorityOrderId")==="due"){
+    json.balances=[{orderId:"other",customerName:"Антон",balanceAmount:6000},{orderId:"due",customerName:"Антон",balanceAmount:4500}];
+   }
    if(path==="/api/orders"){
     const q=new URL(req.url()).searchParams;
     const query=decodeURIComponent(req.headers()["x-order-search"]||"");
@@ -55,6 +60,18 @@ for(const width of [320,390,1440]){
   await duration.fill("95");
   await search.fill("нет");
   await expect(page.locator("#ordersList")).toContainText("Совпадений нет");
+  await page.locator("#ordersList").getByRole("button",{name:"К оплате",exact:true}).click();
+  await expect(page.locator("#paymentOrder")).toHaveValue("due");
+  await expect(page.locator("#paymentAmount")).toHaveValue("4500");
+  await page.fill("#paymentAmount","1500");
+  await page.fill("#paymentNote","Частичная оплата");
+  await page.selectOption("#paymentOrder","other");
+  await expect(page.locator("#paymentAmount")).toHaveValue("");
+  await expect(page.locator("#paymentNote")).toHaveValue("");
+  expect(writes).toBe(0);
+  if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
+  await page.locator("#ordersTab").click();
+  await expect(page.locator("#ordersList")).toContainText("Остаток по заказу");
   await page.click("#resetOrderFilters");
   await expect(duration).toHaveValue("95");
   await page.selectOption("#orderFilterStatus","new");
@@ -124,7 +141,7 @@ test("Executor calendar exposes no pricing or assignment controls",async({page})
   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
   const json={ok:true};
   if(url.pathname==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"executor",companyName:"Demo"}]});
-  if(url.pathname==="/api/orders")json.orders=[{id:"visit",customerName:"Клиент",priceAmount:7000,status:"assigned",assignedTo:"u",scheduledAt:Number(url.searchParams.get("scheduledFrom"))+3600}];
+  if(url.pathname==="/api/orders")json.orders=[{id:"visit",customerName:"Клиент",priceAmount:7000,balanceAmount:7000,status:"assigned",assignedTo:"u",scheduledAt:Number(url.searchParams.get("scheduledFrom"))+3600}];
   return route.fulfill({json});
  });
  await page.goto("https://example.test");
@@ -135,6 +152,7 @@ test("Executor calendar exposes no pricing or assignment controls",async({page})
  const panel=page.locator("#visitPanel");
  await expect(panel).toContainText("Клиент");
  await expect(panel).not.toContainText("₽");
+ await expect(panel.getByText("К оплате",{exact:true})).toHaveCount(0);
  await expect(panel.locator("select,input[type=datetime-local]")).toHaveCount(0);
  await panel.getByRole("button",{name:"История"}).click();
  await expect(panel).toContainText("История изменений пока пуста");
