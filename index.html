@@ -1468,6 +1468,38 @@ function setupQuoteFilters(entries,hasMore){
  $('quoteFilters').hidden=false;
  filter();
 }
+function responseAction(link,requestId){
+ const button=document.createElement('button'),company=currentCompanyId,user=currentUser;
+ const revise=link.decision==='changes';
+ button.type='button';button.className='btn secondary';
+ button.textContent=revise?'Изменить расчёт':'Подготовить заказ';
+ const current=()=>requestId===quoteLinksRequest&&button.isConnected&&!link.revokedAt&&
+  company===currentCompanyId&&user===currentUser&&canPrepareReminders()&&$('history').classList.contains('active');
+ button.onclick=async()=>{
+  if(!current()||button.disabled)return;
+  button.disabled=true;
+  try{
+   const {estimate:r}=await readCloudState('/api/quotes?'+new URLSearchParams({companyId:company,responseFor:link.id}));
+   if(!current())return;
+   if(!r||r.linkId!==link.id||r.id!==link.calculationId||r.decision!==link.decision||
+      r.total!==link.totalAmount||!Object.hasOwn(labels,r.type))throw Error();
+   if(revise){
+    if(!companySettingsLoaded){toast('Сначала загрузите тарифы компании.');return;}
+    if(!Array.isArray(r.extraKeys)||r.extraKeys.some(key=>!Object.hasOwn(extraLabels,key)))throw Error();
+    if(!confirm('Заменить текущий расчёт данными сметы? Стоимость пересчитается по текущим тарифам. Исходная смета сохранится.'))return;
+    savedCalculationId=savedCalculationFingerprint=null;
+    restoreEstimate(r);
+    toast('Исходная стоимость: '+rub(r.total));
+   }else{
+    orderSource={...r,date:new Date(r.createdAt*1000).toLocaleDateString('ru-RU')};
+    showPage('orders');
+   }
+  }catch{
+   if(current())toast('Не удалось открыть смету. Обновите ответы и проверьте срок действия ссылки.');
+  }finally{button.disabled=false;}
+ };
+ return button;
+}
 async function loadCloudQuoteLinks(){
  const box=$('quoteLinksList');
  if(!box)return;
@@ -1524,6 +1556,8 @@ async function loadCloudQuoteLinks(){
     details.append(reply);
    }
    if(!link.revokedAt&&Number(link.expiresAt)>Math.floor(Date.now()/1000)){
+    const followUp=['interested','changes'].includes(link.decision)?responseAction(link,requestId):null;
+    if(followUp)row.append(followUp);
     const revoke=document.createElement('button');revoke.type='button';revoke.className='btn ghost';revoke.textContent='Отозвать ссылку';
     revoke.addEventListener('click',async()=>{
      if(!confirm('Отозвать ссылку на смету?\n'+title.textContent+' · '+rub(link.totalAmount)+'\nСоздана '+new Date(link.createdAt*1000).toLocaleString('ru-RU')+'\nКлиент больше не сможет открыть смету по этой ссылке.'))return;
@@ -1535,7 +1569,7 @@ async function loadCloudQuoteLinks(){
       link.revokedAt=Math.floor(Date.now()/1000);
       entry.state='Отозвана';
       meta.textContent=meta.textContent.replace(/Действует$/,entry.state);
-      revoke.remove();
+      followUp?.remove();revoke.remove();
       setupQuoteFilters(entries,!!cursor);
      }catch(error){toast('Не удалось отозвать ссылку: '+error.message);revoke.disabled=false;}
     });
