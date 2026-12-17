@@ -823,6 +823,11 @@ button:disabled,.btn:disabled{
 #seriesPanel .seriesControls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:10px;margin:12px 0}
 #seriesPanel #seriesDates label{display:flex;align-items:center;min-height:46px;gap:10px;overflow-wrap:anywhere;border-bottom:1px solid #d5e0f3;padding:6px 0}
 #seriesPanel #seriesDates input{width:20px;min-height:20px;height:20px;flex:none;margin:0}
+#seriesTeam{border:1px solid #c9d9f4;background:#fff;padding:12px;border-radius:12px;margin:12px 0;overflow-wrap:anywhere}
+#seriesTeam summary{font-weight:700;cursor:pointer;line-height:1.55}
+#seriesPeople{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px;align-items:end}
+#seriesPeople label:first-child{grid-column:1/-1}
+#seriesPeopleStatus{font-size:14px;font-weight:600;line-height:1.45}
 #seriesPanel #seriesAmount{font-weight:700}
 #seriesPanel #seriesStatus{color:#24496e;line-height:1.55}
 #repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
@@ -1271,12 +1276,19 @@ button:disabled,.btn:disabled{
   <option value="14">Каждые две недели</option><option value="28">Каждые четыре недели</option><option value="month">Каждый месяц</option>
  </select>
  <div id="seriesBody" hidden>
-  <p class="sub">Первый выезд задаётся в поле «Дата и время выполнения». Время местное. Укажите длительность. Каждый выезд станет отдельным заказом без исполнителя.</p>
+  <p class="sub">Первый выезд задаётся в поле «Дата и время выполнения». Время местное. Укажите длительность. Каждый выезд станет отдельным заказом. Исполнителей можно выбрать после проверки дат.</p>
   <div class="seriesControls"><label>Число выездов<input id="seriesCount" type="number" inputmode="numeric" min="2" max="12" step="1" value="4"></label>
    <button id="seriesPlan" type="button" class="btn ghost">Проверить даты</button></div>
   <div id="seriesDates"></div>
   <p id="seriesAmount"></p>
   <div id="seriesActions" hidden>
+   <details id="seriesTeam">
+    <summary>Подобрать исполнителей</summary>
+    <div class="seriesControls"><label>Запас на дорогу<select id="seriesTravel"><option value="0">Без запаса</option><option value="15">15 минут</option><option value="30">30 минут</option><option value="45">45 минут</option><option value="60">1 час</option><option value="90">1 ч 30 мин</option></select></label>
+    <button type="button" class="btn ghost" id="seriesLookup">Проверить занятость</button></div>
+    <p class="sub">Запас учитывается до и после уборки. Выезд без длительности занимает в проверке до 24 часов.</p>
+    <p id="seriesPeopleStatus" role="status"></p><div id="seriesPeople"></div>
+   </details>
    <label for="seriesMessage">План для согласования с клиентом</label>
    <textarea rows="6" readonly id="seriesMessage"></textarea>
    <div class="seriesControls">
@@ -3897,7 +3909,100 @@ async function priceRepeat(save){
 $('compareRepeat').onclick=()=>priceRepeat(false);
 $('applyRepeat').onclick=()=>priceRepeat(true);
 let seriesBusy=false,seriesModel=null,seriesTicket=0,seriesStop=false,seriesKey='';
+let staffingRevision=0;
+function resetStaffing(plan){
+ staffingRevision++;
+ $('seriesPeople').replaceChildren();
+ $('seriesPeopleStatus').textContent='';
+ $('seriesLookup').disabled=false;$('seriesSave').disabled=false;
+ if(plan){
+  plan.people=null;
+  for(const row of plan.rows)if(!row.done)row.worker=null;
+ }
+}
+function showStaffing(plan){
+ const box=$('seriesPeople'),status=$('seriesPeopleStatus');
+ box.replaceChildren();
+ const selected=selectedVisits(plan);
+ if(!plan.people||!selected.length){status.textContent='';return;}
+ const all=plan.people.filter(p=>selected.every(row=>p.times.has(row.time)));
+ function update(){
+  const assigned=selected.filter(row=>row.worker).length;
+  status.textContent='Свободны на все даты: '+all.length+' · Назначено: '+assigned+' из '+selected.length+'.';
+ }
+ function field(title,people,selectedId,onchange){
+  const label=document.createElement('label'),select=document.createElement('select');
+  label.textContent=title;
+  select.add(new Option('Без исполнителя',''));
+  for(const p of people)select.add(new Option(p.name,p.id));
+  select.value=selectedId||'';
+  select.onchange=()=>{if(!seriesBusy&&seriesCurrent(plan))onchange(people.find(p=>p.id===select.value)||null);};
+  label.append(select);box.append(label);
+  return select;
+ }
+ const shared=selected[0].worker;
+ const same=selected.every(row=>row.worker===shared);
+ const bulk=field('На все выбранные даты',all,same?shared?.id:null,person=>{
+  for(const row of selected)row.worker=person;
+  showStaffing(plan);
+ });
+ bulk.id='seriesAllWorker';
+ if(!same){bulk.add(new Option('Разные назначения','mixed'));bulk.value='mixed';bulk.selectedOptions[0].disabled=true;}
+ for(const row of selected){
+  const people=plan.people.filter(p=>p.times.has(row.time));
+  const select=field(row.label+(people.length?'':' · Нет свободных'),people,row.worker?.id,person=>{
+   row.worker=person;
+   showStaffing(plan);
+   box.querySelector('[data-time="'+row.time+'"]')?.focus({preventScroll:true});
+  });
+  select.dataset.time=String(row.time);select.disabled=!people.length;
+ }
+ update();
+}
+$('seriesTravel').onchange=()=>{
+ resetStaffing(seriesModel);
+ $('seriesPeopleStatus').textContent='Запас изменён. Выполните подбор заново.';
+};
+$('seriesLookup').onclick=async()=>{
+ const plan=seriesModel;
+ if(!plan||seriesBusy||!seriesCurrent(plan))return;
+ const revision=++staffingRevision;
+ const current=()=>revision===staffingRevision&&seriesCurrent(plan);
+ const status=$('seriesPeopleStatus');
+ $('seriesLookup').disabled=true;$('seriesSave').disabled=true;
+ status.textContent='Проверяем расписание сотрудников…';
+ try{
+  const times=plan.rows.filter(row=>!row.blocked&&!row.done).map(row=>row.time);
+  const params=new URLSearchParams({companyId:plan.company,seriesTimes:times.join(','),seriesDuration:plan.draft.durationMinutes,seriesTravel:$('seriesTravel').value});
+  const data=await readCloudState('/api/orders?'+params);
+  if(!current())return;
+  if(!Array.isArray(data.availability))throw Error();
+  const people=new Map();
+  for(const item of data.availability){
+   if(!item.userId||!times.includes(item.scheduledAt))throw Error();
+   if(!people.has(item.userId))people.set(item.userId,{id:item.userId,name:item.fullName||'Исполнитель '+(people.size+1),times:new Set()});
+   people.get(item.userId).times.add(item.scheduledAt);
+  }
+  plan.people=[...people.values()];
+  for(const row of plan.rows){
+   if(!row.worker||row.done)continue;
+   const candidate=people.get(row.worker.id);
+   row.worker=candidate?.times.has(row.time)?candidate:null;
+  }
+  showStaffing(plan);
+ }catch{
+  if(current()){
+   resetStaffing(plan);
+   $('seriesSave').disabled=false;
+   status.textContent='Не удалось проверить расписание. Назначения сняты. Повторите подбор.';
+  }
+ }finally{
+  if(revision===staffingRevision){$('seriesLookup').disabled=false;$('seriesSave').disabled=false;}
+ }
+};
 function clearSeriesPlan(){
+ resetStaffing(null);
+ $('seriesSave').disabled=false;
  seriesTicket++;
  seriesModel=null;
  $('seriesDates').replaceChildren();
@@ -3977,7 +4082,7 @@ async function previewSeries(){
    text.textContent=label+(blocked?' · Уже есть заказ':'');
    line.append(input,text);$('seriesDates').append(line);
    plan.rows.push({time,label,input,text,blocked,key:crypto.randomUUID()});
-   input.onchange=()=>seriesSummary(plan);
+   input.onchange=()=>{seriesSummary(plan);showStaffing(plan);};
   }
   seriesSummary(plan);
   const skipped=plan.rows.filter(r=>r.blocked).length;
@@ -3990,15 +4095,18 @@ function lockSeries(locked,plan){
  seriesBusy=locked;
  for(const id of ['seriesMode','seriesCount','seriesPlan','seriesSave','seriesCopy','orderSourceReset','orderScheduledAt','orderDuration','orderAddress','orderNotes','createOrder','compareRepeat','applyRepeat','repeatShare','useCustomerAddress'])$(id).disabled=locked;
  for(const row of plan.rows)row.input.disabled=locked||row.blocked||row.done;
+ $('seriesTravel').disabled=$('seriesLookup').disabled=locked;
+ if(locked)for(const el of $('seriesPeople').querySelectorAll('select'))el.disabled=true;
+ else if(seriesCurrent(plan))showStaffing(plan);
  $('seriesStop').hidden=!locked;
  if(!locked)syncAddressButton();
 }
 async function saveSeries(){
  const plan=seriesModel,status=$('seriesStatus');
- if(seriesBusy||!plan||$('createOrder').disabled)return;
+ if(seriesBusy||!plan||$('createOrder').disabled||$('seriesLookup').disabled)return;
  if(!seriesCurrent(plan)){clearSeriesPlan();status.textContent='Данные изменились. Проверьте даты ещё раз.';return;}
  const selected=selectedVisits(plan);
- if(!selected.length||!confirm('Создать отдельные заказы для клиента «'+(plan.source.client||'Без имени')+'»?\nВыездов: '+selected.length+' · '+rub(selected.length*plan.source.total)+'\nИсполнители пока не назначены.'))return;
+ if(!selected.length||!confirm('Создать отдельные заказы для клиента «'+(plan.source.client||'Без имени')+'»?\nВыездов: '+selected.length+' · '+rub(selected.length*plan.source.total)+'\nС исполнителем: '+selected.filter(row=>row.worker).length+' · Без назначения: '+selected.filter(row=>!row.worker).length))return;
  seriesStop=false;lockSeries(true,plan);
  let message='';
  try{
@@ -4009,13 +4117,14 @@ async function saveSeries(){
    const data=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
     companyId:plan.company,customerId:plan.source.customerId,calculationId:plan.source.id,
     idempotencyKey:row.key,seriesVisit:true,expectedAmount:plan.source.total,
+    ...(row.worker?{seriesWorker:row.worker.id,seriesTravel:Number($('seriesTravel').value)}:{}),
     address:plan.draft.address.trim(),notes:plan.draft.notes.trim(),scheduledAt:row.time,durationMinutes:Number(plan.draft.durationMinutes)
    })});
-   if(!data.ok||!data.order?.id)throw Error();
-   row.done=true;row.input.checked=false;row.text.textContent=row.label+' · Создан';
+   if(!data.ok||!data.order?.id||(row.worker&&data.order.assignedTo!==row.worker.id))throw Error();
+   row.done=true;row.input.checked=false;row.text.textContent=row.label+' · Создан · '+(row.worker?.name||'Без исполнителя');
   }
  }catch(error){
-  message=error.message==='series_slot_unavailable'||error.message==='series_price_changed'?'Расписание или цена изменились. Проверьте даты и смету.':
+  message=error.message==='series_slot_unavailable'||error.message==='series_price_changed'?'Расписание, назначение или цена изменились. Проверьте даты и повторите подбор.':
    error.message==='order_limit_reached'?'Достигнут лимит заказов по тарифу.':'Не удалось подтвердить все заказы. Повторите создание оставшихся дат.';
  }finally{
   lockSeries(false,plan);
