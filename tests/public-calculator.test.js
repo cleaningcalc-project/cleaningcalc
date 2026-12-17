@@ -1,3 +1,4 @@
+import {onRequestPost as calculateRepeat} from '../functions/api/calculations.js';
 import {onRequestGet as findCustomers} from '../functions/api/customers.js';
 import * as mail from '../functions/api/lead-mail.js';
 import * as leads from '../functions/api/leads.js';
@@ -19,7 +20,7 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  CREATE TABLE orders(assigned_to,updated_at,id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,duration_minutes,created_at DEFAULT (unixepoch()));
  CREATE UNIQUE INDEX order_keys ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
  CREATE TABLE customers(id,company_id,name,phone,created_by,address,notes,city,created_at DEFAULT (unixepoch()));
- CREATE TABLE calculations(id,company_id,created_at DEFAULT (unixepoch()),created_by,customer_id,cleaning_type,area,rooms,bathrooms,windows_count,base_amount,extras_amount,adjustment_amount,total_amount,details_json,client_name_snapshot,client_phone_snapshot);
+ CREATE TABLE calculations(id,company_id,created_at DEFAULT (unixepoch()),created_by,customer_id,cleaning_type,area,rooms,bathrooms,windows_count,base_amount,extras_amount,adjustment_amount,total_amount,details_json,client_name_snapshot,client_phone_snapshot,client_city_snapshot);
  CREATE TABLE company_subscriptions(company_id,plan_id,status,trial_started_at,trial_ends_at,current_period_started_at,current_period_ends_at,cancel_at_period_end);
  CREATE TABLE subscription_plans(id,is_active,max_orders_per_period);
  CREATE TABLE order_events(id,company_id,order_id,actor_id,event_type,old_value,new_value);
@@ -214,6 +215,23 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  const older=await (await history(client,"&cursor="+encodeURIComponent(recent.nextCursor))).json();
  assert.deepEqual(older.orders.map(o=>o.id),["old-a"]);
  assert.equal(older.nextCursor,undefined);
+ const repeat=(params={})=>calculateRepeat({env,request:new Request(origin+"/api/calculations",{
+  method:"POST",headers:{origin,cookie:"__Host-ck_session=u"},body:JSON.stringify({companyId:"a",
+   customerId:client,repeatOrderId:linkedId,repeatAction:"preview",area:999,extras:{},...params})})});
+ assert.equal((await repeat()).status,404);
+ db.prepare("UPDATE orders SET status='completed' WHERE id=?").run(linkedId);
+ assert.equal((await repeat({customerId:"other-client"})).status,404);
+ assert.equal((await repeat({repeatOrderId:"foreign"})).status,404);
+ const preview=(await (await repeat()).json()).preview;
+ assert.equal(preview.totalAmount,7350);
+ assert.equal(preview.extras[0].quantity,2);
+ db.exec("UPDATE company_settings SET rates_json=json_set(rates_json,'$.regular',120)");
+ assert.equal((await repeat({repeatAction:"save",expectedTotal:7350})).status,409);
+ assert.equal(db.prepare("SELECT count(*) n FROM calculations").get().n,1);
+ const saved=await repeat({repeatAction:"save",expectedTotal:7900});
+ assert.equal(saved.status,201);
+ assert.equal((await saved.json()).calculation.totalAmount,7900);
+ assert.equal(db.prepare("SELECT price_amount FROM orders WHERE id=?").get(linkedId).price_amount,7350);
  assert.equal((await history("")).status,400);
  assert.equal((await history(client,"&cursor=invalid")).status,400);
  assert.equal((await inbox("",{...update,handled:false})).status,409);
@@ -224,6 +242,7 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  assert.equal((await inbox()).status,403);
  assert.equal((await lookup(linkedId)).status,403);
  assert.equal((await history(client)).status,403);
+ assert.equal((await repeat()).status,403);
  const revoke={companyId:'a',action:'revoke',linkKey};
  assert.equal((await call(revoke,'u')).status,403);
  assert.equal((await call(revoke)).status,200);
