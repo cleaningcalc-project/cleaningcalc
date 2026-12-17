@@ -248,3 +248,65 @@ test("Executor calendar exposes no pricing or assignment controls",async({page})
  await expect(panel).toContainText("История изменений пока пуста");
  await expect(panel).not.toContainText("История оплат");
 });
+
+for(const width of [320,390,1440]){
+ test("Customer balances, payment reminder and filtered CSV at "+width,async({page})=>{
+  await page.setViewportSize({width,height:840});
+  let writes=0,stale=false;
+  await page.route("**/*",route=>{
+   const req=route.request(),url=new URL(req.url()),q=url.searchParams;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   if(req.method()!=="GET")writes++;
+   const json={ok:true};
+   if(url.pathname==="/api/auth/me")Object.assign(json,{user:{id:"u",fullName:"Tester"},companies:[{companyId:"company",role:"manager",companyName:"Demo"}]});
+   if(url.pathname==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(url.pathname==="/api/customers")json.customers=[{id:"exact",name:"Анна"},{id:"another",name:"Анна"}];
+   if(url.pathname==="/api/payments"){
+    const match=q.get("reportCustomer")==="exact";
+    const filtered=match&&q.get("reportStatus")==="completed"&&q.get("reportPayment")==="partial";
+    const next=q.get("reportCursor")==="12:one";
+    const item={orderId:next?"two":"one",customerName:"Анна",status:"completed",createdAt:12,address:next?"Садовая 2":"Лесная 1",orderAmount:5000,paidAmount:3000,balanceAmount:2000};
+    json.orderReport=match?[item]:[];
+    if(filtered&&!next)json.nextReportCursor="12:one";
+    if(!next)json.reportTotals={count:filtered?2:1,balance:filtered?4000:2000};
+   }
+   if(url.pathname==="/api/orders"&&q.get("orderId")==="one")json.orders=[{id:"one",status:"completed",customerPhone:"+7 (900) 000-00-01",balanceAmount:stale?0:1700}];
+   return route.fulfill({json});
+  });
+  await page.goto("https://example.test");
+  await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  if(await page.locator("#menuToggle").isVisible())await page.click("#menuToggle");
+  await page.click("#customersTab");
+  await page.locator("#customerList").getByText("Оплаты клиента").first().click();
+  const report=page.locator("#orderFinanceReport");
+  await expect(report).toContainText("Лесная 1");
+  await expect(page.locator("#reportClientLabel")).toContainText("Анна");
+  await page.selectOption("#reportStatus","completed");
+  await page.selectOption("#reportPayment","partial");
+  await expect(page.locator("#reportTotal")).toContainText(/4\s?000/);
+  const download=page.waitForEvent("download",{timeout:8000});
+  await page.click("#reportExport");
+  const file=await download;
+  const csv=readFileSync(await file.path(),"utf8");
+  expect(csv.trimEnd().split("\r\n")).toHaveLength(3);
+  expect(csv).toContain("Садовая 2");
+  await expect(report).not.toContainText("Садовая 2");
+  await report.getByText("Напоминание").click();
+  await expect(report.locator("textarea")).toHaveValue(/1\s?700/);
+  await expect(report.locator("a")).toHaveAttribute("href","tel:+79000000001");
+  expect(await report.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await report.getByText("Закрыть черновик").click();
+  stale=true;
+  await report.getByText("Напоминание").click();
+  await expect(report.locator("textarea")).toHaveCount(0);
+  await page.click("#showDue");
+  await expect(page.locator("#onlyDue")).toBeChecked();
+  await expect(page.locator("#reportClientLabel")).toBeEmpty();
+  await page.selectOption("#reportPayment","paid");
+  await expect(page.locator("#onlyDue")).not.toBeChecked();
+  expect(writes).toBe(0);
+ });
+}

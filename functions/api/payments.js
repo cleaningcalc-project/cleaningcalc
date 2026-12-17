@@ -56,13 +56,27 @@ export async function onRequestGet({ request, env }) {
   const position = reportCursor === null ? null : /^(\d{1,12}):([\w-]{1,64})$/.exec(reportCursor);
   if (reportCursor !== null && !position) return json({error:"invalid_report_cursor"},400);
   const onlyDue = url.searchParams.get("onlyDue") === "1";
+  const reportCustomer = url.searchParams.get("reportCustomer") || "";
+  const reportStatus = url.searchParams.get("reportStatus") || "";
+  const reportPayment = url.searchParams.get("reportPayment") || "";
+  if (reportCustomer && !validId(reportCustomer)) return json({error:"invalid_customer_id"},400);
+  if (!["","new","assigned","in_progress","completed"].includes(reportStatus) ||
+      !["","partial","unpaid","paid"].includes(reportPayment)) return json({error:"invalid_report_filter"},400);
   let reportSearch;
   try { reportSearch = decodeURIComponent(request.headers.get("X-Report-Search") || "").trim(); }
   catch { return json({error:"invalid_search"},400); }
   if (reportSearch.length > 100 || reportSearch.includes("\0")) return json({error:"invalid_search"},400);
   async function reportPage() {
     const pattern = reportSearch ? namePattern(reportSearch) : "";
-    const totals = !position && (onlyDue || reportSearch)
+    const restrictions = [], params = [];
+    if (reportCustomer) { restrictions.push("o.customer_id = ?"); params.push(reportCustomer); }
+    if (reportStatus) { restrictions.push("o.status = ?"); params.push(reportStatus); }
+    const having = [];
+    if (onlyDue || reportPayment === "partial" || reportPayment === "unpaid") having.push("balanceAmount > 0");
+    if (reportPayment === "partial") having.push("paidAmount > 0");
+    if (reportPayment === "unpaid") having.push("paidAmount = 0");
+    if (reportPayment === "paid") having.push("balanceAmount <= 0");
+    const totals = !position && (onlyDue || reportSearch || reportCustomer || reportStatus || reportPayment || url.searchParams.get("reportOnly")==="1")
       ? ", COUNT(*) OVER () AS matchCount, SUM(MAX(0,balanceAmount)) OVER () AS totalDue" : "";
     const orderReport = await env.DB.prepare(
       `SELECT matched.*${totals} FROM (
@@ -78,12 +92,13 @@ export async function onRequestGet({ request, env }) {
          LEFT JOIN users u ON u.id = m.user_id
         WHERE o.company_id = ? AND o.status != 'cancelled'
           AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
+        ${restrictions.length ? "AND " + restrictions.join(" AND ") : ""}
         ${pattern ? "  AND (c.name GLOB ? OR o.address GLOB ? OR u.full_name GLOB ?)" : ""}
         ${position ? "  AND (o.created_at, o.id) < (?, ?)" : ""}
         GROUP BY o.company_id, o.id
-        ${onlyDue ? "HAVING balanceAmount > 0" : ""}
+        ${having.length ? "HAVING " + having.join(" AND ") : ""}
        ) matched ORDER BY createdAt DESC, orderId DESC LIMIT 101`
-    ).bind(companyId, auth.user.id, ...(pattern ? [pattern, pattern, pattern] : []), ...(position ? [Number(position[1]),position[2]] : [])).all();
+    ).bind(companyId, auth.user.id, ...params, ...(pattern ? [pattern, pattern, pattern] : []), ...(position ? [Number(position[1]),position[2]] : [])).all();
     const rows = orderReport.results || [];
     const end = rows[99];
     const reportTotals = totals ? {count:rows[0]?.matchCount ?? 0, balance:rows[0]?.totalDue ?? 0} : undefined;
