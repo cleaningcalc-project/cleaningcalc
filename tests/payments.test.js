@@ -762,3 +762,35 @@ test("ledger totals cover all matches, split reversals and exclude other compani
   assert.deepEqual((await get("method=card&state=reversed")).ledgerTotals,{count:1,received:0,reversedCount:1,reversed:10});
   assert.deepEqual((await get("method=transfer")).ledgerTotals,{count:0,received:0,reversedCount:0,reversed:0});
 });
+
+test("order balances page through tied dates and isolate unpaid orders", async t => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const sql=new DatabaseSync(":memory:");
+  t.after(()=>sql.close());
+  sql.exec(`
+    CREATE TABLE orders(id,company_id,status,price_amount,created_at,customer_id,assigned_to);
+    CREATE TABLE customers(id,company_id,name);
+    CREATE TABLE users(id,full_name);
+    CREATE TABLE company_memberships(company_id,user_id,is_active,role);
+    CREATE TABLE order_payments(id,company_id,order_id,amount);
+    CREATE TABLE order_payment_reversals(id,company_id,payment_id);
+    INSERT INTO company_memberships VALUES('company-1','owner-1',1,'manager');
+    INSERT INTO orders VALUES('foreign','other','new',100,20,1,NULL),('void','company-1','cancelled',100,20,1,NULL);
+    INSERT INTO order_payments VALUES('a','company-1','o000',100),('b','company-1','o001',100),('c','company-1','o002',40);
+    INSERT INTO order_payment_reversals VALUES('r','company-1','b');
+  `);
+  const add=sql.prepare("INSERT INTO orders VALUES(?,'company-1','new',100,10,1,NULL)");
+  for(let i=0;i<105;i++)add.run("o"+String(i).padStart(3,"0"));
+  const db=makeDb(),prepare=db.prepare;
+  db.prepare=query=>query.includes("AS executorName")?
+    {bind:(...args)=>({all:()=>({results:sql.prepare(query).all(...args)})})}:prepare(query);
+  const get=(suffix,DB=db)=>onRequestGet({request:request("/api/payments?companyId=company-1&reportOnly=1&onlyDue=1"+suffix),env:{DB}});
+  const first=await (await get("")).json();
+  assert.equal(first.orderReport.length,100);
+  assert.equal(first.nextReportCursor,"10:o005");
+  const rest=await (await get("&reportCursor="+first.nextReportCursor)).json();
+  assert.equal(rest.nextReportCursor,null);
+  assert.deepEqual(rest.orderReport.map(o=>[o.orderId,o.balanceAmount]),[["o004",100],["o003",100],["o002",60],["o001",100]]);
+  assert.equal((await get("&reportCursor=bad")).status,400);
+  assert.equal((await get("",makeDb({role:"executor"}))).status,403);
+});

@@ -52,6 +52,35 @@ export async function onRequestGet({ request, env }) {
   // Executors receive operational order details, never financial records.
   if (!MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
   const auth = { user, role: member.role };
+  const reportCursor = url.searchParams.get("reportCursor");
+  const position = reportCursor === null ? null : /^(\d{1,12}):([\w-]{1,64})$/.exec(reportCursor);
+  if (reportCursor !== null && !position) return json({error:"invalid_report_cursor"},400);
+  const onlyDue = url.searchParams.get("onlyDue") === "1";
+  async function reportPage() {
+    const orderReport = await env.DB.prepare(
+      `SELECT o.id AS orderId, o.created_at AS createdAt, o.price_amount AS orderAmount,
+              COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
+              o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS balanceAmount,
+              c.name AS customerName, u.full_name AS executorName, o.status
+         FROM orders o
+         LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
+         LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
+         LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
+         LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
+         LEFT JOIN users u ON u.id = m.user_id
+        WHERE o.company_id = ? AND o.status != 'cancelled'
+          AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
+        ${position ? "  AND (o.created_at, o.id) < (?, ?)" : ""}
+        GROUP BY o.company_id, o.id
+        ${onlyDue ? "HAVING balanceAmount > 0" : ""}
+        ORDER BY o.created_at DESC, o.id DESC LIMIT 101`
+    ).bind(companyId, auth.user.id, ...(position ? [Number(position[1]),position[2]] : [])).all();
+    const rows = orderReport.results || [];
+    const end = rows[99];
+    return { orderReport: rows.slice(0,100),
+      nextReportCursor: rows.length > 100 ? end.createdAt + ":" + end.orderId : null };
+  }
+  if (position || url.searchParams.get("reportOnly") === "1") return json(await reportPage());
   const cursor = url.searchParams.get("paymentCursor");
   const after = cursor === null ? null : /^(\d{1,12}):([\w-]{1,64})$/.exec(cursor);
   if (cursor !== null && !after) return json({ error: "invalid_payment_cursor" }, 400);
@@ -160,25 +189,10 @@ export async function onRequestGet({ request, env }) {
         AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       GROUP BY p.received_by ORDER BY receivedAmount DESC LIMIT 100`
   ).bind(companyId, range.start, range.end, auth.user.id).all();
-  const orderReport = await env.DB.prepare(
-    `SELECT o.id AS orderId, o.price_amount AS orderAmount,
-            COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
-            o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS balanceAmount,
-            c.name AS customerName, u.full_name AS executorName, o.status
-       FROM orders o
-       LEFT JOIN order_payments p ON p.company_id = o.company_id AND p.order_id = o.id
-       LEFT JOIN order_payment_reversals r ON r.company_id = p.company_id AND r.payment_id = p.id
-       LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
-       LEFT JOIN company_memberships m ON m.company_id = o.company_id AND m.user_id = o.assigned_to
-       LEFT JOIN users u ON u.id = m.user_id
-      WHERE o.company_id = ? AND o.status != 'cancelled'
-        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
-      GROUP BY o.company_id, o.id ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(companyId, auth.user.id).all();
   return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
     payments, nextPaymentCursor, ledgerTotals, balances: balances.results || [],
-    employeeReport: employeeReport.results || [], orderReport: orderReport.results || [] });
+    employeeReport: employeeReport.results || [], ...await reportPage() });
 }
 
 export async function onRequestPost({ request, env }) {

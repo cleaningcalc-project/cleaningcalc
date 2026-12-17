@@ -30,6 +30,10 @@ for(const width of [320,390,1440]){
    }
    if(path==="/api/payments"&&req.method()==="GET"){
     const q=new URL(req.url()).searchParams;
+    if(q.get("reportOnly")==="1"&&q.get("onlyDue")==="1"){
+     const older=q.get("reportCursor")==="10:due";
+     return route.fulfill({json:{ok:true,orderReport:[{orderId:older?"older":"due",customerName:older?"Марина":"Антон",orderAmount:9000,paidAmount:4500,balanceAmount:4500}],nextReportCursor:older?null:"10:due"}});
+    }
     const term=decodeURIComponent(req.headers()["x-payment-search"]||"");
     if(term==="Семён"&&q.get("state")==="reversed"&&q.get("method")==="card"&&q.get("listOnly")==="1"&&!req.url().includes(encodeURIComponent(term))){
      const older=q.get("paymentCursor")==="98:xyz";
@@ -51,7 +55,9 @@ for(const width of [320,390,1440]){
     const q=new URL(req.url()).searchParams;
     const query=decodeURIComponent(req.headers()["x-order-search"]||"");
     if(query)searches.push({query,url:req.url(),status:q.get("status")});
-    if(q.get("orderId")==="due"){
+    if(q.get("orderId")==="older"){
+     json.orders=[{...record,id:"older",customerName:"Марина",balanceAmount:3200}];
+    }else if(q.get("orderId")==="due"){
      json.orders=[{...record,id:"due",customerName:"Антон",balanceAmount:2900}];
     }else if(q.get("payment")==="outstanding"&&q.get("workerId")==="worker"&&q.has("scheduledFrom")&&query==="антон"&&q.get("status")==="new"){
      json.orders=[{...record,id:"due",customerName:"Антон",address:"Остаток по заказу",paidAmount:writes?5100:2000,balanceAmount:writes?2900:6000,paymentStatus:"partial"}];
@@ -178,6 +184,13 @@ for(const width of [320,390,1440]){
   await page.selectOption("#paymentOrder","other");
   await expect(page.locator("#paymentAmount")).toHaveValue("");
   await expect(page.locator("#paymentNote")).toHaveValue("");
+  await page.check("#onlyDue");
+  const debts=page.locator("#orderFinanceReport");
+  await debts.getByText("Показать ещё заказы").click();
+  await expect(debts.locator(".record")).toHaveCount(2);
+  await debts.locator(".record").filter({hasText:"Марина"}).getByText("К оплате").click();
+  await expect(page.locator("#paymentOrder")).toHaveValue("older");
+  await expect(page.locator("#paymentAmount")).toHaveValue("3200");
   expect(writes).toBe(0);
   await page.click("#paymentBack");
   await expect(page.locator("#orderReceipt")).toBeHidden();

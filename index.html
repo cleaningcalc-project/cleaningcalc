@@ -1301,7 +1301,9 @@ button:disabled,.btn:disabled{
 <div id="ledgerTotals" role="status" aria-live="polite"></div>
 <div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
-<div class="card"><h2>Оплаты и задолженность по заказам</h2><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+<div class="card"><h2>Оплаты и задолженность по заказам</h2>
+<p class="sub">За все месяцы, без отменённых заказов.</p>
+<label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" id="onlyDue" style="width:20px;height:20px;margin:0">Только с остатком</label><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 </section>
 
 <section class="page" id="history">
@@ -2534,6 +2536,7 @@ async function loadFinance(priorityOrderId=''){
  clearTimeout(ledgerTimer);
  if(ledgerCompany!==currentCompanyId||ledgerUser!==currentUser)clearLedger();
  ledgerCompany=currentCompanyId;ledgerUser=currentUser;
+ const reportId=++reportVersion;
  const ledgerId=++ledgerVersion,filter=ledgerParams();
  const company=currentCompanyId,user=currentUser;
  if(priorityOrderId)clearPaymentFields();
@@ -2552,7 +2555,7 @@ async function loadFinance(priorityOrderId=''){
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
  const priority=priorityOrderId?'&priorityOrderId='+encodeURIComponent(priorityOrderId):'';
- const data=await readCloudState('/api/payments'+query+priority+filter.suffix,filter.headers);
+ const data=await readCloudState('/api/payments'+query+priority+filter.suffix+($('onlyDue').checked?'&onlyDue=1':''),filter.headers);
  // Month changes and payment refreshes can overlap; only the newest report may render.
  if(requestId!==financeLoadRequest)return;
  if(company!==currentCompanyId||user!==currentUser||currentRole==='executor')return;
@@ -2581,9 +2584,74 @@ async function loadFinance(priorityOrderId=''){
  const employeeBox=$('employeeFinanceReport');employeeBox.innerHTML='';
  if(!(data.employeeReport||[]).length)employeeBox.innerHTML='<div class="empty">Поступлений по сотрудникам за этот месяц нет.</div>';
  (data.employeeReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const label=document.createElement('strong');label.textContent=item.employeeName||item.employeeEmail||'Сотрудник';const meta=document.createElement('small');meta.textContent=rub(item.receivedAmount)+' · платежей: '+item.paymentCount;row.append(label,meta);employeeBox.append(row);});
- const orderBox=$('orderFinanceReport');orderBox.innerHTML='';
- if(!(data.orderReport||[]).length)orderBox.innerHTML='<div class="empty">Заказов пока нет.</div>';
- (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);orderBox.append(row);});
+ if(reportId===reportVersion)renderOrderReport(data);
+}
+let reportVersion=0,reportSelection=0;
+function renderOrderReport(data,append=false){
+ const orderBox=$('orderFinanceReport');
+ if(!append)orderBox.replaceChildren();
+ if(!append&&!data.orderReport?.length)orderBox.textContent=$('onlyDue').checked?'Заказов с остатком нет.':'Заказов пока нет.';
+ (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен');details.append(label,meta);row.append(details);if(Number(item.balanceAmount)>0){
+   const pay=document.createElement('button');pay.type='button';pay.textContent='К оплате';
+   pay.onclick=()=>openReportPayment(item.orderId,pay);
+   row.append(pay);
+  }
+  orderBox.append(row);
+ });
+ if(data.nextReportCursor){
+  const more=document.createElement('button');more.type='button';more.className='btn ghost';
+  more.textContent='Показать ещё заказы';
+  more.onclick=()=>fetchOrderReport(data.nextReportCursor,more);
+  orderBox.append(more);
+ }
+}
+async function fetchOrderReport(cursor='',button=null){
+ const box=$('orderFinanceReport'),company=currentCompanyId,user=currentUser;
+ const version=++reportVersion;
+ if(button){button.disabled=true;button.textContent='Загружаем заказы…';}
+ else box.textContent='Загружаем заказы…';
+ const active=()=>version===reportVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
+ try{
+  const path='/api/payments?reportOnly=1&companyId='+encodeURIComponent(company)+($('onlyDue').checked?'&onlyDue=1':'')+(cursor?'&reportCursor='+encodeURIComponent(cursor):'');
+  const data=await readCloudState(path);
+  if(!active())return;
+  if(!Array.isArray(data.orderReport)||data.nextReportCursor===cursor)throw Error('invalid_report');
+  button?.remove();
+  renderOrderReport(data,Boolean(cursor));
+ }catch{
+  if(!active())return;
+  const retry=button||document.createElement('button');
+  retry.type='button';retry.disabled=false;retry.className='btn ghost';retry.textContent='Не удалось загрузить заказы. Повторить';
+  retry.onclick=()=>fetchOrderReport(cursor,retry);
+  if(!button)box.replaceChildren(retry);
+ }
+}
+$('onlyDue').onchange=()=>fetchOrderReport();
+async function openReportPayment(id,button){
+ if($('recordPayment').disabled)return;
+ const company=currentCompanyId,user=currentUser,seq=++reportSelection;
+ const active=()=>seq===reportSelection&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor'&&button.isConnected&&$('finance').classList.contains('active');
+ button.disabled=true;
+ try{
+  const data=await readCloudState(orderPageUrl()+'&orderId='+encodeURIComponent(id));
+  if(!active()||$('recordPayment').disabled)return;
+  const order=data.orders?.find(o=>o.id===id);
+  if(!order||order.status==='cancelled'||!Number.isSafeInteger(order.balanceAmount)||order.balanceAmount<=0){
+   toast('Заказ недоступен или остаток уже погашен.');fetchOrderReport();return;
+  }
+  const select=$('paymentOrder'),amount=$('paymentAmount');
+  if((amount.value||$('paymentNote').value)&&!confirm('Заменить введённые данные оплаты суммой остатка по выбранному заказу?'))return;
+  clearPaymentFields();
+  financeBalances=financeBalances.filter(p=>p.orderId!==id);
+  financeBalances.unshift({orderId:id,balanceAmount:order.balanceAmount});
+  for(const opt of Array.from(select.options))if(opt.value===id)opt.remove();
+  select.add(new Option((order.customerName||'Без клиента')+' · остаток '+rub(order.balanceAmount),id),1);
+  select.value=id;amount.value=String(order.balanceAmount);
+  $('paymentStatus').textContent='Указан весь остаток. Для частичной оплаты измените сумму.';
+  amount.focus({preventScroll:true});amount.select();
+  select.closest('.card').scrollIntoView({block:'center',behavior:'instant'});
+ }catch{if(active())toast('Не удалось проверить остаток. Повторите попытку.');}
+ finally{button.disabled=false;}
 }
 function reversalIdempotencyStorageKey(){return 'ck_pending_reversal_'+String(currentCompanyId||'');}
 async function reversePayment(payment,reason){
