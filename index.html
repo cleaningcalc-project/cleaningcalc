@@ -818,6 +818,9 @@ button:disabled,.btn:disabled{
 #repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
 #orderSourceNote,#orderCustomerLabel{overflow-wrap:anywhere;color:#294369;line-height:1.55}
 #orderSourceReset{margin:0 0 14px}
+#ledgerTotals:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px;margin:14px 0}
+#ledgerTotals>div{background:#f3f7ff;border:1px solid #d5e2fa;border-radius:12px;padding:12px;color:#294369;font-size:14px;min-width:0}
+#ledgerTotals strong{display:block;color:#173c73;font-size:19px;margin-top:4px;overflow-wrap:anywhere}
 #paymentBack[hidden],#orderReceipt[hidden],#ordersMore[hidden]{display:none!important}
 #ordersCalendar>div{min-width:0}
 #ordersCalendar .visit{display:block;width:100%;margin:5px 0 0;padding:10px;border:1px solid #d6e5fa;border-radius:10px;background:#f3f8ff;text-align:left;color:#153e77;font:inherit;cursor:pointer;overflow-wrap:anywhere}
@@ -1286,13 +1289,15 @@ button:disabled,.btn:disabled{
 <button type="button" class="btn ghost" id="paymentBack" hidden>Вернуться к заказам</button>
 </div>
 <div class="card"><h2>Поступления за выбранный месяц</h2>
-<p class="sub">Фильтры меняют только список платежей. Итоги за месяц остаются прежними.</p>
+<p class="sub">Итоги по фильтрам учитывают все страницы. Аннулированные платежи показаны отдельно.</p>
 <div id="ledgerFilters">
 <label>Поиск платежей<input type="search" id="ledgerQuery" maxlength="100" placeholder="Клиент, сотрудник, комментарий или причина отмены"></label>
 <label>Способ оплаты<select id="ledgerMethod"><option value="">Все способы</option><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option><option value="other">Другой</option></select></label>
 <label>Статус платежа<select id="ledgerState"><option value="">Все платежи</option><option value="active">Учтённые</option><option value="reversed">Аннулированные</option></select></label>
 <button type="button" class="btn ghost" id="resetLedger">Сбросить фильтры</button>
-</div><div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+</div>
+<div id="ledgerTotals" role="status" aria-live="polite"></div>
+<div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Оплаты и задолженность по заказам</h2><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 </section>
@@ -2400,7 +2405,22 @@ function ledgerParams(){
  const suffix=(method?'&method='+encodeURIComponent(method):'')+(state?'&state='+encodeURIComponent(state):'');
  return {suffix,headers:text?{'X-Payment-Search':encodeURIComponent(text)}:{},active:Boolean(text||suffix)};
 }
+function renderLedgerTotals(totals){
+ const box=$('ledgerTotals');
+ box.replaceChildren();
+ if(!totals)return;
+ const {count,received,reversedCount,reversed}=totals;
+ for(const [label,value] of [
+  ['Найдено платежей',String(count)],
+  ['Учтено ('+(count-reversedCount)+')',rub(received)],
+  ['Аннулировано ('+reversedCount+')',rub(reversed)]
+ ]){
+  const cell=document.createElement('div'),amount=document.createElement('strong');
+  amount.textContent=value;cell.append(label,amount);box.append(cell);
+ }
+}
 function renderLedger(data,path,headers,filtered){
+ renderLedgerTotals(filtered?data.ledgerTotals:null);
  const list=$('paymentsList');list.innerHTML='';
  if(!(data.payments||[]).length){list.innerHTML=filtered?'<div class="empty">Платежей по этим условиям нет.</div>':'<div class="empty">За этот месяц поступлений пока нет.</div>';}
  paymentPages(list,data,path,payment=>{
@@ -2417,6 +2437,7 @@ function refreshLedger(delay=0){
  clearTimeout(ledgerTimer);
  const id=++ledgerVersion,company=currentCompanyId,user=currentUser;
  const list=$('paymentsList');
+ renderLedgerTotals(null);
  list.textContent='Ищем платежи…';
  const active=()=>id===ledgerVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
  ledgerTimer=setTimeout(async()=>{
@@ -2455,6 +2476,7 @@ async function loadFinance(priorityOrderId=''){
  $('financeOutstanding').textContent='—';
  $('financeCounts').textContent='Загружаем финансовый отчёт...';
  $('paymentOrder').innerHTML='<option value="">Загрузка заказов...</option>';
+ renderLedgerTotals(null);
  $('paymentsList').innerHTML='<div class="empty">Загружаем поступления...</div>';
  $('employeeFinanceReport').innerHTML='<div class="empty">Загружаем отчёт по сотрудникам...</div>';
  $('orderFinanceReport').innerHTML='<div class="empty">Загружаем задолженность по заказам...</div>';

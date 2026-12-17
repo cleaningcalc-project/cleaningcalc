@@ -723,3 +723,42 @@ test("ledger filters bind literal Cyrillic patterns before the page cursor", asy
     assert.equal((await onRequestGet({request:bad,env:{DB:makeDb()}})).status,400);
   }
 });
+
+test("ledger totals cover all matches, split reversals and exclude other companies", async t => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(`
+    CREATE TABLE orders(id,company_id,price_amount,customer_id);
+    CREATE TABLE customers(id,company_id,name);
+    CREATE TABLE users(id,full_name);
+    CREATE TABLE company_memberships(company_id,user_id,is_active,role);
+    CREATE TABLE order_payments(id,company_id,order_id,amount,payment_method,note,paid_at,received_by);
+    CREATE TABLE order_payment_reversals(id,company_id,payment_id,reason,reversed_at);
+    INSERT INTO company_memberships VALUES('company-1','owner-1',1,'manager');
+    INSERT INTO orders VALUES('a','company-1',5000,1),('a','other',5000,1);
+    INSERT INTO order_payments VALUES
+      ('x','other','a',999,'card','',1796083200,'owner-1'),
+      ('y','company-1','a',999,'cash','',1796083200,'owner-1'),
+      ('z','company-1','a',999,'card','',1796083199,'owner-1');
+    INSERT INTO order_payment_reversals VALUES('r','company-1','p000','Ошибка',1796083210);
+  `);
+  const add=sql.prepare("INSERT INTO order_payments VALUES(?,'company-1','a',10,'card','',1796083200,'owner-1')");
+  for(let i=0;i<105;i++)add.run("p"+String(i).padStart(3,"0"));
+  const db=makeDb(),prepare=db.prepare;
+  db.prepare=query=>query.includes("AS reversalReason")
+    ? {bind:(...args)=>({all:()=>({results:sql.prepare(query).all(...args)})})}
+    : prepare(query);
+  const get=async params=>(await onRequestGet({
+    request:request("/api/payments?companyId=company-1&month=2026-12&listOnly=1&"+params),env:{DB:db}
+  })).json();
+  const first=await get("method=card");
+  assert.equal(first.payments.length,100);
+  assert.deepEqual(first.ledgerTotals,{count:105,received:1040,reversedCount:1,reversed:10});
+  assert.equal(first.payments[0].matchCount,undefined);
+  const next=await get("method=card&paymentCursor="+first.nextPaymentCursor);
+  assert.equal(next.payments.length,5);
+  assert.equal(next.ledgerTotals,undefined);
+  assert.deepEqual((await get("method=card&state=reversed")).ledgerTotals,{count:1,received:0,reversedCount:1,reversed:10});
+  assert.deepEqual((await get("method=transfer")).ledgerTotals,{count:0,received:0,reversedCount:0,reversed:0});
+});
