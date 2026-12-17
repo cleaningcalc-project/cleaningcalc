@@ -893,6 +893,19 @@ button:disabled,.btn:disabled{
  #orders .calendar-nav .week-short{display:none}
  #orders .calendar-nav button.btn span[aria-hidden]{font-size:20px}
 }
+#leadSearch,#leadTools,#leadRows .leadActions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:stretch;margin:8px 0 14px}
+#leadTools{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#leadTools label{display:flex;gap:8px;align-items:center;margin:0}
+#leadInbox input,#leadInbox button{margin:0;min-width:0}
+#leadInbox button,#leadPhone{min-height:46px}
+#leadRows .leadActions{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));margin:0}
+#leadRows a{color:#185bb3;font-weight:700}
+@media(max-width:600px){
+ #leadSearch{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #leadPhone{grid-column:1/-1;font-size:16px}
+ #leadTools{grid-template-columns:minmax(0,1fr)}
+ #leadInbox button{width:100%;white-space:normal;padding:10px 6px}
+}
 </style>
 </head>
 <body>
@@ -1127,7 +1140,13 @@ button:disabled,.btn:disabled{
 <section id="leadInbox" hidden>
 <h2>Заявки из калькулятора</h2>
 <p class="sub">Здесь появляются запросы на обратный звонок. Откройте расчёт, чтобы подготовить заказ.</p>
-<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+<label for="leadPhone">Поиск по телефону</label>
+<form id="leadSearch" role="search">
+<input id="leadPhone" type="tel" autocomplete="off" maxlength="32" placeholder="От 3 цифр номера">
+<button class="btn primary" type="submit">Найти</button>
+<button class="btn ghost" type="reset">Сбросить</button>
+</form>
+<div id="leadTools">
 <label><input id="handledLeads" type="checkbox" style="width:20px;height:20px;vertical-align:middle"> Обработанные</label>
 <button type="button" class="btn ghost" id="refreshLeads">Обновить заявки</button></div>
 <p role="status" id="leadState"></p><div class="list" id="leadRows"></div>
@@ -1374,10 +1393,10 @@ date:new Date(Number(row.createdAt)*1000).toLocaleString('ru-RU')
 };
 }
 
-async function readCloudState(path){
+async function readCloudState(path,headers={}){
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort(),12000);
- try{return await apiRequest(path,{cache:'no-store',signal:controller.signal});}
+ try{return await apiRequest(path,{cache:'no-store',headers,signal:controller.signal});}
  finally{clearTimeout(timeout);}
 }
 async function loadCloudSettings(){
@@ -3511,7 +3530,7 @@ async function checkLeads(){
   const result=await readCloudState('/api/leads?companyId='+encodeURIComponent(company)+'&summary=1');
   if(version!==alertVersion||user!==currentUser||company!==currentCompanyId||!canPrepareReminders())return;
   leadCount=result.enabled&&Number.isInteger(result.pending)?result.pending:0;
-  if(result.latest>latestLead&&$('customers').classList.contains('active')&&!$('handledLeads').checked&&
+  if(!leadDigits&&result.latest>latestLead&&$('customers').classList.contains('active')&&!$('handledLeads').checked&&
     !$('leadRows').querySelector('[data-lead-id="'+result.latest+'"]')){
    $('leadState').textContent='Поступила новая заявка. Обновите список.';
   }
@@ -3522,7 +3541,22 @@ async function checkLeads(){
 $('goToLeads').onclick=()=>{$('handledLeads').checked=false;showPage('customers');};
 setInterval(checkLeads,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkLeads();});
-let leadVersion=0,leadNext=null;
+let leadVersion=0,leadNext=null,leadDigits='';
+$('leadPhone').oninput=()=>$('leadPhone').setCustomValidity('');
+$('leadSearch').onsubmit=event=>{
+ event.preventDefault();
+ const field=$('leadPhone'),digits=field.value.replace(/[+()\s-]/g,'');
+ if(field.value.trim()&&!/^\d{3,15}$/.test(digits)){
+  field.setCustomValidity('Введите от 3 до 15 цифр номера.');
+  field.reportValidity();return;
+ }
+ leadDigits=/^[78]\d{10}$/.test(digits)?digits.slice(1):digits;
+ loadLeads();
+};
+$('leadSearch').onreset=()=>{
+ $('leadPhone').setCustomValidity('');
+ leadDigits='';loadLeads();
+};
 async function loadLeads(more=false){
  const version=++leadVersion,company=currentCompanyId,user=currentUser;
  const list=$('leadRows'),handled=$('handledLeads').checked,state=$('leadState');
@@ -3533,7 +3567,7 @@ async function loadLeads(more=false){
  $('moreLeads').hidden=true;state.textContent='Загружаем заявки…';
  const url='/api/leads?companyId='+encodeURIComponent(company);
  try{
-  const result=await readCloudState(url+'&handled='+Number(handled)+(more?'&before='+leadNext:''));
+  const result=await readCloudState(url+'&handled='+Number(handled)+(more?'&before='+leadNext:''),leadDigits?{'X-Lead-Phone':leadDigits}:{});
   if(!current())return;
   $('leadInbox').hidden=!result.enabled;
   if(!result.enabled)return;
@@ -3567,6 +3601,7 @@ async function loadLeads(more=false){
     }catch{done.disabled=false;if(row.isConnected)state.textContent='Не удалось изменить статус. Обновите заявки.';}
    };
    row.append(title,time,phone,details);
+   const actions=document.createElement('div');actions.className='leadActions';
    if(item.orderId){
     const linked=document.createElement('strong');linked.textContent='Заказ создан';row.append(linked);
    }else{
@@ -3578,15 +3613,15 @@ async function loadLeads(more=false){
        client:item.name,phone:item.phone,date:new Date(item.createdAt*1000).toLocaleDateString('ru-RU')};
       showPage('orders');
      };
-     row.append(make);
+     actions.append(make);
     }
-    row.append(done);
+    actions.append(done);
    }
-   row.append(open);list.append(row);
+   actions.append(open);row.append(actions);list.append(row);
   }
   if(!more)checkLeads();
   leadNext=result.next;$('moreLeads').hidden=!leadNext;
-  state.textContent=list.children.length?'Показано заявок: '+list.children.length:handled?'Обработанных заявок нет.':'Новых заявок пока нет.';
+  state.textContent=leadDigits?'По номеру …'+leadDigits.slice(-3)+' показано заявок: '+list.children.length:list.children.length?'Показано заявок: '+list.children.length:handled?'Обработанных заявок нет.':'Новых заявок пока нет.';
  }catch{
   if(current()){
    $('leadInbox').hidden=false;state.textContent='Не удалось загрузить заявки. Повторите попытку.';
@@ -3597,6 +3632,10 @@ async function loadLeads(more=false){
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name){
+if(name!=='customers'){
+ leadVersion++;leadDigits='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
+ $('leadRows').replaceChildren();$('leadState').textContent='';$('leadInbox').hidden=true;
+}
 if(name!=='orders'&&activeVisit)closeVisit(false);
 if(name!=='orders'&&orderSource){addressRequest++;orderSource=null;}
 document.querySelectorAll('.page').forEach(p=>{
