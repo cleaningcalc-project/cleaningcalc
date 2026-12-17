@@ -804,7 +804,9 @@ button:disabled,.btn:disabled{
 #history [hidden]{display:none!important}
 #calcCount{color:#294369;font-size:14px}
 #historyList .record>div{min-width:0;overflow-wrap:anywhere}
-#orderSourceReset[hidden]{display:none!important}
+#repeatPricing{margin:12px 0;color:#294369;line-height:1.55;overflow-wrap:anywhere}
+#repeatPricing button,#createOrder{white-space:normal;height:auto;min-height:46px}
+#repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
 #orderSourceNote,#orderCustomerLabel{overflow-wrap:anywhere;color:#294369;line-height:1.55}
 #orderSourceReset{margin:0 0 14px}
 #ordersMore[hidden]{display:none!important}
@@ -1179,6 +1181,11 @@ button:disabled,.btn:disabled{
 <div class="workspace-heading"><div class="workspace-heading-icon">▤</div><div><div class="workspace-kicker">ОПЕРАЦИОННАЯ РАБОТА</div><h2>Заказы и расписание</h2><p>Планируйте выезды, назначайте исполнителей и контролируйте выполнение.</p></div></div>
 <div class="card" id="orderCreateCard">
 <h2>Новый заказ</h2><p class="sub" id="orderSourceNote">Создайте заказ из выбранного клиента и текущего расчёта.</p>
+<div id="repeatPricing" hidden>
+<button type="button" class="btn secondary" id="compareRepeat">Сравнить с текущими тарифами</button>
+<p id="repeatComparison" role="status"></p>
+<button type="button" class="btn secondary" id="applyRepeat" hidden>Сохранить новую смету и выбрать её</button>
+</div>
 <button type="button" class="btn secondary" id="orderSourceReset" hidden>Вернуться к текущему расчёту</button>
 <div class="grid2">
 <div class="field"><label for="orderAddress">Адрес объекта</label><input id="orderAddress" maxlength="240" placeholder="Адрес выполнения" autocomplete="off">
@@ -2687,9 +2694,65 @@ function orderCustomerId(){return orderSource?orderSource.customerId:selectedCus
 function orderDraftKey(){
  if(orderSource?.repeatId)return 'repeat:'+currentCompanyId+':'+orderSource.repeatId;
  return orderSource?'estimate:'+orderSource.id:selectedCustomerId;}
+let repeatVersion=0,repeatPreview=null;
+function resetRepeatPricing(){
+ repeatVersion++;repeatPreview=null;
+ $('repeatPricing').hidden=!orderSource?.repeatId;
+ $('compareRepeat').disabled=false;
+ $('compareRepeat').textContent=orderSource?.original?'Вернуть прежнюю смету':'Сравнить с текущими тарифами';
+ $('applyRepeat').hidden=true;$('applyRepeat').disabled=false;
+ $('repeatComparison').textContent='';
+}
+async function priceRepeat(save){
+ const source=orderSource,company=currentCompanyId,user=currentUser;
+ if(!source?.repeatId||$('createOrder').disabled||!canPrepareReminders())return;
+ if(source.original){orderSource=source.original;showOrderSource();return;}
+ if(save&&repeatPreview?.source!==source)return;
+ const ticket=++repeatVersion;
+ const current=()=>ticket===repeatVersion&&source===orderSource&&company===currentCompanyId&&user===currentUser;
+ const note=$('repeatComparison');
+ $('compareRepeat').disabled=$('applyRepeat').disabled=true;
+ $('applyRepeat').hidden=true;
+ note.textContent=save?'Сохраняем новую смету…':'Проверяем тарифы…';
+ if(save){$('createOrder').disabled=true;$('orderSourceReset').disabled=true;}
+ try{
+  const result=await apiRequest('/api/calculations',{method:'POST',body:JSON.stringify({
+   companyId:company,customerId:source.customerId,repeatOrderId:source.repeatId,
+   repeatAction:save?'save':'preview',expectedTotal:save?repeatPreview.total:undefined
+  })});
+  if(!current())return;
+  if(save){
+   const c=result.calculation;
+   if(!c?.id||c.customerId!==source.customerId||c.totalAmount!==repeatPreview.total)throw Error();
+   orderSource={...source,original:source,id:c.id,total:c.totalAmount};
+   showOrderSource();
+   loadCloudHistory().catch(()=>toast('Смета сохранена. Обновите историю.'));
+  }else{
+   const p=result.preview;
+   if(!Number.isSafeInteger(p?.totalAmount))throw Error();
+   const change=p.totalAmount-source.total;
+   repeatPreview={source,total:p.totalAmount};
+   note.textContent='По текущим тарифам: '+rub(p.totalAmount)+
+    (change?' · '+(change>0?'дороже на ':'дешевле на ')+rub(Math.abs(change)):' · Цена не изменилась')+
+    '. Уборка: '+rub(p.baseAmount)+', доп. услуги: '+rub(p.extrasAmount)+', поправка: '+rub(p.adjustmentAmount)+'.';
+   $('applyRepeat').hidden=!change;
+  }
+ }catch(error){
+  if(current())note.textContent=error.message==='repeat_price_changed'?'Тарифы изменились. Сравните цены ещё раз.':
+   save?'Сохранение не подтверждено. Проверьте историю смет.':'Не удалось пересчитать смету. Прежняя цена сохранена.';
+ }finally{
+  if(save){$('createOrder').disabled=false;$('orderSourceReset').disabled=false;syncAddressButton();}
+  if(current())$('compareRepeat').disabled=$('applyRepeat').disabled=false;
+ }
+}
+$('compareRepeat').onclick=()=>priceRepeat(false);
+$('applyRepeat').onclick=()=>priceRepeat(true);
 function showOrderSource(){
+ resetRepeatPricing();
  const r=orderSource;
- $('orderSourceNote').textContent=r?.repeatId
+ $('orderSourceNote').textContent=r?.original
+  ?'Повтор заказа от '+r.date+' · '+labels[r.type]+' · '+r.area+' м². Новая смета: '+rub(r.total)+'. Прежняя цена: '+rub(r.original.total)+'.'
+  :r?.repeatId
   ?'Повтор заказа от '+r.date+' · '+labels[r.type]+' · '+r.area+' м². Цена по прежней смете: '+rub(r.total)+'. Текущие тарифы не применяются.'
   :r
   ?[(r.leadId?'Заявка от ':'Сохранённая смета от ')+r.date,labels[r.type],r.area+' м²',r.city,'Сумма по смете '+rub(r.total)].filter(Boolean).join(' · ')
