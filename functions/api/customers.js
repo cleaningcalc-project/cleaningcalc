@@ -1,3 +1,4 @@
+import {namePattern} from "./_lib/contact-search.js";
 import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 
 const MAX_NAME = 100;
@@ -57,9 +58,27 @@ export async function onRequestGet({ request, env }) {
     return customer ? json({ customer }) : json({ error: "customer_not_found" }, 404);
   }
 
-  const query = String(url.searchParams.get("q") || "").trim().slice(0, 100);
-  const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
-  const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+  const encoded = request.headers.get("X-Customer-Search");
+  let query;
+  try {
+    query = (encoded === null ? url.searchParams.get("q") || "" : decodeURIComponent(encoded)).trim();
+  } catch { return json({error:"invalid_search"},400); }
+  if (query.length > 100 || query.includes("\0")) return json({error:"invalid_search"},400);
+  const limit = Math.max(1, Math.min(100, Math.trunc(Number(url.searchParams.get("limit"))) || 50));
+  const paged = url.searchParams.get("paged") === "1";
+  const cursor = url.searchParams.get("cursor");
+  const parts = cursor === null ? null : /^(\d{1,12}):([\w-]{1,64})$/.exec(cursor);
+  if (cursor !== null && (!paged || !parts)) return json({error:"invalid_cursor"},400);
+  const pattern = namePattern(query);
+  const digits = query.replace(/[+()\s.\-]/g,"");
+  const phone = /^[78]\d{10}$/.test(digits) ? digits.slice(1) : digits;
+  const byPhone = /^\d{1,15}$/.test(phone);
+  const compact = [" ", "-", "(", ")", "+", ".", "\u00a0","\u202f","‑","–"].reduce(
+    (expr, ch) => "replace("+expr+",'"+ch+"','')", "c.phone");
+  const args = [companyId, access.user.id, query, pattern, pattern, pattern];
+  if (byPhone) args.push(phone);
+  if (parts) args.push(Number(parts[1]),parts[2]);
+  args.push(paged ? limit + 1 : limit);
   const result = await env.DB.prepare(
     `SELECT c.id, c.name, c.phone, c.city, c.address, c.notes, c.created_at AS createdAt,
             COUNT(x.id) AS calculationsCount,
@@ -73,14 +92,19 @@ export async function onRequestGet({ request, env }) {
              AND actor_m.is_active = 1
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
-        AND (? = '' OR c.name LIKE ? ESCAPE '\\'
-          OR c.phone LIKE ? ESCAPE '\\' OR c.city LIKE ? ESCAPE '\\')
+        AND (? = '' OR c.name GLOB ? OR c.phone GLOB ? OR c.city GLOB ?
+          ${byPhone ? "OR instr("+compact+",?)>0" : ""})
       GROUP BY c.id, c.name, c.phone, c.city, c.address, c.notes, c.created_at
-      ORDER BY COALESCE(MAX(x.created_at), c.created_at) DESC
+      ${parts ? "HAVING (COALESCE(MAX(x.created_at), c.created_at), c.id) < (?, ?)" : ""}
+      ORDER BY COALESCE(MAX(x.created_at), c.created_at) DESC, c.id DESC
       LIMIT ?`
-  ).bind(companyId, access.user.id, query, pattern, pattern, pattern, limit).all();
+  ).bind(...args).all();
 
-  return json({ customers: result.results || [] });
+  const customers = result.results || [];
+  if (!paged) return json({ customers });
+  const last = customers[limit - 1];
+  const nextCursor = customers.length > limit ? (last.lastCalculationAt ?? last.createdAt) + ":" + last.id : null;
+  return json({ customers: customers.slice(0,limit), nextCursor });
 }
 
 export async function onRequestPost({ request, env }) {
