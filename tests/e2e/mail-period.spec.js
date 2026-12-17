@@ -47,6 +47,10 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
   let json={ok:true,orders:[],calculations:[],customers:[],executors:[],members:[],invitations:[]};
   if(path==="/api/auth/me")json={user:{id:"u"},companies:[{companyId:"a",role:"owner",companyName:"Demo"}]};
   if(path==="/api/settings")json={company:{name:"Demo"},settings:{rates:{regular:90,general:160,after:220},extras:{windows:350}}};
+  if(path==="/api/customers"&&req.headers()["x-customer-search"]===encodeURIComponent("алена")&&!url.searchParams.has("q")){
+   json=url.searchParams.get("cursor")==="1000:a"?{customers:[{id:"b",name:"Алёна Б"}]}:
+    {customers:[{id:"a",name:"Алёна А"}],nextCursor:"1000:a"};
+  }
   if(path==="/api/orders"&&req.method()==="PATCH"){
    const patch=req.postDataJSON();
    if(patch.orderId==="linked")duration=patch.durationMinutes;
@@ -104,4 +108,11 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
  expect(filters.at(-1)[2]).toBe(encodeURIComponent("ТеСт"));
  await page.click("#leadSearch [type=reset]");
  await expect.poll(()=>filters.at(-1)[2]).toBe("");
+ await page.fill("#customerSearch","алена");
+ await expect(page.locator("#customerList")).toContainText("Алёна А");
+ await page.click("#customerMore");
+ await expect(page.locator("#customerList .customer-summary strong")).toHaveText(["Алёна А","Алёна Б"]);
+ await expect(page.locator("#customerMore")).toBeHidden();
+ await page.fill("#customerSearch","нет совпадений");
+ await expect(page.locator("#customerList")).toContainText("Клиенты не найдены");
 });
