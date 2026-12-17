@@ -58,6 +58,12 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
     durationMinutes:120,scheduledAt:1800000000,notes:"Не копировать",address:older?"Второй адрес":"Первый адрес",priceAmount:5000,paidAmount:4000,balanceAmount:1000}],
     nextCursor:older?null:"customer:200:a"};
   }
+  if(path==="/api/calculations"&&req.method()==="POST"){
+   const body=req.postDataJSON();
+   if(body.repeatOrderId==="new")json=body.repeatAction==="preview"?
+    {preview:{totalAmount:6000,baseAmount:5400,extrasAmount:600,adjustmentAmount:0}}:
+    body.expectedTotal===6000?{calculation:{id:"repriced",customerId:"a",totalAmount:6000}}:{};
+  }
   if(path==="/api/orders"&&req.method()==="POST"){
    submitted.push(req.postDataJSON());json={ok:true,order:{id:"repeat"}};
   }
@@ -147,10 +153,17 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
  await expect(page.locator("#orderNotes")).toHaveValue("");
  expect(submitted).toHaveLength(0);
  await page.fill("#orderAddress","Новый адрес");
+ await page.click("#compareRepeat");
+ await expect(page.locator("#repeatComparison")).toContainText("дороже на");
+ await expect(page.locator("#orderSourceNote")).toContainText("Цена по прежней смете");
+ await page.click("#applyRepeat");
+ await expect(page.locator("#orderSourceNote")).toContainText("Новая смета");
+ await expect(page.locator("#orderAddress")).toHaveValue("Новый адрес");
+ expect(submitted).toHaveLength(0);
  await page.click("#createOrder");
  await expect(page.locator("#orderCreateStatus")).toHaveText("Повторный заказ создан.");
  expect(submitted).toHaveLength(1);
- expect(submitted[0]).toMatchObject({customerId:"a",calculationId:"saved",durationMinutes:120,
+ expect(submitted[0]).toMatchObject({customerId:"a",calculationId:"repriced",durationMinutes:120,
   scheduledAt:null,notes:"",address:"Новый адрес",checkActiveOrder:true});
  expect(submitted[0]).not.toHaveProperty("paidAmount");
 });
