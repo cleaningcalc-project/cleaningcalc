@@ -101,6 +101,23 @@ export async function onRequestGet({ request, env }) {
     scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
     queryValues.push(start, end);
   }
+  const worker = url.searchParams.get("workerId");
+  const unassigned = url.searchParams.get("unassigned");
+  const unscheduled = url.searchParams.get("unscheduled");
+  if (worker !== null || unassigned !== null) {
+    if (executor) return json({error:"forbidden"},403);
+    if (worker !== null && (!validId(worker) || unassigned !== null)) return json({error:"invalid_worker"},400);
+    if (worker !== null) {
+      scheduleFilter += " AND o.assigned_to = ?";
+      queryValues.push(worker);
+    } else if (unassigned === "1") {
+      scheduleFilter += " AND o.assigned_to IS NULL";
+    } else return json({error:"invalid_worker"},400);
+  }
+  if (unscheduled !== null) {
+    if (unscheduled !== "1" || scheduledFrom !== null || scheduledTo !== null) return json({error:"invalid_schedule_range"},400);
+    scheduleFilter += " AND o.scheduled_at IS NULL";
+  }
   const customerId = url.searchParams.get("customerId");
   if (customerId !== null) {
     if (executor) return json({ error: "forbidden" }, 403);
