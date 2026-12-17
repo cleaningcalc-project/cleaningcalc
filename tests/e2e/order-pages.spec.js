@@ -30,9 +30,9 @@ for(const width of [320,390,1440]){
    }
    if(path==="/api/payments"&&req.method()==="GET"){
     const q=new URL(req.url()).searchParams;
-    if(q.get("reportOnly")==="1"&&q.get("onlyDue")==="1"){
+    if(q.get("reportOnly")==="1"&&q.get("onlyDue")==="1"&&decodeURIComponent(req.headers()["x-report-search"]||"")==="Озерная"&&!req.url().includes(encodeURIComponent("Озерная"))){
      const older=q.get("reportCursor")==="10:due";
-     return route.fulfill({json:{ok:true,orderReport:[{orderId:older?"older":"due",customerName:older?"Марина":"Антон",orderAmount:9000,paidAmount:4500,balanceAmount:4500}],nextReportCursor:older?null:"10:due"}});
+     return route.fulfill({json:{ok:true,reportTotals:older?undefined:{count:2,balance:9000},orderReport:[{address:"Озёрная 5",orderId:older?"older":"due",customerName:older?"Марина":"Антон",orderAmount:9000,paidAmount:4500,balanceAmount:4500}],nextReportCursor:older?null:"10:due"}});
     }
     const term=decodeURIComponent(req.headers()["x-payment-search"]||"");
     if(term==="Семён"&&q.get("state")==="reversed"&&q.get("method")==="card"&&q.get("listOnly")==="1"&&!req.url().includes(encodeURIComponent(term))){
@@ -184,12 +184,19 @@ for(const width of [320,390,1440]){
   await page.selectOption("#paymentOrder","other");
   await expect(page.locator("#paymentAmount")).toHaveValue("");
   await expect(page.locator("#paymentNote")).toHaveValue("");
+  await page.fill("#reportSearch","Озерная");
   await page.check("#onlyDue");
   const debts=page.locator("#orderFinanceReport");
   await debts.getByText("Показать ещё заказы").click();
   await expect(debts.locator(".record")).toHaveCount(2);
+  await expect(debts).toContainText("Озёрная 5");
+  await expect(page.locator("#reportTotal")).toContainText(/2 · К получению: 9\s?000/);
   await debts.locator(".record").filter({hasText:"Марина"}).getByText("К оплате").click();
   await expect(page.locator("#paymentOrder")).toHaveValue("older");
+  await expect(page.locator("#paymentAmount")).toHaveValue("3200");
+  await page.click("#reportReset");
+  await expect(page.locator("#reportSearch")).toHaveValue("");
+  await expect(page.locator("#reportTotal")).toBeEmpty();
   await expect(page.locator("#paymentAmount")).toHaveValue("3200");
   expect(writes).toBe(0);
   await page.click("#paymentBack");
