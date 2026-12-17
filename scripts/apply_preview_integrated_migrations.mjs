@@ -295,6 +295,12 @@ await query(`CREATE TABLE IF NOT EXISTS quote_response_reads (
   read_at INTEGER NOT NULL DEFAULT (unixepoch()),
   PRIMARY KEY (user_id,link_id)
 );`);
+await query(`CREATE TABLE IF NOT EXISTS quote_response_owners (
+  link_id TEXT PRIMARY KEY NOT NULL REFERENCES quote_responses(link_id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  revision TEXT NOT NULL,
+  finished INTEGER NOT NULL DEFAULT 0 CHECK(finished IN (0,1))
+);`);
 await query(`CREATE TABLE IF NOT EXISTS lead_mail_preferences (
  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -303,7 +309,7 @@ await query(`CREATE TABLE IF NOT EXISTS lead_mail_preferences (
  PRIMARY KEY(company_id,user_id)
 );`);
 const finalTables = new Set((await query("SELECT name FROM sqlite_master WHERE type = 'table'")).map((row) => row.name));
-const requiredFinalTables = [...requiredTables, "quote_response_reads", "quote_responses", "lead_mail_preferences", "calculator_leads", "company_calculators", "public_quote_links", "subscription_plans", "company_subscriptions", "subscription_events"];
+const requiredFinalTables = [...requiredTables, "quote_response_owners", "quote_response_reads", "quote_responses", "lead_mail_preferences", "calculator_leads", "company_calculators", "public_quote_links", "subscription_plans", "company_subscriptions", "subscription_events"];
 const missingFinalTables = requiredFinalTables.filter((name) => !finalTables.has(name));
 const requiredCalculationColumns = [
   "client_name_snapshot",
