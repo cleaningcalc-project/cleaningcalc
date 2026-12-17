@@ -440,10 +440,10 @@ test("only a matching receipt clears the pending payment or reversal", async () 
   const { runInNewContext } = await import("node:vm");
   const storage = new Map(), sent = [];
   const fields = { paymentOrder: { value: "ord" }, paymentAmount: { value: "50" },
-    paymentNote: { value: "" }, paymentMethod: { value: "cash" }, recordPayment: {}, paymentStatus: {} };
+    paymentNote: { value: "" }, paymentMethod: { value: "cash" }, recordPayment: {}, paymentStatus: {}, paymentBack: {} };
   let reply;
   const context = {
-    currentCompanyId: "company", financeBalances: [{ orderId: "ord", balanceAmount: 100 }],
+    currentCompanyId: "company", paymentReturn: {}, financeBalances: [{ orderId: "ord", balanceAmount: 100 }],
     $: key => fields[key], crypto, toast() {}, loadFinance() {},
     localStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
     apiRequest: async (_, options) => {
@@ -464,12 +464,18 @@ test("only a matching receipt clears the pending payment or reversal", async () 
       if (reverse) await assert.rejects(run);
       else await run();
       assert.equal(storage.size, 1);
+      if (!reverse) assert.equal(context.paymentReturn.saved, undefined);
       assert.equal(fields.paymentAmount.value, reverse ? "" : "50");
     }
     reply = { ok: true, payment: { id: "p", orderId: "ord", amount: 50, paymentMethod: "cash" },
       reversal: { id: "r", paymentId: "p" } };
     await run();
     assert.equal(storage.size, 0);
+    if (!reverse) {
+      assert.equal(context.paymentReturn.saved.orderId, "ord");
+      assert.equal(context.paymentReturn.saved.amount, 50);
+      assert.equal(fields.paymentBack.disabled, false);
+    }
     assert.equal(sent.length, 4);
     assert.equal(new Set(sent).size, 1);
   }
