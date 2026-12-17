@@ -804,11 +804,11 @@ button:disabled,.btn:disabled{
 #history [hidden]{display:none!important}
 #calcCount{color:#294369;font-size:14px}
 #historyList .record>div{min-width:0;overflow-wrap:anywhere}
-:is(#orderFilters,#ledgerFilters){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
-:is(#orderFilters,#ledgerFilters) [hidden]{display:none!important}
-:is(#orderFilters,#ledgerFilters) label{display:grid;gap:6px;min-width:0;margin:0;color:#294369;font-weight:700;font-size:14px}
-:is(#orderFilters,#ledgerFilters) :is(select,input,button){box-sizing:border-box;min-width:0;width:100%;margin:0;min-height:46px;font-size:16px}
-:is(#orderFilters,#ledgerFilters) :is(select,input){border:1px solid #b1c8e6;border-radius:11px;background-color:#f6f9ff;color:#173c73;padding:10px}
+:is(#orderFilters,#ledgerFilters,#reportFields){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
+:is(#orderFilters,#ledgerFilters,#reportFields) [hidden]{display:none!important}
+:is(#orderFilters,#ledgerFilters,#reportFields) label{display:grid;gap:6px;min-width:0;margin:0;color:#294369;font-weight:700;font-size:14px}
+:is(#orderFilters,#ledgerFilters,#reportFields) :is(select,input,button){box-sizing:border-box;min-width:0;width:100%;margin:0;min-height:46px;font-size:16px}
+:is(#orderFilters,#ledgerFilters,#reportFields) :is(select,input){border:1px solid #b1c8e6;border-radius:11px;background-color:#f6f9ff;color:#173c73;padding:10px}
 #replyTasks{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #replyTasks[hidden],#replyTasks button[hidden]{display:none!important}
 #replyTasks button{flex:1 1 200px;min-width:0;height:auto;min-height:44px;white-space:normal;font-size:15px}
@@ -818,6 +818,14 @@ button:disabled,.btn:disabled{
 #repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
 #orderSourceNote,#orderCustomerLabel{overflow-wrap:anywhere;color:#294369;line-height:1.55}
 #orderSourceReset{margin:0 0 14px}
+#reportClientLabel:not(:empty){padding:12px;background:#eef4ff;border-radius:12px;color:#173c73;font-weight:700;overflow-wrap:anywhere}
+#reportFields{margin-bottom:12px}
+#orderFinanceReport .record{flex-wrap:wrap;gap:12px}
+#orderFinanceReport .record>div:first-child{flex:1 1 220px;min-width:0}
+#orderFinanceReport .reportActions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+#orderFinanceReport .reportDraft{flex:1 1 100%;min-width:0}
+#orderFinanceReport .reportDraft textarea{box-sizing:border-box;width:100%;min-height:110px;font-size:16px;padding:12px;border:1px solid #b1c8e6;border-radius:12px}
+#orderFinanceReport .reportDraft a{display:inline-block;padding:10px;color:#164fb5}
 #ledgerTotals:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px;margin:14px 0}
 #ledgerTotals>div{background:#f3f7ff;border:1px solid #d5e2fa;border-radius:12px;padding:12px;color:#294369;font-size:14px;min-width:0}
 #ledgerTotals strong{display:block;color:#173c73;font-size:19px;margin-top:4px;overflow-wrap:anywhere}
@@ -1273,7 +1281,7 @@ button:disabled,.btn:disabled{
 <div class="field" style="max-width:240px"><label for="financeMonth">Месяц отчёта</label><input id="financeMonth" type="month"></div>
 <div class="grid2" style="margin-top:14px">
  <div class="record"><div><small>Получено за месяц</small><h2 id="financeReceived">—</h2></div></div>
- <div class="record"><div><small>Остаток к получению по заказам</small><h2 id="financeOutstanding">—</h2></div></div>
+ <div class="record"><div><small>Остаток к получению по заказам</small><h2 id="financeOutstanding">—</h2><button class="btn ghost" type="button" id="showDue">Заказы с остатком</button></div></div>
 </div>
 <p class="note" id="financeCounts" aria-live="polite"></p>
 </div>
@@ -1301,11 +1309,18 @@ button:disabled,.btn:disabled{
 <div id="ledgerTotals" role="status" aria-live="polite"></div>
 <div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
-<div class="card"><h2>Оплаты и задолженность по заказам</h2>
+<div class="card"><h2 id="financeOrdersTitle" tabindex="-1">Оплаты и задолженность по заказам</h2>
+<div id="reportClientLabel" role="status"></div>
 <p class="sub">За все месяцы, без отменённых заказов.</p>
+<div id="reportFields">
 <div class="field"><label for="reportSearch">Поиск по заказам</label><input id="reportSearch" type="search" maxlength="100" placeholder="Клиент, адрес или исполнитель"></div>
+<div class="field"><label for="reportStatus">Статус заказа</label><select id="reportStatus"><option value="">Все статусы</option><option value="new">Новый</option><option value="assigned">Назначен</option><option value="in_progress">В работе</option><option value="completed">Завершён</option></select></div>
+<div class="field"><label for="reportPayment">Оплата заказа</label><select id="reportPayment"><option value="">Все варианты</option><option value="unpaid">Без оплаты</option><option value="partial">Частичная оплата</option><option value="paid">Полная оплата</option></select></div>
+</div>
 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-<label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" id="onlyDue" style="width:20px;height:20px;margin:0">Только с остатком</label><button type="button" class="btn ghost" id="reportReset">Сбросить фильтры</button></div>
+<label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" id="onlyDue" style="width:20px;height:20px;margin:0">Только с остатком</label><button type="button" class="btn ghost" id="reportReset">Сбросить фильтры</button>
+<button type="button" id="reportExport" class="btn">Скачать заказы в CSV</button></div>
+<div id="reportExportStatus" class="sub" role="status"></div>
 <p id="reportTotal" role="status" style="color:#173c73;font-weight:700"></p><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 </section>
 
@@ -2023,7 +2038,18 @@ function renderCustomers(){
    });
    row.append(form);inputs.name.focus();
   });
-  actions.append(use,edit);row.append(actions);addCustomerOrders(row,actions,customer.id);box.append(row);
+  actions.append(use,edit);
+  if(['owner','administrator','manager'].includes(currentRole)){
+   const finances=document.createElement('button');finances.type='button';finances.textContent='Оплаты клиента';
+   finances.onclick=()=>{
+    resetReportFields();
+    reportClient={id:customer.id,name:customer.name||'Без имени',company:currentCompanyId,user:currentUser};
+    showPage('finance');
+    focusFinanceOrders();
+   };
+   actions.append(finances);
+  }
+  row.append(actions);addCustomerOrders(row,actions,customer.id);box.append(row);
  });
 }
 const orderStatusLabels={new:'Новый',assigned:'Назначен',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
@@ -2464,12 +2490,7 @@ $('ledgerDownload').addEventListener('click',async()=>{
   }while(cursor);
   if(expected!=null&&expected!==ids.size)throw Error('changed');
   if(!ids.size){stopLedgerExport('Нет платежей для выгрузки.');return;}
-  const blob=new Blob(['\ufeff',lines.join('\r\n'),'\r\n'],{type:'text/csv;charset=utf-8'});
-  const url=URL.createObjectURL(blob);
-  const link=document.createElement('a');
-  link.href=url;link.download='cleaningcalc-payments-'+month+'.csv';
-  document.body.append(link);
-  try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+  saveFinanceCsv(lines,'cleaningcalc-payments-'+month+'.csv');
   stopLedgerExport('Файл подготовлен. Платежей: '+ids.size+'.');
  }catch{
   if(active())stopLedgerExport('Не удалось собрать полный файл. Повторите выгрузку.');
@@ -2537,10 +2558,13 @@ $('resetLedger').onclick=()=>{clearLedger();refreshLedger();};
 async function loadFinance(priorityOrderId=''){
  stopLedgerExport();
  clearTimeout(ledgerTimer);
+ stopReportExport();
  clearTimeout(reportTimer);
+ if(reportClient&&(reportClient.company!==currentCompanyId||reportClient.user!==currentUser))reportClient=null;
+ $('reportClientLabel').textContent=reportClient?'Заказы клиента · '+reportClient.name:'';
  $('reportTotal').textContent='';
  if(ledgerCompany!==currentCompanyId||ledgerUser!==currentUser){
-  clearLedger();$('reportSearch').value='';$('onlyDue').checked=false;
+  clearLedger();if(!reportClient)resetReportFields();
  }
  ledgerCompany=currentCompanyId;ledgerUser=currentUser;
  const reportId=++reportVersion;
@@ -2562,7 +2586,7 @@ async function loadFinance(priorityOrderId=''){
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
  const priority=priorityOrderId?'&priorityOrderId='+encodeURIComponent(priorityOrderId):'';
- const data=await readCloudState('/api/payments'+query+priority+filter.suffix+($('onlyDue').checked?'&onlyDue=1':''),{...filter.headers,...reportHeaders()});
+ const data=await readCloudState('/api/payments'+query+priority+filter.suffix+reportSuffix(),{...filter.headers,...reportHeaders()});
  // Month changes and payment refreshes can overlap; only the newest report may render.
  if(requestId!==financeLoadRequest)return;
  if(company!==currentCompanyId||user!==currentUser||currentRole==='executor')return;
@@ -2593,7 +2617,110 @@ async function loadFinance(priorityOrderId=''){
  (data.employeeReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const label=document.createElement('strong');label.textContent=item.employeeName||item.employeeEmail||'Сотрудник';const meta=document.createElement('small');meta.textContent=rub(item.receivedAmount)+' · платежей: '+item.paymentCount;row.append(label,meta);employeeBox.append(row);});
  if(reportId===reportVersion)renderOrderReport(data);
 }
-let reportVersion=0,reportSelection=0,reportTimer;
+let reportVersion=0,reportSelection=0,reportTimer,reportClient=null,reportExportToken=null;
+function saveFinanceCsv(lines,filename){
+  const blob=new Blob(['\ufeff',lines.join('\r\n'),'\r\n'],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;link.download=filename;
+  document.body.append(link);
+  try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+}
+function focusFinanceOrders(){
+ const heading=$('financeOrdersTitle');
+ heading.focus({preventScroll:true});
+ heading.scrollIntoView({block:'start',behavior:'instant'});
+}
+function resetReportFields(){
+ reportClient=null;
+ $('reportClientLabel').textContent='';
+ $('reportStatus').value=$('reportPayment').value=$('reportSearch').value='';
+ $('onlyDue').checked=false;
+}
+function reportSuffix(){
+ const params=new URLSearchParams();
+ if($('onlyDue').checked)params.set('onlyDue','1');
+ if(reportClient)params.set('reportCustomer',reportClient.id);
+ for(const id of ['reportStatus','reportPayment'])if($(id).value)params.set(id,$(id).value);
+ return params.size?'&'+params.toString():'';
+}
+async function prepareBalanceMessage(row,id,button){
+ const old=row.querySelector('.reportDraft');
+ if(old){old.remove();button.textContent='Напоминание';return;}
+ const company=currentCompanyId,user=currentUser;
+ const active=()=>row.isConnected&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor'&&$('finance').classList.contains('active');
+ button.disabled=true;
+ try{
+  const result=await readCloudState(orderPageUrl()+'&orderId='+encodeURIComponent(id));
+  if(!active())return;
+  const order=result.orders?.find(o=>o.id===id);
+  if(!order||order.status==='cancelled'||!Number.isSafeInteger(order.balanceAmount)||order.balanceAmount<=0){
+   toast('Актуального остатка нет. Обновляем список.');fetchOrderReport();return;
+  }
+  const panel=document.createElement('div');panel.className='reportDraft';
+  const note=document.createElement('small');note.textContent='Черновик для клиента. Проверьте сумму перед отправкой.';
+  const field=document.createElement('textarea');field.setAttribute('aria-label','Текст напоминания об оплате');
+  const date=order.scheduledAt?' на '+new Date(order.scheduledAt*1000).toLocaleDateString('ru-RU'):'';
+  field.value='Здравствуйте! По заказу на уборку'+date+' осталось оплатить '+rub(order.balanceAmount)+'. Если вы уже внесли оплату, сообщите нам, пожалуйста. Спасибо!';
+  const copy=document.createElement('button');copy.type='button';copy.textContent='Скопировать текст';
+  copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(field.value);toast('Текст скопирован');}
+   catch{field.focus();field.select();toast('Текст выделен. Выберите «Скопировать».');}
+  };
+  panel.append(note,field,copy);
+  const number=String(order.customerPhone||'').trim().replace(/[\s()\-]/g,'');
+  if(/^\+?\d{5,15}$/.test(number)){
+   const call=document.createElement('a');call.href='tel:'+number;call.textContent='Позвонить клиенту';panel.append(call);
+  }
+  row.append(panel);button.textContent='Закрыть черновик';
+ }catch{if(active())toast('Не удалось проверить остаток. Повторите попытку.');}
+ finally{button.disabled=false;}
+}
+function stopReportExport(message=''){
+ reportExportToken=null;
+ $('reportExport').textContent='Скачать заказы в CSV';
+ $('reportExportStatus').textContent=message;
+}
+$('reportExport').onclick=async()=>{
+ if(reportExportToken){stopReportExport('Выгрузка отменена.');return;}
+ const company=currentCompanyId,user=currentUser;
+ if(!company||!cloudMode||!['owner','administrator','manager'].includes(currentRole))return;
+ const token=reportExportToken={};
+ const active=()=>token===reportExportToken&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor'&&$('finance').classList.contains('active');
+ $('reportExport').textContent='Отменить выгрузку';
+ $('reportExportStatus').textContent='Готовим файл…';
+ try{
+  const path='/api/payments?reportOnly=1&companyId='+encodeURIComponent(company)+reportSuffix();
+  const headers=reportHeaders(),ids=new Set(),cursors=new Set();
+  const lines=['ID заказа;Дата создания (UTC);Клиент;Адрес;Исполнитель;Статус заказа;Стоимость (₽);Оплачено (₽);К получению (₽)'];
+  let cursor='',totals,sum=0;
+  do{
+   const data=await readCloudState(path+(cursor?'&reportCursor='+encodeURIComponent(cursor):''),headers);
+   if(!active())return;
+   if(!cursor)totals=data.reportTotals;
+   if(!Array.isArray(data.orderReport)||!totals)throw Error('missing_report');
+   for(const item of data.orderReport){
+    if(!item.orderId||ids.has(item.orderId)||![item.orderAmount,item.paidAmount,item.balanceAmount,item.createdAt].every(Number.isSafeInteger))throw Error('invalid_order');
+    ids.add(item.orderId);
+    const balance=Math.max(0,item.balanceAmount);
+    sum+=balance;
+    lines.push([item.orderId,new Date(item.createdAt*1000).toISOString().slice(0,10),item.customerName,item.address,item.executorName,orderStatusLabels[item.status]||item.status,item.orderAmount,item.paidAmount,balance].map(csvPaymentCell).join(';'));
+   }
+   $('reportExportStatus').textContent='Подготовлено заказов: '+ids.size;
+   cursor=data.nextReportCursor;
+   if(cursor){
+    if(typeof cursor!=='string'||cursors.has(cursor)||!data.orderReport.length)throw Error('invalid_cursor');
+    cursors.add(cursor);
+   }
+  }while(cursor);
+  if(totals.count!==ids.size||totals.balance!==sum)throw Error('changed');
+  if(!ids.size){stopReportExport('Нет заказов для выгрузки.');return;}
+  saveFinanceCsv(lines,'cleaningcalc-orders-'+new Date().toISOString().slice(0,10)+'.csv');
+  stopReportExport('Заказов в файле: '+ids.size+' · К получению: '+rub(sum));
+ }catch{
+  if(active())stopReportExport('Не удалось сверить все заказы. Повторите выгрузку.');
+ }finally{if(token===reportExportToken)stopReportExport();}
+};
 function reportHeaders(){
  const term=$('reportSearch').value.trim();
  return term?{'X-Report-Search':encodeURIComponent(term)}:{};
@@ -2606,10 +2733,13 @@ function renderOrderReport(data,append=false){
   $('reportTotal').textContent=totals?'Найдено заказов: '+totals.count+' · К получению: '+rub(totals.balance):'';
  }
  if(!append&&!data.orderReport?.length)orderBox.textContent=$('reportSearch').value.trim()?'Совпадений нет. Измените запрос или сбросьте фильтры.':$('onlyDue').checked?'Заказов с остатком нет.':'Заказов пока нет.';
- (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount);const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен')+(item.address?' · '+item.address:'');details.style.overflowWrap='anywhere';details.append(label,meta);row.append(details);if(Number(item.balanceAmount)>0){
+ (data.orderReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const details=document.createElement('div');const label=document.createElement('strong');label.textContent=(item.customerName||'Без клиента')+' · '+rub(item.orderAmount)+(orderStatusLabels[item.status]?' · '+orderStatusLabels[item.status]:'');const meta=document.createElement('small');meta.textContent='Оплачено: '+rub(item.paidAmount)+' · Остаток: '+rub(item.balanceAmount)+' · '+(item.executorName||'Исполнитель не назначен')+(item.address?' · '+item.address:'');details.style.overflowWrap='anywhere';details.append(label,meta);row.append(details);if(Number(item.balanceAmount)>0){
    const pay=document.createElement('button');pay.type='button';pay.textContent='К оплате';
    pay.onclick=()=>openReportPayment(item.orderId,pay);
-   row.append(pay);
+   const actions=document.createElement('div');actions.className='reportActions';
+   const draft=document.createElement('button');draft.type='button';draft.textContent='Напоминание';
+   draft.onclick=()=>prepareBalanceMessage(row,item.orderId,draft);
+   actions.append(pay,draft);row.append(actions);
   }
   orderBox.append(row);
  });
@@ -2627,7 +2757,7 @@ async function fetchOrderReport(cursor='',button=null){
  else{$('reportTotal').textContent='';box.textContent='Загружаем заказы…';}
  const active=()=>version===reportVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
  try{
-  const path='/api/payments?reportOnly=1&companyId='+encodeURIComponent(company)+($('onlyDue').checked?'&onlyDue=1':'')+(cursor?'&reportCursor='+encodeURIComponent(cursor):'');
+  const path='/api/payments?reportOnly=1&companyId='+encodeURIComponent(company)+reportSuffix()+(cursor?'&reportCursor='+encodeURIComponent(cursor):'');
   const data=await readCloudState(path,reportHeaders());
   if(!active())return;
   if(!Array.isArray(data.orderReport)||data.nextReportCursor===cursor)throw Error('invalid_report');
@@ -2642,6 +2772,7 @@ async function fetchOrderReport(cursor='',button=null){
  }
 }
 function refreshReport(delay=0){
+ stopReportExport();
  clearTimeout(reportTimer);
  ++reportVersion;
  $('reportTotal').textContent='';
@@ -2649,8 +2780,17 @@ function refreshReport(delay=0){
  reportTimer=setTimeout(()=>fetchOrderReport(),delay);
 }
 $('reportSearch').oninput=()=>refreshReport(250);
-$('onlyDue').onchange=()=>refreshReport();
-$('reportReset').onclick=()=>{$('reportSearch').value='';$('onlyDue').checked=false;refreshReport();};
+$('onlyDue').onchange=()=>{
+ if($('onlyDue').checked&&$('reportPayment').value==='paid')$('reportPayment').value='';
+ refreshReport();
+};
+$('reportPayment').onchange=()=>{
+ if($('reportPayment').value==='paid')$('onlyDue').checked=false;
+ refreshReport();
+};
+$('reportStatus').onchange=()=>refreshReport();
+$('reportReset').onclick=()=>{resetReportFields();refreshReport();};
+$('showDue').onclick=()=>{resetReportFields();$('onlyDue').checked=true;refreshReport();focusFinanceOrders();};
 async function openReportPayment(id,button){
  if($('recordPayment').disabled)return;
  const company=currentCompanyId,user=currentUser,seq=++reportSelection;
@@ -4546,6 +4686,7 @@ $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name,priorityOrderId=''){
 if(name!=='finance'&&ledgerExport)stopLedgerExport();
+if(name!=='finance'&&reportExportToken)stopReportExport();
 resetOrderReceipt();
 paymentReturn=name==='finance'&&priorityOrderId&&cloudMode&&currentRole!=='executor'?{company:currentCompanyId,user:currentUser}:null;
 $('paymentBack').hidden=!paymentReturn;
