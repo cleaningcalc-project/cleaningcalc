@@ -207,6 +207,10 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  insertOrder.run("other","a","other-client",9999999999);
  const recent=await (await history(client)).json();
  assert.deepEqual(recent.orders.map(o=>o.id),[linkedId,"old-b"]);
+ assert.equal(recent.orders[0].repeatTotal,7350);
+ assert.equal(recent.orders[0].repeatArea,55);
+ assert.equal(recent.orders[0].repeatType,"regular");
+ assert.equal(recent.orders[1].repeatTotal,null);
  const older=await (await history(client,"&cursor="+encodeURIComponent(recent.nextCursor))).json();
  assert.deepEqual(older.orders.map(o=>o.id),["old-a"]);
  assert.equal(older.nextCursor,undefined);

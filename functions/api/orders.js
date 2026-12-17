@@ -132,6 +132,7 @@ export async function onRequestGet({ request, env }) {
   const includeMarks = !executor && url.searchParams.get("reminders") === "1" && await supportsReminders(env.DB);
   const rows = await env.DB.prepare(
     `SELECT ${includeMarks ? "o.reminder_sent_at AS reminderSentAt, o.reminder_revision AS reminderRevision," : ""}
+            ${customerId !== null ? "estimate.cleaning_type AS repeatType, estimate.area AS repeatArea, estimate.total_amount AS repeatTotal," : ""}
             o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt, o.duration_minutes AS durationMinutes,
             o.address, o.notes, CASE WHEN ? = 1 THEN NULL ELSE o.price_amount END AS priceAmount,
@@ -145,6 +146,7 @@ export async function onRequestGet({ request, env }) {
                  WHEN COALESCE(pay.paidAmount, 0) > 0 THEN 'partial'
                  ELSE 'unpaid' END AS paymentStatus
        FROM orders o
+       ${customerId !== null ? "LEFT JOIN calculations estimate ON estimate.company_id = o.company_id AND estimate.customer_id = o.customer_id AND estimate.id = o.calculation_id" : ""}
        LEFT JOIN (
          SELECT p.company_id, p.order_id, SUM(p.amount) AS paidAmount
            FROM order_payments p

@@ -1672,6 +1672,24 @@ function addCustomerOrders(row,actions,customerId){
     if(order.address)line(order.address);
     if(order.executorName)line('Исполнитель: '+order.executorName);
     line('Получено: '+rub(order.paidAmount)+(order.status==='cancelled'?'':' · Остаток: '+rub(order.balanceAmount)));
+    if(order.status==='completed'&&order.calculationId&&Number.isSafeInteger(order.repeatTotal)&&
+       order.repeatTotal===order.priceAmount&&Object.hasOwn(labels,order.repeatType)&&order.repeatArea>0){
+     line(labels[order.repeatType]+' · '+order.repeatArea+' м²');
+     const repeat=document.createElement('button');repeat.type='button';
+     repeat.textContent='Повторить заказ';
+     repeat.onclick=()=>{
+      if(!valid()||panel.hidden||!repeat.isConnected||$('createOrder').disabled)return;
+      orderSource={id:order.calculationId,repeatId:order.id,customerId,client:order.customerName,
+       phone:order.customerPhone,type:order.repeatType,area:order.repeatArea,total:order.repeatTotal,
+       date:new Date(order.createdAt*1000).toLocaleDateString('ru-RU')};
+      const key=orderDraftKey();
+      if(displayedDraft!==key&&!orderDrafts.has(key)){
+       orderDrafts.set(key,{address:order.address||'',durationMinutes:String(order.durationMinutes||'')});
+      }
+      showPage('orders');
+     };
+     card.append(repeat);
+    }
     page.append(card);
    }
    list.append(page);cursor=data.nextCursor||null;
@@ -2666,14 +2684,18 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
 const orderDrafts=new Map();
 let orderSource=null, displayedDraft=null;
 function orderCustomerId(){return orderSource?orderSource.customerId:selectedCustomerId;}
-function orderDraftKey(){return orderSource?'estimate:'+orderSource.id:selectedCustomerId;}
+function orderDraftKey(){
+ if(orderSource?.repeatId)return 'repeat:'+currentCompanyId+':'+orderSource.repeatId;
+ return orderSource?'estimate:'+orderSource.id:selectedCustomerId;}
 function showOrderSource(){
  const r=orderSource;
- $('orderSourceNote').textContent=r
+ $('orderSourceNote').textContent=r?.repeatId
+  ?'Повтор заказа от '+r.date+' · '+labels[r.type]+' · '+r.area+' м². Цена по прежней смете: '+rub(r.total)+'. Текущие тарифы не применяются.'
+  :r
   ?[(r.leadId?'Заявка от ':'Сохранённая смета от ')+r.date,labels[r.type],r.area+' м²',r.city,'Сумма по смете '+rub(r.total)].filter(Boolean).join(' · ')
   :'Создайте заказ из выбранного клиента и текущего расчёта.';
  $('orderSourceReset').hidden=!r;
- $('createOrder').textContent=r?.leadId?'Создать заказ по заявке':r?'Создать заказ по смете':'Создать заказ из текущего расчёта';
+ $('createOrder').textContent=r?.repeatId?'Создать повторный заказ за '+rub(r.total):r?.leadId?'Создать заказ по заявке':r?'Создать заказ по смете':'Создать заказ из текущего расчёта';
 }
 $('orderSourceReset').onclick=()=>{orderSource=null;syncOrderCustomer();};
 let displayedCustomer=null,addressRequest=0,addressLoading=false;
@@ -2804,7 +2826,12 @@ async function createCloudOrder(){
   localStorage.removeItem(keyStorage);
   if(displayedDraft===draftKey){
    $('orderCreateStatus').textContent='Заказ создан.';
-   if(JSON.stringify(orderFields())===JSON.stringify(draft))writeOrderFields();
+   if(JSON.stringify(orderFields())===JSON.stringify(draft)){
+    if(source?.repeatId&&orderSource===source){
+     orderSource=null;syncOrderCustomer();orderDrafts.delete(draftKey);
+     $('orderCreateStatus').textContent='Повторный заказ создан.';
+    }else writeOrderFields();
+   }
   }else if(JSON.stringify(orderDrafts.get(draftKey))===JSON.stringify(draft))orderDrafts.delete(draftKey);
   try{await loadCloudOrders();toast('Заказ создан');}
   catch(refreshError){if(displayedDraft===draftKey)$('orderCreateStatus').textContent='Заказ создан. Не удалось обновить список: '+refreshError.message;}
