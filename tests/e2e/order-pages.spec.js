@@ -30,7 +30,12 @@ for(const width of [320,390,1440]){
    }
    if(path==="/api/payments"&&req.method()==="GET"){
     const q=new URL(req.url()).searchParams;
-    if(q.get("paymentCursor")==="100:abc"){
+    const term=decodeURIComponent(req.headers()["x-payment-search"]||"");
+    if(term==="Семён"&&q.get("state")==="reversed"&&q.get("method")==="card"&&q.get("listOnly")==="1"&&!req.url().includes(encodeURIComponent(term))){
+     const older=q.get("paymentCursor")==="98:xyz";
+     json.payments=[{id:older?"old":"xyz",paidAt:98,amount:200,customerName:term,reversalReason:older?"Повторный ввод":"Ошибка кассы"}];
+     if(!older)json.nextPaymentCursor="98:xyz";
+    }else if(q.get("paymentCursor")==="100:abc"){
      if(!q.has("orderId")&&!monthlyTries++)return route.fulfill({status:503,json:{error:"unavailable"}});
      const note=q.get("orderId")==="extra"?"Ранний аванс":q.has("month")?"Ранний перевод":"Ошибка периода";
      json.payments=[{id:"aaa",paidAt:100,amount:500,note}];
@@ -138,6 +143,16 @@ for(const width of [320,390,1440]){
   await ledger.getByText("Не удалось загрузить. Повторить").click();
   await expect(ledger).toContainText("Ранний перевод");
   await expect(ledger.locator(".record")).toHaveCount(2);
+  await page.fill("#ledgerQuery","Семён");
+  await page.selectOption("#ledgerMethod","card");
+  await page.selectOption("#ledgerState","reversed");
+  await expect(ledger).toContainText("Ошибка кассы");
+  await ledger.getByText("Показать ещё платежи").click();
+  await expect(ledger).toContainText("Повторный ввод");
+  expect(await page.locator("#ledgerFilters").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.click("#resetLedger");
+  await expect(ledger).toContainText("Первый платёж");
+  await expect(page.locator("#ledgerQuery")).toHaveValue("");
   await expect(page.locator("#paymentAmount")).toHaveValue("4500");
   await page.fill("#paymentAmount","1500");
   await page.fill("#paymentNote","Частичная оплата");
