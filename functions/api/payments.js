@@ -98,11 +98,18 @@ export async function onRequestGet({ request, env }) {
         AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
         AND o.price_amount > COALESCE(p.paid, 0)`
   ).bind(companyId, companyId, auth.user.id).first();
+  // Window aggregates see all matches before LIMIT. Later pages keep the first snapshot.
+  const includeTotals = !after && Boolean(filters);
+  const aggregates = includeTotals ? `,
+            COUNT(*) OVER () AS matchCount,
+            SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END) OVER () AS activeSum,
+            COUNT(r.id) OVER () AS reversedCount,
+            SUM(CASE WHEN r.id IS NOT NULL THEN p.amount ELSE 0 END) OVER () AS reversedSum` : "";
   const rows = await env.DB.prepare(
     `SELECT p.id, p.order_id AS orderId, p.amount, p.payment_method AS paymentMethod,
             p.note, p.paid_at AS paidAt, o.price_amount AS orderAmount,
             c.name AS customerName, u.full_name AS receivedBy,
-            r.reason AS reversalReason, r.reversed_at AS reversedAt
+            r.reason AS reversalReason, r.reversed_at AS reversedAt${aggregates}
        FROM order_payments p
        JOIN orders o ON o.company_id = p.company_id AND o.id = p.order_id
        LEFT JOIN customers c ON c.company_id = o.company_id AND c.id = o.customer_id
@@ -116,10 +123,18 @@ export async function onRequestGet({ request, env }) {
       ORDER BY p.paid_at DESC, p.id DESC LIMIT 101`
   ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end, auth.user.id,
          ...terms, ...(after ? [Number(after[1]), after[2]] : [])).all();
-  const payments = (rows.results || []).slice(0, 100);
+  const page = (rows.results || []).slice(0, 100);
+  const first = page[0];
+  const ledgerTotals = includeTotals ? {
+    count: first?.matchCount ?? 0, received: first?.activeSum ?? 0,
+    reversedCount: first?.reversedCount ?? 0, reversed: first?.reversedSum ?? 0
+  } : undefined;
+  const payments = includeTotals
+    ? page.map(({matchCount, activeSum, reversedCount, reversedSum, ...payment}) => payment)
+    : page;
   const last = payments.at(-1);
   const nextPaymentCursor = rows.results?.length > 100 ? last.paidAt + ":" + last.id : null;
-  if (listOnly) return json({ payments, nextPaymentCursor });
+  if (listOnly) return json({ payments, nextPaymentCursor, ledgerTotals });
   const balances = await env.DB.prepare(
     `SELECT o.id AS orderId, o.price_amount AS orderAmount,
             COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
@@ -162,7 +177,7 @@ export async function onRequestGet({ request, env }) {
   ).bind(companyId, auth.user.id).all();
   return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
-    payments, nextPaymentCursor, balances: balances.results || [],
+    payments, nextPaymentCursor, ledgerTotals, balances: balances.results || [],
     employeeReport: employeeReport.results || [], orderReport: orderReport.results || [] });
 }
 
