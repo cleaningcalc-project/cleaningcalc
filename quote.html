@@ -51,7 +51,7 @@ function decisionPanel(token){
  }
  label.append(choice);
  const send=el("button","btn","Отправить ответ компании"),status=el("p","muted");
- status.setAttribute("role","status");send.type="button";send.disabled=true;
+ status.setAttribute("role","status");status.setAttribute("aria-label","Отправка ответа компании");send.type="button";send.disabled=true;
  choice.onchange=()=>{send.disabled=!choice.value;status.textContent="";};
  panel.append(label,el("p","muted","По этой ссылке можно ответить один раз. Ответ не бронирует выезд и не обязывает к оплате."),send,status);
  send.onclick=async()=>{
@@ -87,7 +87,7 @@ function replyPanel(q){
  const notes=field("Пожелания","textarea");notes.rows=2;notes.maxLength=500;
  const draft=field("Текст для отправки","textarea");draft.readOnly=true;draft.rows=5;
  const copy=el("button","btn","Скопировать ответ");copy.type="button";
- const status=el("p","muted");status.setAttribute("role","status");
+ const status=el("p","muted");status.setAttribute("role","status");status.setAttribute("aria-label","Копирование сообщения");
  panel.append(copy,status);
  function update(){
   const now=new Date();
