@@ -804,11 +804,11 @@ button:disabled,.btn:disabled{
 #history [hidden]{display:none!important}
 #calcCount{color:#294369;font-size:14px}
 #historyList .record>div{min-width:0;overflow-wrap:anywhere}
-#orderFilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
-#orderFilters [hidden]{display:none!important}
-#orderFilters label{display:grid;gap:6px;min-width:0;margin:0;color:#294369;font-weight:700;font-size:14px}
-#orderFilters :is(select,input,button){box-sizing:border-box;min-width:0;width:100%;margin:0;min-height:46px;font-size:16px}
-#orderFilters :is(select,input){border:1px solid #b1c8e6;border-radius:11px;background-color:#f6f9ff;color:#173c73;padding:10px}
+:is(#orderFilters,#ledgerFilters){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
+:is(#orderFilters,#ledgerFilters) [hidden]{display:none!important}
+:is(#orderFilters,#ledgerFilters) label{display:grid;gap:6px;min-width:0;margin:0;color:#294369;font-weight:700;font-size:14px}
+:is(#orderFilters,#ledgerFilters) :is(select,input,button){box-sizing:border-box;min-width:0;width:100%;margin:0;min-height:46px;font-size:16px}
+:is(#orderFilters,#ledgerFilters) :is(select,input){border:1px solid #b1c8e6;border-radius:11px;background-color:#f6f9ff;color:#173c73;padding:10px}
 #replyTasks{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #replyTasks[hidden],#replyTasks button[hidden]{display:none!important}
 #replyTasks button{flex:1 1 200px;min-width:0;height:auto;min-height:44px;white-space:normal;font-size:15px}
@@ -1285,7 +1285,14 @@ button:disabled,.btn:disabled{
 <button class="btn" id="recordPayment">Записать оплату</button><p class="success" id="paymentStatus" aria-live="polite"></p>
 <button type="button" class="btn ghost" id="paymentBack" hidden>Вернуться к заказам</button>
 </div>
-<div class="card"><h2>Поступления за выбранный месяц</h2><div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
+<div class="card"><h2>Поступления за выбранный месяц</h2>
+<p class="sub">Фильтры меняют только список платежей. Итоги за месяц остаются прежними.</p>
+<div id="ledgerFilters">
+<label>Поиск платежей<input type="search" id="ledgerQuery" maxlength="100" placeholder="Клиент, сотрудник, комментарий или причина отмены"></label>
+<label>Способ оплаты<select id="ledgerMethod"><option value="">Все способы</option><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option><option value="other">Другой</option></select></label>
+<label>Статус платежа<select id="ledgerState"><option value="">Все платежи</option><option value="active">Учтённые</option><option value="reversed">Аннулированные</option></select></label>
+<button type="button" class="btn ghost" id="resetLedger">Сбросить фильтры</button>
+</div><div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Оплаты и задолженность по заказам</h2><div id="orderFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 </section>
@@ -2359,7 +2366,7 @@ function clearPaymentFields(){
  $('paymentStatus').textContent='';
 }
 $('paymentOrder').addEventListener('change',clearPaymentFields);
-function paymentPages(box,first,path,appendRow){
+function paymentPages(box,first,path,appendRow,headers={}){
  const company=currentCompanyId,user=currentUser;
  let cursor=first.nextPaymentCursor;
  (first.payments||[]).forEach(appendRow);
@@ -2372,7 +2379,7 @@ function paymentPages(box,first,path,appendRow){
   if(!active()||more.disabled)return;
   more.disabled=true;more.textContent='Загружаем платежи…';
   try{
-   const page=await readCloudState(path+'&paymentCursor='+encodeURIComponent(cursor));
+   const page=await readCloudState(path+'&paymentCursor='+encodeURIComponent(cursor),headers);
    if(!active())return;
    if(!Array.isArray(page.payments)||page.nextPaymentCursor===cursor)throw Error('invalid_page');
    const start=box.children.length-1;
@@ -2387,7 +2394,57 @@ function paymentPages(box,first,path,appendRow){
   }finally{more.disabled=false;}
  });
 }
+let ledgerVersion=0,ledgerTimer,ledgerCompany,ledgerUser;
+function ledgerParams(){
+ const text=$('ledgerQuery').value.trim(),method=$('ledgerMethod').value,state=$('ledgerState').value;
+ const suffix=(method?'&method='+encodeURIComponent(method):'')+(state?'&state='+encodeURIComponent(state):'');
+ return {suffix,headers:text?{'X-Payment-Search':encodeURIComponent(text)}:{},active:Boolean(text||suffix)};
+}
+function renderLedger(data,path,headers,filtered){
+ const list=$('paymentsList');list.innerHTML='';
+ if(!(data.payments||[]).length){list.innerHTML=filtered?'<div class="empty">Платежей по этим условиям нет.</div>':'<div class="empty">За этот месяц поступлений пока нет.</div>';}
+ paymentPages(list,data,path,payment=>{
+  const row=document.createElement('div');row.className='record';const details=document.createElement('div');
+  const title=document.createElement('strong');title.textContent=(payment.customerName||'Без клиента')+' · '+rub(payment.amount);
+  const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');
+  details.append(title,meta);row.append(details);
+  if(payment.reversalReason){const reversed=document.createElement('small');reversed.textContent='Аннулировано: '+payment.reversalReason;row.append(reversed);}
+  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await reversePayment(payment,reason.trim());toast('Платёж аннулирован, запись сохранена в аудите');try{await loadFinance();}catch(refreshError){toast('Аннулирование сохранено, но экран не обновился: '+refreshError.message);}}catch(error){toast('Не удалось подтвердить аннулирование: '+error.message);reverse.disabled=false;}});row.append(reverse);}
+  list.append(row);
+ },headers);
+}
+function refreshLedger(delay=0){
+ clearTimeout(ledgerTimer);
+ const id=++ledgerVersion,company=currentCompanyId,user=currentUser;
+ const list=$('paymentsList');
+ list.textContent='Ищем платежи…';
+ const active=()=>id===ledgerVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
+ ledgerTimer=setTimeout(async()=>{
+  if(!active())return;
+  try{
+   const filter=ledgerParams();
+   const path='/api/payments?companyId='+encodeURIComponent(company)+'&month='+encodeURIComponent($('financeMonth').value)+'&listOnly=1'+filter.suffix;
+   const data=await readCloudState(path,filter.headers);
+   if(active())renderLedger(data,path,filter.headers,filter.active);
+  }catch{
+   if(!active())return;
+   const retry=document.createElement('button');retry.type='button';retry.className='btn ghost';
+   retry.textContent='Не удалось загрузить платежи. Повторить';
+   retry.onclick=()=>refreshLedger();list.replaceChildren(retry);
+  }
+ },delay);
+}
+function clearLedger(){
+ $('ledgerQuery').value=$('ledgerMethod').value=$('ledgerState').value='';
+}
+$('ledgerQuery').addEventListener('input',()=>refreshLedger(250));
+for(const id of ['ledgerMethod','ledgerState'])$(id).addEventListener('change',()=>refreshLedger());
+$('resetLedger').onclick=()=>{clearLedger();refreshLedger();};
 async function loadFinance(priorityOrderId=''){
+ clearTimeout(ledgerTimer);
+ if(ledgerCompany!==currentCompanyId||ledgerUser!==currentUser)clearLedger();
+ ledgerCompany=currentCompanyId;ledgerUser=currentUser;
+ const ledgerId=++ledgerVersion,filter=ledgerParams();
  const company=currentCompanyId,user=currentUser;
  if(priorityOrderId)clearPaymentFields();
  const requestId=++financeLoadRequest;
@@ -2404,7 +2461,7 @@ async function loadFinance(priorityOrderId=''){
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
  const priority=priorityOrderId?'&priorityOrderId='+encodeURIComponent(priorityOrderId):'';
- const data=await apiRequest('/api/payments'+query+priority);
+ const data=await readCloudState('/api/payments'+query+priority+filter.suffix,filter.headers);
  // Month changes and payment refreshes can overlap; only the newest report may render.
  if(requestId!==financeLoadRequest)return;
  if(company!==currentCompanyId||user!==currentUser||currentRole==='executor')return;
@@ -2429,17 +2486,7 @@ async function loadFinance(priorityOrderId=''){
   }
   select.closest('.card').scrollIntoView({block:'center',behavior:'instant'});
  }
- const list=$('paymentsList');list.innerHTML='';
- if(!(data.payments||[]).length){list.innerHTML='<div class="empty">За этот месяц поступлений пока нет.</div>';}
- paymentPages(list,data,'/api/payments?companyId='+encodeURIComponent(company)+'&month='+encodeURIComponent(data.month||month),payment=>{
-  const row=document.createElement('div');row.className='record';const details=document.createElement('div');
-  const title=document.createElement('strong');title.textContent=(payment.customerName||'Без клиента')+' · '+rub(payment.amount);
-  const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');
-  details.append(title,meta);row.append(details);
-  if(payment.reversalReason){const reversed=document.createElement('small');reversed.textContent='Аннулировано: '+payment.reversalReason;row.append(reversed);}
-  else{const reverse=document.createElement('button');reverse.type='button';reverse.textContent='Аннулировать';reverse.addEventListener('click',async()=>{const reason=prompt('Причина аннулирования платежа (обязательно):');if(reason===null)return;if(reason.trim().length<3){toast('Укажите причину не короче 3 символов');return;}reverse.disabled=true;try{await reversePayment(payment,reason.trim());toast('Платёж аннулирован, запись сохранена в аудите');try{await loadFinance();}catch(refreshError){toast('Аннулирование сохранено, но экран не обновился: '+refreshError.message);}}catch(error){toast('Не удалось подтвердить аннулирование: '+error.message);reverse.disabled=false;}});row.append(reverse);}
-  list.append(row);
- });
+ if(ledgerId===ledgerVersion)renderLedger(data,'/api/payments'+query+filter.suffix,filter.headers,filter.active);
  const employeeBox=$('employeeFinanceReport');employeeBox.innerHTML='';
  if(!(data.employeeReport||[]).length)employeeBox.innerHTML='<div class="empty">Поступлений по сотрудникам за этот месяц нет.</div>';
  (data.employeeReport||[]).forEach(item=>{const row=document.createElement('div');row.className='record';const label=document.createElement('strong');label.textContent=item.employeeName||item.employeeEmail||'Сотрудник';const meta=document.createElement('small');meta.textContent=rub(item.receivedAmount)+' · платежей: '+item.paymentCount;row.append(label,meta);employeeBox.append(row);});
