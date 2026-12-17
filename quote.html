@@ -28,7 +28,12 @@
 .reply input,.reply textarea{display:block;width:100%;min-width:0;max-width:100%;font:inherit;font-weight:400;font-size:16px;margin-top:6px;padding:10px;border:1px solid #98b3da;border-radius:10px;background:white;color:#142746}
 .reply textarea{line-height:1.45;resize:vertical}
 .reply .btn{width:100%;margin-top:10px}
-@media print{.reply{display:none}}
+.decision{margin-top:22px;border-top:1px solid #d6e3f6;padding-top:14px}
+.decision select{display:block;width:100%;margin:10px 0;padding:12px;border-radius:10px;background:#fff;border:1px solid #98b3da;color:#142746;font-size:16px}
+.decision .btn{width:100%}
+.decision .btn:disabled{opacity:.65}
+.decision [hidden]{display:none!important}
+@media print{.reply,.decision{display:none}}
 </style>
 </head>
 <body><main class="wrap"><div class="brand">КЛИНИНГКАЛЬК</div><section class="card" id="content"><div class="eyebrow">ПЕРСОНАЛЬНОЕ ПРЕДЛОЖЕНИЕ</div><h1 class="title">Загружаем смету…</h1><p class="muted">Пожалуйста, подождите.</p></section><p class="footer">Смета сформирована в сервисе КлинингКальк. Итоговая стоимость может уточняться после согласования объёма и условий работ.</p></main>
@@ -39,6 +44,37 @@ const labels={regular:"Поддерживающая уборка",general:"Ге�
 const extras={windows:"Мытьё окон",fridge:"Мытьё холодильника",oven:"Мытьё духовки",balcony:"Уборка балкона",ironing:"Глажка",supplies:"Расходные материалы"};
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node}
 function row(parent,label,value){const r=el("div","row");r.append(el("span","",label),el("strong","",value));parent.append(r)}
+function decisionPanel(token){
+ const panel=el("section","decision"),label=el("label","","Подходит ли вам стоимость?"),choice=el("select");
+ for(const [key,text] of [["","Выберите ответ"],["interested","Стоимость подходит"],["changes","Нужны изменения"]]){
+  const option=el("option","",text);option.value=key;choice.append(option);
+ }
+ label.append(choice);
+ const send=el("button","btn","Отправить ответ компании"),status=el("p","muted");
+ status.setAttribute("role","status");status.setAttribute("aria-label","Отправка ответа компании");send.type="button";send.disabled=true;
+ choice.onchange=()=>{send.disabled=!choice.value;status.textContent="";};
+ panel.append(label,el("p","muted","По этой ссылке можно ответить один раз. Ответ не бронирует выезд и не обязывает к оплате."),send,status);
+ send.onclick=async()=>{
+  if(!choice.value||send.disabled)return;
+  send.disabled=choice.disabled=true;status.textContent="Отправляем ответ…";
+  try{
+   const response=await fetch("/api/quotes/public",{method:"POST",credentials:"omit",cache:"no-store",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify({token,decision:choice.value})});
+   if(response.status===409||response.status===404){
+    label.hidden=send.hidden=true;
+    status.textContent=response.status===409?"По этой ссылке уже ответили. Для изменений свяжитесь с компанией.":"Ссылка больше не действует. Попросите новую смету.";
+    return;
+   }
+   if(!response.ok||!(await response.json()).ok)throw Error();
+   send.hidden=true;
+   status.textContent="Ответ передан компании. Дату и время согласуйте отдельно.";
+  }catch{
+   status.textContent="Не удалось подтвердить отправку. Повторите попытку или свяжитесь с компанией.";
+   send.disabled=choice.disabled=false;
+  }
+ };
+ return panel;
+}
 function replyPanel(q){
  const panel=el("details","reply");
  panel.append(el("summary","","Предложить дату уборки"),el("p","muted","Подготовьте сообщение и отправьте его в переписку с компанией. Дату и время должен подтвердить исполнитель."));
@@ -51,7 +87,7 @@ function replyPanel(q){
  const notes=field("Пожелания","textarea");notes.rows=2;notes.maxLength=500;
  const draft=field("Текст для отправки","textarea");draft.readOnly=true;draft.rows=5;
  const copy=el("button","btn","Скопировать ответ");copy.type="button";
- const status=el("p","muted");status.setAttribute("role","status");
+ const status=el("p","muted");status.setAttribute("role","status");status.setAttribute("aria-label","Копирование сообщения");
  panel.append(copy,status);
  function update(){
   const now=new Date();
@@ -119,7 +155,7 @@ async function load(){
    actions.append(call);
   }
   root.append(actions);
-  root.append(replyPanel(q));
+  root.append(decisionPanel(token),replyPanel(q));
  }catch(error){
   const box=el("div","error",retryable?"Не удалось загрузить смету. Проверьте соединение и попробуйте ещё раз.":responseMessage);
   box.setAttribute("role","alert");
