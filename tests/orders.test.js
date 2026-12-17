@@ -792,3 +792,50 @@ test("repeat series rejects missing duration, changed price and simultaneous cus
  assert.equal(insert(),1);
  assert.equal(insert(),0);
 });
+
+test("series preview and guarded insert agree on travel, team membership and concurrency",async t=>{
+ const {DatabaseSync}=await import("node:sqlite");
+ const sql=new DatabaseSync(":memory:");t.after(()=>sql.close());
+ sql.exec(`
+ CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,duration_minutes,created_at,assigned_to);
+ CREATE UNIQUE INDEX uq ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
+ CREATE TABLE company_subscriptions(company_id,plan_id,status,trial_ends_at,current_period_ends_at,cancel_at_period_end,current_period_started_at,trial_started_at);
+ CREATE TABLE subscription_plans(id,is_active,max_orders_per_period);
+ CREATE TABLE company_memberships(company_id,user_id,is_active,role);
+ CREATE TABLE users(id,full_name);
+ CREATE TABLE calculations(company_id,id,customer_id,total_amount);
+ CREATE TABLE customers(company_id,id);
+ INSERT INTO customers VALUES('company-1','customer-1');
+ INSERT INTO calculations VALUES('company-1','calc-1','customer-1',12500);
+ INSERT INTO company_memberships VALUES('company-1','user-1',1,'manager'),('company-1','a',1,'executor'),('company-1','b',0,'executor'),('other','c',1,'executor');
+ INSERT INTO users VALUES('a','Анна'),('b','Борис'),('c','Вера');
+ INSERT INTO orders(company_id,assigned_to,status,scheduled_at,duration_minutes)
+ VALUES('company-1','a','assigned',1899995200,60),('other','a','assigned',1900000000,60);
+ `);
+ const body={companyId:COMPANY,customerId:"customer-1",calculationId:"calc-1",seriesVisit:true,expectedAmount:12500,seriesWorker:'a',seriesTravel:20,
+  durationMinutes:60,scheduledAt:1900000000,idempotencyKey:"series-request-123456",address:"СПб"};
+ const db=makeDb({customer:{id:body.customerId},calculation:{id:"calc-1",customer_id:body.customerId,total_amount:12500}});
+ const prepare=db.prepare;
+ db.prepare=query=>query.includes("json_each")?{bind:(...args)=>({all:()=>({results:sql.prepare(query).all(...args)})})}:prepare(query);
+ const lookup=(travel,DB=db)=>listOrders({request:request("/api/orders?companyId=company-1&seriesTimes=1900000000,1900604800&seriesDuration=60&seriesTravel="+travel),env:{DB}});
+ assert.equal((await lookup(20,makeDb({role:'executor'}))).status,403);
+ assert.equal((await lookup(91)).status,400);
+ assert.deepEqual((await (await lookup(20)).json()).availability.map(x=>[x.userId,x.scheduledAt]),[['a',1900000000],['a',1900604800]]);
+ assert.deepEqual((await (await lookup(21)).json()).availability.map(x=>x.scheduledAt),[1900604800]);
+ const post=overrides=>createOrder({request:request("/api/orders","POST",{...body,...overrides}),env:{DB:db}});
+ assert.equal((await post({seriesTravel:-1})).status,400);
+ assert.equal((await post({seriesVisit:false})).status,400);
+ await post({});
+ const [insert,created,assignment]=db.batches[0];
+ assert.equal(created.boundValues()[6],"assigned");
+ assert.equal(assignment.boundValues()[6],"a");
+ const save=()=>sql.prepare(insert.sql).run(...insert.boundValues()).changes;
+ sql.exec("UPDATE company_memberships SET is_active=0 WHERE user_id='a'");
+ assert.equal(save(),0);
+ sql.exec("UPDATE company_memberships SET is_active=1 WHERE user_id='a'; UPDATE orders SET duration_minutes=NULL WHERE company_id='company-1'");
+ assert.equal(save(),0);
+ sql.exec("UPDATE orders SET status='cancelled' WHERE company_id='company-1'");
+ assert.equal(save(),1);
+ assert.equal(save(),0);
+ assert.equal(sql.prepare("SELECT assigned_to FROM orders WHERE status='assigned' AND company_id='company-1'").get().assigned_to,'a');
+});
