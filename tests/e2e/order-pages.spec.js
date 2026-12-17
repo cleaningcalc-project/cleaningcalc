@@ -447,7 +447,7 @@ for(const width of [320,390,1440]){
 }
 
 for(const width of [320,390,1440]){
- test("Plan monthly repeats, skip overlaps and retry only unfinished dates at "+width,async({page})=>{
+ for(const staffing of [false,true])test("Plan monthly repeats, skip overlaps and retry only unfinished dates, staffing="+staffing+" at "+width,async({page})=>{
   await page.setViewportSize({width,height:860});
   const sent=[];
   page.on("dialog",dialog=>dialog.accept());
@@ -463,10 +463,15 @@ for(const width of [320,390,1440]){
    if(url.pathname==="/api/orders"&&req.method()==="POST"){
     sent.push(req.postDataJSON());
     if(sent.length===2)return route.fulfill({status:503,json:{error:"unavailable"}});
-    json.order={id:"saved-"+sent.length,status:"new"};
+    json.order={id:"saved-"+sent.length,status:staffing?"assigned":"new",assignedTo:req.postDataJSON().seriesWorker};
    }
    if(url.pathname==="/api/orders"&&req.method()==="GET"){
     json.orders=[];
+    if(q.has("seriesTimes")){
+     const times=q.get("seriesTimes").split(",").map(Number);
+     json.availability=times.map(scheduledAt=>({scheduledAt,userId:"worker-a",fullName:"Дарья"}));
+     if(q.get("seriesTravel")==="30"&&q.get("seriesDuration")==="90")json.availability.push({scheduledAt:times[0],userId:"worker-b",fullName:"Борис"});
+    }
     if(q.get("customerId")==="client"){
      json.orders=q.has("scheduledFrom")?
       [{customerId:"client",status:"assigned",scheduledAt:Number(q.get("scheduledFrom"))+86400+1800,durationMinutes:60}]:
@@ -494,6 +499,19 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#seriesAmount")).toContainText(/9\s?000/);
   await expect(page.locator("#seriesMessage")).not.toHaveValue(/апреля/);
   expect(await page.locator("#seriesPanel").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  if(staffing){
+   await page.click("#seriesTeam summary");
+   await page.selectOption("#seriesTravel","30");
+   await page.click("#seriesLookup");
+   await expect(page.locator("#seriesPeopleStatus")).toContainText("Свободны на все даты: 1");
+   await expect(page.locator("#seriesAllWorker option")).toHaveCount(2);
+   await page.selectOption("#seriesAllWorker","worker-a");
+   await expect(page.locator("#seriesPeopleStatus")).toContainText("Назначено: 2 из 2");
+   await page.locator("#seriesPeople select[data-time]").first().selectOption("worker-b");
+   await expect(page.locator("#seriesAllWorker")).toHaveValue("mixed");
+   await expect(page.locator("#seriesMessage")).not.toHaveValue(/Борис|Дарья/);
+   expect(await page.locator("#seriesPanel").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  }
   expect(sent).toHaveLength(0);
   await page.click("#seriesSave");
   await expect(page.locator("#seriesStatus")).toContainText("Подтверждено заказов: 1");
@@ -503,6 +521,12 @@ for(const width of [320,390,1440]){
   expect(sent[0]).toMatchObject({customerId:"client",seriesVisit:true,calculationId:"estimate",expectedAmount:4500,durationMinutes:90,address:"Дом 1"});
   expect(sent[0].idempotencyKey).not.toBe(sent[1].idempotencyKey);
   expect(sent[1]).toEqual(sent[2]);
+  if(staffing){
+   expect(sent[0]).toMatchObject({seriesWorker:"worker-b",seriesTravel:30});
+   expect(sent[1]).toMatchObject({seriesWorker:"worker-a",seriesTravel:30});
+   await expect(dates).toContainText("Создан · Борис");
+   await expect(dates).toContainText("Создан · Дарья");
+  }else expect(sent[0].seriesWorker).toBeUndefined();
   await page.selectOption("#seriesMode","7");
   await page.click("#seriesPlan");
   await expect(dates).toContainText("7 февраля");
