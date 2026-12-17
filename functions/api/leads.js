@@ -1,3 +1,4 @@
+import {namePattern} from "./_lib/contact-search.js";
 import {json,getSession,readJson,sameOrigin,rateLimit} from "./_lib/auth.js";
 import {notifyOwners,mailReady} from "./_lib/lead-mail.js";
 import {leadMode} from "./_lib/lead-mode.js";
@@ -8,17 +9,6 @@ const permitted = `EXISTS (SELECT 1 FROM company_memberships m WHERE m.user_id=?
 const int=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 const invalid=()=>json({error:"invalid_lead"},400);
 const changed=()=>json({error:"refresh_estimate"},409);
-// SQLite NOCASE folds ASCII only. Bind a literal substring pattern with explicit letter pairs.
-function namePattern(name){
- let pattern="*";
- for(const ch of name){
-  if(/[её]/iu.test(ch))pattern+="[еЕёЁ]";
-  else if(/[а-яa-z]/iu.test(ch))pattern+="["+ch.toLowerCase()+ch.toUpperCase()+"]";
-  else if("*?[".includes(ch))pattern+="["+ch+"]";
-  else pattern+=ch;
- }
- return pattern+"*";
-}
 const services=["windows","fridge","oven","balcony","ironing","supplies"];
 
 export async function onRequestPost({request,env,waitUntil}){

@@ -1,3 +1,4 @@
+import {onRequestGet as findCustomers} from '../functions/api/customers.js';
 import * as mail from '../functions/api/lead-mail.js';
 import * as leads from '../functions/api/leads.js';
 import {onRequestGet as readOrders,onRequestPost as createOrder} from '../functions/api/orders.js';
@@ -17,8 +18,8 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  CREATE TABLE order_payment_reversals(id,company_id,payment_id);
  CREATE TABLE orders(assigned_to,updated_at,id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,duration_minutes,created_at DEFAULT (unixepoch()));
  CREATE UNIQUE INDEX order_keys ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
- CREATE TABLE customers(id,company_id,name,phone,created_by);
- CREATE TABLE calculations(id,company_id,created_by,customer_id,cleaning_type,area,rooms,bathrooms,windows_count,base_amount,extras_amount,adjustment_amount,total_amount,details_json,client_name_snapshot,client_phone_snapshot);
+ CREATE TABLE customers(id,company_id,name,phone,created_by,address,notes,city,created_at DEFAULT (unixepoch()));
+ CREATE TABLE calculations(id,company_id,created_at DEFAULT (unixepoch()),created_by,customer_id,cleaning_type,area,rooms,bathrooms,windows_count,base_amount,extras_amount,adjustment_amount,total_amount,details_json,client_name_snapshot,client_phone_snapshot);
  CREATE TABLE company_subscriptions(company_id,plan_id,status,trial_started_at,trial_ends_at,current_period_started_at,current_period_ends_at,cancel_at_period_end);
  CREATE TABLE subscription_plans(id,is_active,max_orders_per_period);
  CREATE TABLE order_events(id,company_id,order_id,actor_id,event_type,old_value,new_value);
@@ -47,6 +48,25 @@ test('Public calculator uses live prices, respects ownership and supports revoca
   return {bind,...bind()};
  }}};
  const origin='https://example.test';
+ const customers=(query,params="")=>findCustomers({env,request:new Request(origin+"/api/customers?companyId=a&paged=1"+params,
+  {headers:{cookie:"__Host-ck_session=u","X-Customer-Search":encodeURIComponent(query)}})});
+ db.exec("SAVEPOINT directory");
+ const insert=db.prepare("INSERT INTO customers(id,company_id,name,phone,city,created_at) VALUES(?,?,?,?,?,1000)");
+ for(let i=0;i<55;i++)insert.run("user-"+i,"a","Алёна "+i,"+7 (900) 123-45-67","Орёл");
+ insert.run("outside","b","Алёна","+79001234567","Орёл");
+ db.exec("INSERT INTO calculations(id,company_id,customer_id,created_at) VALUES('calc','a','user-1',2000)");
+ for(const query of ["алена","АЛЁНА","орел","8 900 1234567","123-45","9001234567"]){
+  const first=await (await customers(query)).json();
+  assert.equal(first.customers.length,50);
+  assert.equal(first.customers[0].id,"user-1");
+  const second=await (await customers(query,"&cursor="+encodeURIComponent(first.nextCursor))).json();
+  assert.equal(second.customers.length,5);
+  assert.equal(second.nextCursor,null);
+  assert.equal(new Set([...first.customers,...second.customers].map(row=>row.id)).size,55);
+ }
+ assert.equal((await customers("","&cursor=oops")).status,400);
+ assert.deepEqual((await (await customers("*")).json()).customers,[]);
+ db.exec("ROLLBACK TO directory; RELEASE directory");
 
  db.exec(readFileSync(new URL('../migrations/20261217_company_calculators.sql',import.meta.url),'utf8'));
  function call(body,user='v',key){
