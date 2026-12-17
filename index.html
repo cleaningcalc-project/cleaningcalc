@@ -1295,7 +1295,9 @@ button:disabled,.btn:disabled{
 <label>Способ оплаты<select id="ledgerMethod"><option value="">Все способы</option><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option><option value="other">Другой</option></select></label>
 <label>Статус платежа<select id="ledgerState"><option value="">Все платежи</option><option value="active">Учтённые</option><option value="reversed">Аннулированные</option></select></label>
 <button type="button" class="btn ghost" id="resetLedger">Сбросить фильтры</button>
+<button type="button" class="btn" id="ledgerDownload">Скачать CSV</button>
 </div>
+<div class="sub" role="status" id="ledgerDownloadStatus"></div>
 <div id="ledgerTotals" role="status" aria-live="polite"></div>
 <div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
@@ -2405,6 +2407,71 @@ function ledgerParams(){
  const suffix=(method?'&method='+encodeURIComponent(method):'')+(state?'&state='+encodeURIComponent(state):'');
  return {suffix,headers:text?{'X-Payment-Search':encodeURIComponent(text)}:{},active:Boolean(text||suffix)};
 }
+let ledgerExport=null;
+function csvPaymentCell(value){
+ const text=String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ');
+ const prefix=/^[\s\u200b-\u200f\ufeff]*[=+\-@＝＋－＠]/u.test(text)?"'":"";
+ return '"'+prefix+text.replace(/"/g,'""')+'"';
+}
+function paymentCsvLine(item){
+ const reversed=Boolean(item.reversalReason||item.reversedAt);
+ const date=value=>new Date(Number(value)*1000).toISOString().slice(0,19).replace('T',' ');
+ if(!Number.isSafeInteger(item.amount)||item.amount<0||!Number.isSafeInteger(item.paidAt))throw Error('invalid_payment');
+ return [date(item.paidAt),item.customerName,item.amount,reversed?0:item.amount,
+  reversed?'Аннулирован':'Учтён',paymentMethodLabel(item.paymentMethod),item.receivedBy,item.note,
+  item.reversedAt?date(item.reversedAt):'',item.reversalReason,item.orderId,item.id].map(csvPaymentCell).join(';');
+}
+function stopLedgerExport(message=''){
+ ledgerExport=null;
+ $('ledgerDownload').textContent='Скачать CSV';
+ $('ledgerDownloadStatus').textContent=message;
+}
+$('ledgerDownload').addEventListener('click',async()=>{
+ if(ledgerExport){stopLedgerExport('Выгрузка отменена.');return;}
+ const company=currentCompanyId,user=currentUser,month=$('financeMonth').value||new Date().toISOString().slice(0,7);
+ if(!cloudMode||!company||!['owner','administrator','manager'].includes(currentRole))return;
+ const token=ledgerExport={},version=ledgerVersion;
+ const active=()=>ledgerExport===token&&version===ledgerVersion&&currentCompanyId===company&&user===currentUser&&cloudMode&&['owner','administrator','manager'].includes(currentRole)&&$('finance').classList.contains('active');
+ const status=$('ledgerDownloadStatus');
+ $('ledgerDownload').textContent='Отменить выгрузку';
+ status.textContent='Готовим файл…';
+ try{
+  const filter=ledgerParams();
+  const path='/api/payments?companyId='+encodeURIComponent(company)+'&month='+encodeURIComponent(month)+'&listOnly=1'+filter.suffix;
+  const lines=['Дата (UTC);Клиент;Сумма (₽);Учтено (₽);Статус;Способ оплаты;Принял;Комментарий;Аннулировано (UTC);Причина аннулирования;ID заказа;ID платежа'];
+  const ids=new Set(),cursors=new Set();
+  let cursor='',expected;
+  do{
+   const data=await readCloudState(path+(cursor?'&paymentCursor='+encodeURIComponent(cursor):''),filter.headers);
+   if(!active())return;
+   if(!Array.isArray(data.payments))throw Error('missing_payments');
+   if(!cursor)expected=data.ledgerTotals?.count;
+   for(const payment of data.payments){
+    if(!payment.id||ids.has(payment.id))throw Error('duplicate_payment');
+    ids.add(payment.id);lines.push(paymentCsvLine(payment));
+   }
+   status.textContent='Подготовлено платежей: '+ids.size;
+   cursor=data.nextPaymentCursor;
+   if(cursor){
+    if(typeof cursor!=='string'||cursors.has(cursor)||!data.payments.length)throw Error('invalid_cursor');
+    cursors.add(cursor);
+   }
+  }while(cursor);
+  if(expected!=null&&expected!==ids.size)throw Error('changed');
+  if(!ids.size){stopLedgerExport('Нет платежей для выгрузки.');return;}
+  const blob=new Blob(['\ufeff',lines.join('\r\n'),'\r\n'],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement('a');
+  link.href=url;link.download='cleaningcalc-payments-'+month+'.csv';
+  document.body.append(link);
+  try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+  stopLedgerExport('Файл подготовлен. Платежей: '+ids.size+'.');
+ }catch{
+  if(active())stopLedgerExport('Не удалось собрать полный файл. Повторите выгрузку.');
+ }finally{
+  if(ledgerExport===token)stopLedgerExport();
+ }
+});
 function renderLedgerTotals(totals){
  const box=$('ledgerTotals');
  box.replaceChildren();
@@ -2434,6 +2501,7 @@ function renderLedger(data,path,headers,filtered){
  },headers);
 }
 function refreshLedger(delay=0){
+ stopLedgerExport();
  clearTimeout(ledgerTimer);
  const id=++ledgerVersion,company=currentCompanyId,user=currentUser;
  const list=$('paymentsList');
@@ -2462,6 +2530,7 @@ $('ledgerQuery').addEventListener('input',()=>refreshLedger(250));
 for(const id of ['ledgerMethod','ledgerState'])$(id).addEventListener('change',()=>refreshLedger());
 $('resetLedger').onclick=()=>{clearLedger();refreshLedger();};
 async function loadFinance(priorityOrderId=''){
+ stopLedgerExport();
  clearTimeout(ledgerTimer);
  if(ledgerCompany!==currentCompanyId||ledgerUser!==currentUser)clearLedger();
  ledgerCompany=currentCompanyId;ledgerUser=currentUser;
@@ -4384,6 +4453,7 @@ async function loadLeads(more=false){
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name,priorityOrderId=''){
+if(name!=='finance'&&ledgerExport)stopLedgerExport();
 resetOrderReceipt();
 paymentReturn=name==='finance'&&priorityOrderId&&cloudMode&&currentRole!=='executor'?{company:currentCompanyId,user:currentUser}:null;
 $('paymentBack').hidden=!paymentReturn;

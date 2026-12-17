@@ -33,7 +33,7 @@ for(const width of [320,390,1440]){
     const term=decodeURIComponent(req.headers()["x-payment-search"]||"");
     if(term==="Семён"&&q.get("state")==="reversed"&&q.get("method")==="card"&&q.get("listOnly")==="1"&&!req.url().includes(encodeURIComponent(term))){
      const older=q.get("paymentCursor")==="98:xyz";
-     json.payments=[{id:older?"old":"xyz",paidAt:98,amount:200,customerName:term,reversalReason:older?"Повторный ввод":"Ошибка кассы"}];
+     json.payments=[{id:older?"old":"xyz",paidAt:98,amount:200,paymentMethod:"card",note:' =1+1;"тест"',customerName:term,reversalReason:older?"Повторный ввод":"Ошибка кассы"}];
      if(!older){
       json.nextPaymentCursor="98:xyz";
       json.ledgerTotals={count:2,received:0,reversedCount:2,reversed:400};
@@ -153,6 +153,17 @@ for(const width of [320,390,1440]){
   const totals=page.locator("#ledgerTotals");
   await expect(totals.locator("strong")).toHaveText(["2","0 ₽","400 ₽"]);
   expect(await totals.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  const ready=page.waitForEvent("download",{timeout:8000});
+  await page.click("#ledgerDownload");
+  const file=await ready;
+  expect(file.suggestedFilename()).toMatch(/^cleaningcalc-payments-\d{4}-\d{2}\.csv$/);
+  const csv=readFileSync(await file.path(),"utf8");
+  expect(csv.startsWith("\ufeffДата (UTC)")).toBe(true);
+  expect(csv.trimEnd().split("\r\n")).toHaveLength(3);
+  expect(csv).toContain('"Семён";"200";"0";"Аннулирован";"Карта"');
+  expect(csv).toContain("\"' =1+1;\"\"тест\"\"\"");
+  expect(csv).toContain("Повторный ввод");
+  await expect(ledger).not.toContainText("Повторный ввод");
   await ledger.getByText("Показать ещё платежи").click();
   await expect(ledger).toContainText("Повторный ввод");
   await expect(totals.locator("strong")).toHaveText(["2","0 ₽","400 ₽"]);
