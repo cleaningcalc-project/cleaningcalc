@@ -40,15 +40,24 @@ test("Owner controls lead mail and exports trial reminders without payment",asyn
 });
 test("Lead phone search normalizes Russian numbers, resets and fits narrow screens",async({page})=>{
  const filters=[];
+ let duration=60;
  await page.route("**/*",route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname;
   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
   let json={ok:true,orders:[],calculations:[],customers:[],executors:[],members:[],invitations:[]};
   if(path==="/api/auth/me")json={user:{id:"u"},companies:[{companyId:"a",role:"owner",companyName:"Demo"}]};
   if(path==="/api/settings")json={company:{name:"Demo"},settings:{rates:{regular:90,general:160,after:220},extras:{windows:350}}};
+  if(path==="/api/orders"&&req.method()==="PATCH"){
+   const patch=req.postDataJSON();
+   if(patch.orderId==="linked")duration=patch.durationMinutes;
+  }
+  if(path==="/api/orders"&&url.searchParams.get("orderId")==="linked"){
+   json={orders:[{id:"linked",customerName:"Тест",address:"Дом 17",status:"new",priceAmount:4500,
+    balanceAmount:3500,paidAmount:1000,paymentStatus:"partial",durationMinutes:duration}]};
+  }
   if(path==="/api/leads"){
    if(!url.searchParams.has("summary"))filters.push([req.headers()["x-lead-phone"]||"",url.search]);
-   json={enabled:true,pending:1,latest:1,leads:[{id:1,name:"Тест",phone:"+79001234567",amount:4500,
+   json={enabled:true,pending:1,latest:1,leads:[{id:1,orderId:url.searchParams.get("handled")==="1"?"linked":null,name:"Тест",phone:"+79001234567",amount:4500,
     createdAt:1797500000,details:{type:"regular",area:50,rooms:1,baths:1,extraKeys:[]}}]};
   }
   return route.fulfill({json});
@@ -69,6 +78,19 @@ test("Lead phone search normalizes Russian numbers, resets and fits narrow scree
   expect(filters.at(-1)[0]).toBe("9001234567");
   expect(filters.at(-1)[1]).not.toContain("9001234567");
  }
+ await page.check("#handledLeads");
+ await page.getByRole("button",{name:"Открыть заказ",exact:true}).click();
+ const panel=page.locator(".linkedOrder");
+ await expect(panel).toContainText("Дом 17");
+ await expect(panel).toContainText("Частично оплачен");
+ await page.setViewportSize({width:320,height:844});
+ expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await panel.locator(".visitDuration").fill("90");
+ await panel.getByText("Сохранить время").click();
+ await expect(panel).toContainText("90 мин");
+ await page.getByText("Свернуть заказ").click();
+ await expect(panel).toBeHidden();
+ await expect(page.locator("#leadPhone")).toHaveValue("8 900 123 45 67");
  await page.click("#leadSearch [type=reset]");
  await expect.poll(()=>filters.at(-1)[0]).toBe("");
  await expect(page.locator("#leadPhone")).toHaveValue("");
