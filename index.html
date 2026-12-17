@@ -2435,6 +2435,26 @@ async function refreshReminders(){
 }
 $('reminderQueue').ontoggle=refreshReminders;
 $('reloadReminders').onclick=refreshReminders;
+let ordersOpening=null;
+function openCloudOrders(){
+ const company=currentCompanyId,user=currentUser,role=currentRole;
+ const current=()=>company===currentCompanyId&&user===currentUser&&role===currentRole;
+ if(ordersOpening?.current())return ordersOpening.ready;
+ const entry={current};
+ ordersOpening=entry;
+ entry.ready=(async()=>{
+  try{
+   try{await loadCloudExecutors();}
+   catch(error){
+    if(!current())return;
+    cloudExecutors=[];
+    toast('Не удалось обновить список исполнителей: '+error.message);
+   }
+   if(current())await loadCloudOrders();
+  }finally{if(ordersOpening===entry)ordersOpening=null;}
+ })();
+ return entry.ready;
+}
 async function loadCloudOrders(){
  if($('reminderQueue').open)refreshReminders();
  await Promise.all([loadOrderList(),loadOrderWeek()]);
@@ -4495,7 +4515,7 @@ if(currentRole==='executor'){
  try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
  try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
 }
-try{await loadCloudExecutors();await loadCloudOrders();}catch(error){$('orderMatchCount').textContent='';$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
+try{await openCloudOrders();}catch(error){$('orderMatchCount').textContent='';$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
 if(currentRole!=='executor'&&!companySettingsLoaded){
  const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
@@ -5006,14 +5026,7 @@ if(name==='history')loadCloudQuoteLinks().catch(error=>toast('Ошибка за�
 showLeadCount();
 if(name==='customers'&&cloudMode)loadLeads();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
-if(name==='orders'&&cloudMode){
- const company=currentCompanyId,user=currentUser;
- loadCloudExecutors().catch(error=>{
-  if(company===currentCompanyId&&user===currentUser){cloudExecutors=[];toast('Не удалось обновить список исполнителей: '+error.message);}
- }).then(()=>{
-  if(company===currentCompanyId&&user===currentUser&&$('orders').classList.contains('active'))return loadCloudOrders();
- }).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
-}
+if(name==='orders'&&cloudMode)openCloudOrders().catch(error=>toast('Ошибка загрузки заказов: '+error.message));
  if(name==='finance'&&cloudMode)loadFinance(priorityOrderId).catch(error=>toast('Ошибка финансового отчёта: '+error.message));
 if(name==='orders')syncOrderCustomer();
 window.scrollTo({top:0,behavior:'smooth'});
