@@ -818,7 +818,7 @@ button:disabled,.btn:disabled{
 #repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
 #orderSourceNote,#orderCustomerLabel{overflow-wrap:anywhere;color:#294369;line-height:1.55}
 #orderSourceReset{margin:0 0 14px}
-#ordersMore[hidden]{display:none!important}
+#paymentBack[hidden],#orderReceipt[hidden],#ordersMore[hidden]{display:none!important}
 #ordersCalendar>div{min-width:0}
 #ordersCalendar .visit{display:block;width:100%;margin:5px 0 0;padding:10px;border:1px solid #d6e5fa;border-radius:10px;background:#f3f8ff;text-align:left;color:#153e77;font:inherit;cursor:pointer;overflow-wrap:anywhere}
 #ordersCalendar .visit small{font-size:13px;line-height:1.45;color:#294369}
@@ -1245,7 +1245,8 @@ button:disabled,.btn:disabled{
 <div class="list" id="visitDetails"></div>
 </section>
 </div>
-<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск по всем заказам</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
+<div class="card"><h2 id="companyOrdersTitle" tabindex="-1">Заказы компании</h2>
+<p id="orderReceipt" hidden role="status" style="overflow-wrap:anywhere;color:var(--text);font-weight:600"></p><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск по всем заказам</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
 <div id="orderFilters">
 <label>Статус заказа<select id="orderFilterStatus" aria-label="Статус заказа"><option value="">Все статусы</option></select></label>
 <label id="orderPaymentField" hidden>Оплата<select id="orderPaymentFilter">
@@ -1282,6 +1283,7 @@ button:disabled,.btn:disabled{
  <div class="field"><label for="paymentNote">Комментарий</label><input id="paymentNote" maxlength="500" placeholder="Например, предоплата"></div>
 </div>
 <button class="btn" id="recordPayment">Записать оплату</button><p class="success" id="paymentStatus" aria-live="polite"></p>
+<button type="button" class="btn ghost" id="paymentBack" hidden>Вернуться к заказам</button>
 </div>
 <div class="card"><h2>Поступления за выбранный месяц</h2><div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
@@ -2316,6 +2318,37 @@ async function loadCloudOrders(){
  if($('reminderQueue').open)refreshReminders();
  await Promise.all([loadOrderList(),loadOrderWeek()]);
 }
+let paymentReturn=null,receiptVersion=0;
+function resetOrderReceipt(){
+ ++receiptVersion;
+ $('orderReceipt').hidden=true;
+ $('orderReceipt').textContent='';
+}
+$('paymentBack').addEventListener('click',async()=>{
+ if(!paymentReturn||$('recordPayment').disabled)return;
+ const {company,user,saved}=paymentReturn;
+ if(company!==currentCompanyId||user!==currentUser||currentRole==='executor')return;
+ showPage('orders');
+ const heading=$('companyOrdersTitle');
+ heading.focus({preventScroll:true});
+ heading.scrollIntoView({block:'center',behavior:'instant'});
+ if(!saved)return;
+ const version=receiptVersion,box=$('orderReceipt');
+ const current=()=>version===receiptVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
+ const title=(saved.replayed?'Платёж был записан ранее':'Оплата записана')+' · '+rub(saved.amount);
+ box.hidden=false;
+ box.textContent=title+' · Уточняем остаток…';
+ try{
+  const data=await readCloudState(orderPageUrl()+'&orderId='+encodeURIComponent(saved.orderId));
+  if(!current())return;
+  const order=data.orders?.find(item=>item.id===saved.orderId);
+  if(!order||!Number.isFinite(order.balanceAmount))throw Error('missing_balance');
+  const state=order.status==='cancelled'?'Заказ отменён':order.balanceAmount===0?'Оплачено полностью':'Остаток '+rub(order.balanceAmount);
+  box.textContent=title+' · '+(order.customerName||'Без клиента')+' · '+state;
+ }catch{
+  if(current())box.textContent=title+' · Не удалось обновить остаток.';
+ }
+});
 let financeBalances=[];
 let financeLoadRequest=0;
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
@@ -2406,6 +2439,8 @@ async function reversePayment(payment,reason){
 function paymentIdempotencyStorageKey(){return 'ck_pending_payment_'+String(currentCompanyId||'');}
 async function recordPayment(){
  const button=$('recordPayment');button.disabled=true;$('paymentStatus').textContent='Сохраняем оплату...';
+ const returnContext=paymentReturn;
+ $('paymentBack').disabled=true;
  const storageKey=paymentIdempotencyStorageKey();
  let pendingPayments={};
  try{
@@ -2442,7 +2477,8 @@ async function recordPayment(){
   delete pendingPayments[paymentFingerprint];
   if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
   else localStorage.removeItem(storageKey);
-  $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent='Оплата записана.';
+  if(returnContext&&returnContext===paymentReturn)returnContext.saved={orderId:saved.orderId,amount:saved.amount,replayed:result.replayed===true};
+  $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent=result.replayed?'Платёж был записан ранее.':'Оплата записана.';
   toast('Оплата зарегистрирована');
   try{await loadFinance();}
   catch(refreshError){$('paymentStatus').textContent='Оплата сохранена. Не удалось обновить финансовый экран: '+refreshError.message;}
@@ -2453,7 +2489,7 @@ async function recordPayment(){
   $('paymentStatus').textContent=rejected?error.message:
    'Не удалось подтвердить запись оплаты. Повторите отправку без изменения данных. '+error.message;
  }
- finally{button.disabled=false;}
+ finally{button.disabled=false;$('paymentBack').disabled=false;}
 }
 
 let calendarWeekStart = null;
@@ -2639,6 +2675,7 @@ function filterOrderCards(){
 }
 for(const [value,label] of Object.entries(orderStatusLabels))$('orderFilterStatus').add(new Option(label,value));
 function refreshOrderSearch(delay=0){
+ resetOrderReceipt();
  clearTimeout(orderSearchTimer);
  ++orderLoadRequest;ordersCursor=null;
  $('ordersMore').hidden=true;$('ordersMoreNotice').textContent='';
@@ -4250,6 +4287,9 @@ async function loadLeads(more=false){
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name,priorityOrderId=''){
+resetOrderReceipt();
+paymentReturn=name==='finance'&&priorityOrderId&&cloudMode&&currentRole!=='executor'?{company:currentCompanyId,user:currentUser}:null;
+$('paymentBack').hidden=!paymentReturn;
 if(name!=='history'&&(unreadOnly()||$('quoteWork').value))setReplyMode(false);
 if(name!=='customers'){
  leadVersion++;leadDigits=leadName='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
