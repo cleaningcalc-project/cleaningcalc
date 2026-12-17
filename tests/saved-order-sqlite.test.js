@@ -16,7 +16,7 @@ test("saved estimates create one order and one event per intended visit in SQLit
     CREATE TABLE subscription_plans(id,is_active,max_orders_per_period);
     CREATE TABLE customers(id,company_id);
     CREATE TABLE calculations(id,company_id,customer_id,total_amount);
-    CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,duration_minutes,address,notes,price_amount,idempotency_key,created_at DEFAULT (unixepoch()));
+    CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,assigned_to,scheduled_at,duration_minutes,address,notes,price_amount,idempotency_key,created_at DEFAULT (unixepoch()));
     CREATE UNIQUE INDEX unique_request ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
     CREATE TABLE order_events(id,company_id,order_id,actor_id,event_type,old_value,new_value);
     INSERT INTO users VALUES('u','staff@example.test','Tester',1);
@@ -25,9 +25,9 @@ test("saved estimates create one order and one event per intended visit in SQLit
     INSERT INTO calculations VALUES('saved','a','client',8000);
   `);
   await DB.prepare("INSERT INTO sessions VALUES('u',?,unixepoch()+600,NULL)").bind(await sha256("fixture")).run();
-  const post = (key,checkActiveOrder=true) => onRequestPost({env:{DB},request:new Request("https://example.test/api/orders",{
+  const post = (key,checkActiveOrder=true,fields={}) => onRequestPost({env:{DB},request:new Request("https://example.test/api/orders",{
     method:"POST", headers:{origin:"https://example.test",cookie:"__Host-ck_session=fixture","content-type":"application/json"},
-    body:JSON.stringify({companyId:"a",calculationId:"saved",idempotencyKey:"request-identifier-"+key,checkActiveOrder})
+    body:JSON.stringify({companyId:"a",calculationId:"saved",idempotencyKey:"request-identifier-"+key,checkActiveOrder,...fields})
   })});
   assert.equal((await post(1)).status,201);
   assert.equal((await post(1)).status,200);
@@ -40,4 +40,17 @@ test("saved estimates create one order and one event per intended visit in SQLit
   await DB.exec("UPDATE orders SET status='completed'");
   assert.equal((await post(3)).status,201);
   assert.equal((await DB.prepare("SELECT count(*) AS n FROM order_events").first()).n,3);
+  await DB.exec("INSERT INTO company_memberships VALUES('a','worker',1,'executor')");
+  const visit={seriesVisit:true,expectedAmount:8000,seriesWorker:"worker",seriesTravel:30,scheduledAt:1900000000,durationMinutes:60};
+  const created=await post(4,false,visit);
+  assert.equal(created.status,201);
+  const rec=await created.json();
+  assert.equal(rec.order.assignedTo,"worker");
+  assert.equal(rec.order.status,"assigned");
+  assert.equal((await post(4,false,visit)).status,200);
+  assert.equal((await post(4,false,{...visit,seriesWorker:"different"})).status,409);
+  assert.equal((await post(5,false,{...visit,scheduledAt:1900004200})).status,409);
+  assert.equal((await DB.prepare("SELECT count(*) AS n FROM orders").first()).n,4);
+  const events=await DB.prepare("SELECT event_type,new_value FROM order_events WHERE order_id=? ORDER BY rowid").bind(rec.order.id).all();
+  assert.deepEqual(events.results.map(e=>[e.event_type,e.new_value]),[["created","assigned"],["assigned","worker"]]);
 });
