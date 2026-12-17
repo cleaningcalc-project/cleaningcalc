@@ -238,6 +238,7 @@ test("Executor calendar exposes no pricing or assignment controls",async({page})
  await expect(page.locator("#ordersCalendar")).toContainText("Клиент");
  await expect(page.locator("#orderPaymentField")).toBeHidden();
  await expect(page.locator("#orderWorkerField")).toBeHidden();
+ await expect(page.locator("#teamDispatch")).toBeHidden();
  await page.locator("#ordersCalendar .visit").click();
  const panel=page.locator("#visitPanel");
  await expect(panel).toContainText("Клиент");
@@ -374,5 +375,73 @@ for(const width of [320,390,1440]){
   await expect(field).toHaveValue("");
   await page.selectOption("#weekWorker","");
   await expect(page.locator("#dispatchText")).toBeDisabled();
+ });
+}
+
+for(const width of [320,390,1440]){
+ test("Team roster, travel gaps and assisted assignment at "+width,async({page})=>{
+  await page.setViewportSize({width,height:860});
+  const changes=[];
+  let assigned=false;
+  await page.route("**/*",route=>{
+   const req=route.request(),url=new URL(req.url()),q=url.searchParams;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   const json={ok:true};
+   if(url.pathname==="/api/auth/me")Object.assign(json,{user:{id:"u",fullName:"Tester"},companies:[{companyId:"company",role:"manager",companyName:"Demo"}]});
+   if(url.pathname==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(url.pathname==="/api/orders/assignees")json.executors=[{userId:"a",fullName:"Анна"},{userId:"b",fullName:"Борис"},{userId:"c",fullName:"Вера"}];
+   if(url.pathname==="/api/orders"&&req.method()==="PATCH"){
+    changes.push(req.postDataJSON());assigned=true;
+   }
+   if(url.pathname==="/api/orders"&&q.has("scheduledFrom")){
+    const week=Number(q.get("scheduledTo"))-Number(q.get("scheduledFrom"))>500000;
+    const target=week?Number(q.get("scheduledFrom"))+10*3600:Number(q.get("scheduledTo"))-5400;
+    const base={assignedTo:"a",executorName:"Анна",scheduledAt:target-4200,address:"Дом 1",status:"assigned",durationMinutes:60};
+    json.orders=[
+     {...base,id:"first"},
+     {...base,id:"second",address:"Дом 2",scheduledAt:target},
+     {...base,id:"busy",assignedTo:"b",executorName:"Борис",scheduledAt:target-1800,durationMinutes:30,address:"Дом 3"},
+     {...base,id:"new",assignedTo:assigned?"c":null,executorName:assigned?"Вера":"",status:assigned?"assigned":"new",scheduledAt:target,address:"Дом 4"},
+     {...base,id:"cancelled",assignedTo:"c",status:"cancelled",scheduledAt:target,address:"Отмена"}
+    ];
+   }
+   return route.fulfill({json});
+  });
+  await page.goto("https://example.test");
+  await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  if(await page.locator("#menuToggle").isVisible())await page.click("#menuToggle");
+  await page.click("#ordersTab");
+  await page.locator("#teamDispatch summary").click();
+  const team=page.locator("#teamDispatch"),queue=page.locator("#teamQueue");
+  await expect(team.getByRole("button",{name:/Анна/})).toContainText("2 ч 0 мин");
+  await expect(queue.locator("article")).toHaveCount(1);
+  await page.selectOption("#teamTravel","30");
+  await page.selectOption("#teamIssue","travel");
+  await expect(queue.locator("article")).toHaveCount(2);
+  await expect(queue).toContainText("до выезда 10 мин");
+  await expect(queue).toContainText("после выезда 10 мин");
+  await team.getByRole("button",{name:/Борис/}).click();
+  await expect(page.locator("#weekWorker")).toHaveValue("worker:b");
+  await expect(queue.locator("article")).toHaveCount(0);
+  await team.getByRole("button",{name:/Все исполнители/}).click();
+  await page.selectOption("#teamIssue","unassigned");
+  await expect(queue).toContainText("Дом 4");
+  expect(await team.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await queue.getByRole("button",{name:"Подобрать исполнителя"}).click();
+  const panel=page.locator("#visitPanel");
+  await expect(panel.locator(".availabilityBuffer")).toHaveValue("30");
+  await expect(panel.locator(".workerAvailability")).toContainText("Свободны по расписанию: 1 из 3");
+  await expect(panel.locator(".workerAvailability")).toContainText("Борис");
+  await panel.getByRole("button",{name:"Выбрать · Вера"}).click();
+  await expect(panel.getByLabel("Назначить исполнителя")).toHaveValue("c");
+  expect(changes).toHaveLength(0);
+  await panel.getByRole("button",{name:"Назначить",exact:true}).click();
+  await expect.poll(()=>changes.length).toBe(1);
+  expect(changes[0]).toMatchObject({orderId:"new",assignedTo:"c",expectedSlot:{assignedTo:null}});
+  await expect(queue.locator("article")).toHaveCount(0);
+  await expect(team.getByRole("button",{name:/Вера/})).toContainText("Выездов: 1");
  });
 }
