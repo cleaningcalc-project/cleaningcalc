@@ -20,6 +20,7 @@ test('Quote feedback is scoped, immutable, idempotent and only accepted for live
  db.exec(readFileSync(new URL('../migrations/20261220_quote_responses.sql',import.meta.url),'utf8'));
  db.exec(readFileSync(new URL('../migrations/20261221_quote_response_reads.sql',import.meta.url),'utf8'));
  db.exec("INSERT INTO users VALUES('v','','',1); INSERT INTO company_memberships VALUES('a','v','owner',1)");
+ db.exec(readFileSync(new URL('../migrations/20261222_quote_response_owners.sql',import.meta.url),'utf8'));
  db.prepare('INSERT INTO sessions VALUES(?,?,4000000000,NULL)').run('v',await sha256('second'));
  db.prepare('INSERT INTO sessions VALUES(?,?,4000000000,NULL)').run('u',await sha256('session'));
  const env={DB:{prepare(sql){
@@ -58,6 +59,32 @@ test('Quote feedback is scoped, immutable, idempotent and only accepted for live
  assert.equal((await change(false)).status,200);
  assert.equal(await summary(),1);
  assert.equal((await (await get('a&inbox=unread')).json()).links.length,1);
+ const act=(action,revision,session='session',companyId='a',linkId='a')=>mark({env,request:new Request(origin+'/api/quotes',{
+  method:'PATCH',headers:{origin,cookie:'__Host-ck_session='+session},
+  body:JSON.stringify({companyId,linkId,action,revision,userId:'v'})})});
+ const state=async()=> (await (await get('a')).json()).links.find(link=>link.id==='a');
+ assert.equal((await state()).workState,'free');
+ assert.equal((await act('claim',null,'session','b')).status,409);
+ assert.equal((await act('claim',null,'session','a','b')).status,409);
+ const first=await act('claim');
+ assert.equal(first.status,200);
+ const rev=(await first.json()).revision;
+ assert.equal((await state()).mine,1);
+ assert.equal((await act('claim',null,'second')).status,409);
+ assert.equal((await act('release',rev,'second')).status,409);
+ assert.equal((await act('finish',rev)).status,200);
+ assert.equal((await state()).workState,'done');
+ assert.equal((await act('reopen',rev)).status,409);
+ const reopened=await act('reopen',(await state()).workRevision);
+ assert.equal(reopened.status,200);
+ assert.equal((await act('release',rev)).status,409);
+ assert.equal((await act('release',(await reopened.json()).revision)).status,200);
+ assert.equal((await act('claim',null,'second')).status,200);
+ assert.equal((await state()).mine,0);
+ db.exec("UPDATE company_memberships SET is_active=0 WHERE user_id='v'");
+ assert.equal((await state()).workState,'free');
+ assert.equal((await act('claim')).status,200);
+ assert.equal(await summary(),1);
  const prepare=id=>get("a&responseFor="+id);
  const revision=(await (await prepare("a")).json()).estimate;
  assert.equal(revision.customerId,"client");
@@ -81,6 +108,7 @@ test('Quote feedback is scoped, immutable, idempotent and only accepted for live
  assert.equal((await prepare("a")).status,404);
  db.exec("UPDATE company_memberships SET role='executor'");
  assert.equal((await prepare("a")).status,403);
+ assert.equal((await act("claim")).status,409);
  assert.equal((await change(true)).status,404);
  assert.equal((await get('a')).status,403);
  db.exec("UPDATE public_quote_links SET revoked_at=1");
