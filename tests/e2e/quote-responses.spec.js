@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 test('Mobile customer response is explicit and appears under the matching quote filter',async({page})=>{
  await page.setViewportSize({width:375,height:820});
  const token='x'.repeat(43),posts=[],orders=[];
+ let unread=true;
  await page.route('**/*',route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
   if(req.resourceType()==='document')return route.fulfill({contentType:'text/html; charset=utf-8',
@@ -16,7 +17,18 @@ test('Mobile customer response is explicit and appears under the matching quote 
   if(path==='/api/settings')json={company:{name:'Demo'},settings:{rates:{regular:90,general:160,after:220},extras:{windows:350}}};
   if(path==='/api/quotes')json={links:['Anna','Olga','Иван'].map((clientName,i)=>({clientName,id:String(i),calculationId:'calc'+i,createdAt:100,
    expiresAt:4000000000,totalAmount:4500,...(i===1?{}:{decision:i===2?'interested':posts[0].decision,respondedAt:200})}))};
-  const id=new URL(req.url()).searchParams.get('responseFor');
+  const params=new URL(req.url()).searchParams;
+  if(path==='/api/quotes'){
+   json.links[0].unread=Number(unread);
+   if(params.get('inbox')==='unread')json.links=json.links.filter(link=>link.unread);
+   if(params.get('inbox')==='summary')json={unread:Number(unread)};
+   if(req.method()==='PATCH'){
+    const patch=req.postDataJSON();
+    if(patch.companyId==='a'&&patch.linkId==='0')unread=!patch.read;
+    json={ok:true};
+   }
+  }
+  const id=params.get('responseFor');
   if(path==='/api/quotes'&&id)json={estimate:{linkId:id,id:'calc'+id,customerId:'client'+id,
    client:id==='2'?'Иван':'Anna',decision:id==='2'?'interested':'changes',type:'regular',area:63,
    rooms:3,baths:2,windowsCount:2,extraKeys:['windows'],total:4500,createdAt:100}};
@@ -32,8 +44,15 @@ test('Mobile customer response is explicit and appears under the matching quote 
  await expect(page.locator('.decision [role=status]')).toContainText('Ответ передан');
  expect(posts).toEqual([{token,decision:'changes'}]);
  await page.goto('https://example.test/');
- await page.click('#menuToggle');
- await page.click('[data-page=history]');
+ await expect(page.locator('#goToReplies')).toContainText('Новые ответы на сметы: 1');
+ await page.click('#goToReplies');
+ await expect(page.locator('#quoteLinksList .record')).toHaveCount(1);
+ await page.getByText('Отметить прочитанным',{exact:true}).click();
+ await expect(page.locator('#quoteLinksList')).toContainText('Нет непрочитанных ответов');
+ await expect(page.locator('#replyAlert')).toBeHidden();
+ await page.click('#unreadQuotes');
+ await page.getByText('Вернуть в непрочитанные',{exact:true}).click();
+ await expect(page.locator('#replyAlert')).toBeVisible();
  await page.click('#refreshQuoteReplies');
  await expect(page.locator('#quoteLinksList')).toContainText('Нужны изменения');
  await page.selectOption('#quoteDecision','changes');

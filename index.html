@@ -953,6 +953,9 @@ button:disabled,.btn:disabled{
 </header>
 
 <main class="wrap">
+<div class="no-print" id="replyAlert" hidden aria-live="polite">
+<button type="button" class="btn secondary" id="goToReplies" style="width:100%;margin:10px 0;white-space:normal;height:auto;min-height:46px"></button>
+</div>
 <div class="no-print" id="leadAlert" hidden aria-live="polite">
 <button type="button" id="goToLeads" style="display:block;width:100%;margin:12px 0;padding:13px 15px;border:1px solid #bdd6ff;border-radius:14px;background:#edf5ff;color:#154f9f;font:inherit;font-weight:650;cursor:pointer;text-align:left"></button>
 </div>
@@ -1285,6 +1288,7 @@ button:disabled,.btn:disabled{
 <div class="card" id="quoteLinksCard">
 <h2>Ссылки на сметы</h2>
 <p class="sub">Управляйте ссылками, отправленными клиентам. При необходимости доступ можно отозвать.</p>
+<button class="btn secondary" type="button" id="unreadQuotes" aria-pressed="false">Только непрочитанные</button>
 <button class="btn secondary" type="button" id="refreshQuoteReplies">Обновить ответы</button>
 <div id="quoteFilters" hidden>
 <label>Поиск по клиенту<input id="quoteSearch" type="search" autocomplete="off" placeholder="Имя, телефон, город"></label>
@@ -1438,10 +1442,41 @@ $('brandTitle').textContent=settings.profile.company||'КлинингКальк'
 calc();
 }
 
-let quoteLinksRequest=0;
+let quoteLinksRequest=0,replyCheck=0;
+function unreadOnly(){return $('unreadQuotes').getAttribute('aria-pressed')==='true';}
+function setReplyMode(unread){
+ const button=$('unreadQuotes');
+ button.setAttribute('aria-pressed',String(unread));
+ button.textContent=unread?'Показать все ссылки':'Только непрочитанные';
+ $('quoteSearch').value=$('quoteDecision').value=$('quoteStatus').value='';
+}
+async function checkReplies(){
+ const ticket=++replyCheck,company=currentCompanyId,user=currentUser;
+ if(!canPrepareReminders()||!company){$('replyAlert').hidden=true;return;}
+ if(document.hidden)return;
+ const valid=()=>ticket===replyCheck&&company===currentCompanyId&&user===currentUser&&canPrepareReminders();
+ try{
+  const {unread}=await readCloudState('/api/quotes?inbox=summary&companyId='+encodeURIComponent(company));
+  if(!valid())return;
+  $('replyAlert').hidden=!Number.isSafeInteger(unread)||unread<1;
+  $('goToReplies').textContent='Новые ответы на сметы: '+unread+' · Открыть →';
+ }catch{if(valid())$('replyAlert').hidden=true;}
+}
+$('goToReplies').onclick=()=>{
+ if(!canPrepareReminders())return;
+ setReplyMode(true);
+ showPage('history');
+ requestAnimationFrame(()=>{if($('history').classList.contains('active'))$('quoteLinksCard').scrollIntoView({block:'start'});});
+};
+$('unreadQuotes').onclick=()=>{
+ setReplyMode(!unreadOnly());
+ loadCloudQuoteLinks().catch(()=>toast('Не удалось загрузить ответы.'));
+};
+setInterval(checkReplies,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkReplies();});
 $('refreshQuoteReplies').onclick=async()=>{
  const button=$('refreshQuoteReplies');button.disabled=true;
- try{await loadCloudQuoteLinks();}catch{toast('Не удалось обновить ответы.');}finally{button.disabled=false;}
+ try{await Promise.all([loadCloudQuoteLinks(),checkReplies()]);}catch{toast('Не удалось обновить ответы.');}finally{button.disabled=false;}
 };
 function setupQuoteFilters(entries,hasMore){
  const decision=$('quoteDecision');
@@ -1506,6 +1541,7 @@ async function loadCloudQuoteLinks(){
  // Invalidate every older request before checking the current company and role.
  // A response started under a previous company/role must never repaint this list.
  const requestId=++quoteLinksRequest;
+ const unread=unreadOnly(),suffix=unread?'&inbox=unread':'';
  const more=$('quoteMore'),noticeMore=$('quoteMoreNotice');
  more.hidden=true;
  more.disabled=false;
@@ -1526,14 +1562,14 @@ async function loadCloudQuoteLinks(){
  loading.textContent='Загружаем ссылки…';
  box.append(loading);
  try{
-  const data=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId));
+  const data=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+suffix);
   if(requestId!==quoteLinksRequest)return;
   box.replaceChildren();
   const links=data.links||[];
   if(!links.length){
    const empty=document.createElement('div');
    empty.className='empty';
-   empty.textContent='Пока нет отправленных ссылок на сметы.';
+   empty.textContent=unread?'Нет непрочитанных ответов.':'Пока нет отправленных ссылок на сметы.';
    box.append(empty);
    return;
   }
@@ -1554,6 +1590,25 @@ async function loadCloudQuoteLinks(){
     reply.textContent='Ответ по ссылке: '+(link.decision==='interested'?'Стоимость подходит':'Нужны изменения')+
      ' · '+new Date(link.respondedAt*1000).toLocaleString('ru-RU');
     details.append(reply);
+    if(link.unread!=null){
+     const mark=document.createElement('button');mark.type='button';mark.className='btn secondary';
+     const update=()=>{mark.textContent=link.unread?'Отметить прочитанным':'Вернуть в непрочитанные';};
+     update();row.append(mark);
+     mark.onclick=async()=>{
+      if(mark.disabled||requestId!==quoteLinksRequest||!canPrepareReminders())return;
+      mark.disabled=true;
+      try{
+       const result=await apiRequest('/api/quotes',{method:'PATCH',body:JSON.stringify({
+        companyId:currentCompanyId,linkId:link.id,read:!!link.unread})});
+       if(!result.ok)throw Error();
+       checkReplies();
+       if(requestId!==quoteLinksRequest)return;
+       link.unread=!link.unread;update();
+       if(unread)await loadCloudQuoteLinks();
+      }catch{if(requestId===quoteLinksRequest)toast('Не удалось обновить отметку. Обновите ответы.');}
+      finally{mark.disabled=false;}
+     };
+    }
    }
    if(!link.revokedAt&&Number(link.expiresAt)>Math.floor(Date.now()/1000)){
     const followUp=['interested','changes'].includes(link.decision)?responseAction(link,requestId):null;
@@ -1588,7 +1643,7 @@ async function loadCloudQuoteLinks(){
    more.disabled=true;
    noticeMore.textContent='Загружаем ссылки…';
    try{
-    const page=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+'&cursor='+encodeURIComponent(cursor));
+    const page=await apiRequest('/api/quotes?companyId='+encodeURIComponent(currentCompanyId)+suffix+'&cursor='+encodeURIComponent(cursor));
     if(requestId!==quoteLinksRequest)return;
     cursor=page.nextCursor;
     appendPage(page.links||[]);
@@ -3399,7 +3454,7 @@ $('retryCloud').onclick=async()=>{
  try{
   if(!cloudMode){
    await initializeCloudSession();
-   if(companySettingsLoaded)checkLeads();
+   if(companySettingsLoaded){checkLeads();checkReplies();}
    if(companySettingsLoaded)toast('Подключение восстановлено. Смета пересчитана по тарифам компании.');
   }else if(!companySettingsLoaded&&currentRole!=='executor'){
    await loadCloudSettings();
@@ -3969,6 +4024,7 @@ async function loadLeads(more=false){
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name){
+if(name!=='history'&&unreadOnly())setReplyMode(false);
 if(name!=='customers'){
  leadVersion++;leadDigits=leadName='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
  $('leadRows').replaceChildren();$('leadState').textContent='';$('leadInbox').hidden=true;
@@ -4322,7 +4378,7 @@ updateRateLabels();
 $('brandTitle').textContent=settings.profile.company||'КлинингКальк';
 syncWindowsField();
 calc();
-initializeCloudSession().then(checkLeads);
+initializeCloudSession().then(()=>{checkLeads();checkReplies();});
 </script>
 </body>
 </html>
