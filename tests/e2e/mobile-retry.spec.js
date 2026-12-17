@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 
 const url = process.env.PREVIEW_URL || "https://integration-saas-release-can.cleaningcalc.pages.dev";
@@ -27,10 +28,14 @@ test("mobile drawer restores focus and preserves calculator inputs across Histor
   await expect(page.locator("#price")).toContainText("10 200");
 });
 
-for (const width of [390, 1440]) {
-  test("payment requires matching receipt and retries safely at width " + width, async ({ page }) => {
+for (const source of ["candidate","preview"]) for (const width of [390, 1440]) {
+  test(source + " payment requires matching receipt and retries safely at width " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     const keys = [];
+    if (source === "candidate") {
+      const body = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+      await page.route(new URL(url).href, route => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+    }
     await page.route("**/api/**", async route => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
@@ -63,7 +68,9 @@ for (const width of [390, 1440]) {
     await expect(page.locator("#paymentStatus")).toContainText("Не удалось подтвердить");
     await expect(amount).toHaveValue("50");
     await page.locator("#recordPayment").click();
-    await expect(page.locator("#paymentStatus")).toContainText("Оплата записана");
+    const confirmed = page.locator("#paymentStatus");
+    if (source === "candidate") await expect(confirmed).toHaveText("Оплата записана ранее.");
+    else await expect(confirmed).toHaveText(/^(Платёж был записан ранее|Оплата записана ранее)\.$/);
     await expect(amount).toHaveValue("");
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBeTruthy();

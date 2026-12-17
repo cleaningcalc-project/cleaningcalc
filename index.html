@@ -2335,7 +2335,7 @@ $('paymentBack').addEventListener('click',async()=>{
  if(!saved)return;
  const version=receiptVersion,box=$('orderReceipt');
  const current=()=>version===receiptVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
- const title=(saved.replayed?'Платёж был записан ранее':'Оплата записана')+' · '+rub(saved.amount);
+ const title=(saved.replayed?'Оплата записана ранее':'Оплата записана')+' · '+rub(saved.amount);
  box.hidden=false;
  box.textContent=title+' · Уточняем остаток…';
  try{
@@ -2359,6 +2359,34 @@ function clearPaymentFields(){
  $('paymentStatus').textContent='';
 }
 $('paymentOrder').addEventListener('change',clearPaymentFields);
+function paymentPages(box,first,path,appendRow){
+ const company=currentCompanyId,user=currentUser;
+ let cursor=first.nextPaymentCursor;
+ (first.payments||[]).forEach(appendRow);
+ if(!cursor)return;
+ const more=document.createElement('button');
+ more.type='button';more.className='btn ghost';more.textContent='Показать ещё платежи';
+ box.append(more);
+ more.addEventListener('click',async()=>{
+  const active=()=>box.contains(more)&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
+  if(!active()||more.disabled)return;
+  more.disabled=true;more.textContent='Загружаем платежи…';
+  try{
+   const page=await readCloudState(path+'&paymentCursor='+encodeURIComponent(cursor));
+   if(!active())return;
+   if(!Array.isArray(page.payments)||page.nextPaymentCursor===cursor)throw Error('invalid_page');
+   const start=box.children.length-1;
+   page.payments.forEach(appendRow);
+   cursor=page.nextPaymentCursor;
+   if(cursor){more.textContent='Показать ещё платежи';box.append(more);}
+   else more.remove();
+   const row=box.children[start];
+   if(row&&row!==more&&box.isConnected){row.tabIndex=-1;row.focus({preventScroll:true});}
+  }catch{
+   if(active())more.textContent='Не удалось загрузить. Повторить';
+  }finally{more.disabled=false;}
+ });
+}
 async function loadFinance(priorityOrderId=''){
  const company=currentCompanyId,user=currentUser;
  if(priorityOrderId)clearPaymentFields();
@@ -2403,7 +2431,7 @@ async function loadFinance(priorityOrderId=''){
  }
  const list=$('paymentsList');list.innerHTML='';
  if(!(data.payments||[]).length){list.innerHTML='<div class="empty">За этот месяц поступлений пока нет.</div>';}
- (data.payments||[]).forEach(payment=>{
+ paymentPages(list,data,'/api/payments?companyId='+encodeURIComponent(company)+'&month='+encodeURIComponent(data.month||month),payment=>{
   const row=document.createElement('div');row.className='record';const details=document.createElement('div');
   const title=document.createElement('strong');title.textContent=(payment.customerName||'Без клиента')+' · '+rub(payment.amount);
   const meta=document.createElement('small');meta.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.note].filter(Boolean).join(' · ');
@@ -2478,8 +2506,8 @@ async function recordPayment(){
   if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
   else localStorage.removeItem(storageKey);
   if(returnContext&&returnContext===paymentReturn)returnContext.saved={orderId:saved.orderId,amount:saved.amount,replayed:result.replayed===true};
-  $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent=result.replayed?'Платёж был записан ранее.':'Оплата записана.';
-  toast('Оплата зарегистрирована');
+  $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent=result.replayed?'Оплата записана ранее.':'Оплата записана.';
+  toast(result.replayed?'Повторная запись не создана':'Оплата зарегистрирована');
   try{await loadFinance();}
   catch(refreshError){$('paymentStatus').textContent='Оплата сохранена. Не удалось обновить финансовый экран: '+refreshError.message;}
  }catch(error){
@@ -2972,7 +3000,7 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
     if(currentRole!=='executor'){
      const heading=document.createElement('strong');heading.textContent='История оплат';historyBox.append(heading);
      if(!(payments.payments||[]).length){const empty=document.createElement('div');empty.textContent='Оплат пока нет.';historyBox.append(empty);}
-     (payments.payments||[]).forEach(payment=>{const line=document.createElement('div');line.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),rub(payment.amount),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.reversalReason?'Аннулировано: '+payment.reversalReason:payment.note].filter(Boolean).join(' · ');historyBox.append(line);});
+     paymentPages(historyBox,payments,'/api/payments?companyId='+encodeURIComponent(currentCompanyId)+'&orderId='+encodeURIComponent(order.id),payment=>{const line=document.createElement('div');line.textContent=[new Date(Number(payment.paidAt)*1000).toLocaleString('ru-RU'),rub(payment.amount),paymentMethodLabel(payment.paymentMethod),payment.receivedBy,payment.reversalReason?'Аннулировано: '+payment.reversalReason:payment.note].filter(Boolean).join(' · ');historyBox.append(line);});
     }
    }catch(error){historyBox.textContent='Не удалось загрузить историю: '+error.message;toast('Ошибка загрузки истории заказа');}
    finally{historyButton.disabled=false;historyButton.removeAttribute("aria-disabled");}

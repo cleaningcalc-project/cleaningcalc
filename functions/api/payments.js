@@ -51,7 +51,10 @@ export async function onRequestGet({ request, env }) {
   // Executors receive operational order details, never financial records.
   if (!MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
   const auth = { user, role: member.role };
-  const summary = await env.DB.prepare(
+  const cursor = url.searchParams.get("paymentCursor");
+  const after = cursor === null ? null : /^(\d{1,12}):([\w-]{1,64})$/.exec(cursor);
+  if (cursor !== null && !after) return json({ error: "invalid_payment_cursor" }, 400);
+  const summary = after ? null : await env.DB.prepare(
     `SELECT COALESCE(SUM(amount), 0) AS receivedAmount,
             COUNT(*) AS paymentCount
        FROM order_payments p
@@ -59,7 +62,7 @@ export async function onRequestGet({ request, env }) {
       WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL
         AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))`
   ).bind(companyId, range.start, range.end, auth.user.id).first();
-  const outstanding = await env.DB.prepare(
+  const outstanding = after ? null : await env.DB.prepare(
     `SELECT COALESCE(SUM(o.price_amount - COALESCE(p.paid, 0)), 0) AS outstandingAmount,
             COUNT(*) AS outstandingOrders
        FROM orders o
@@ -86,8 +89,14 @@ export async function onRequestGet({ request, env }) {
       WHERE p.company_id = ? AND (? = '' OR p.order_id = ?)
         AND (? = 1 OR (p.paid_at >= ? AND p.paid_at < ?))
         AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
-      ORDER BY p.paid_at DESC LIMIT 100`
-  ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end, auth.user.id).all();
+        ${after ? "AND (p.paid_at, p.id) < (?, ?)" : ""}
+      ORDER BY p.paid_at DESC, p.id DESC LIMIT 101`
+  ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end, auth.user.id,
+         ...(after ? [Number(after[1]), after[2]] : [])).all();
+  const payments = (rows.results || []).slice(0, 100);
+  const last = payments.at(-1);
+  const nextPaymentCursor = rows.results?.length > 100 ? last.paidAt + ":" + last.id : null;
+  if (after) return json({ payments, nextPaymentCursor });
   const balances = await env.DB.prepare(
     `SELECT o.id AS orderId, o.price_amount AS orderAmount,
             COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
@@ -130,7 +139,7 @@ export async function onRequestGet({ request, env }) {
   ).bind(companyId, auth.user.id).all();
   return json({ month: range.month, summary: summary || { receivedAmount: 0, paymentCount: 0 },
     outstanding: outstanding || { outstandingAmount: 0, outstandingOrders: 0 },
-    payments: rows.results || [], balances: balances.results || [],
+    payments, nextPaymentCursor, balances: balances.results || [],
     employeeReport: employeeReport.results || [], orderReport: orderReport.results || [] });
 }
 
