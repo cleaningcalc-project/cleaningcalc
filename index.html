@@ -1294,6 +1294,7 @@ button:disabled,.btn:disabled{
 <label>Поиск по клиенту<input id="quoteSearch" type="search" autocomplete="off" placeholder="Имя, телефон, город"></label>
 <label>Статус ссылки<select id="quoteStatus"><option value="">Все статусы</option><option>Действует</option><option>Срок истёк</option><option>Отозвана</option></select></label>
 <label>Ответ по ссылке<select id="quoteDecision"><option value="">Все ответы</option><option value="interested">Стоимость подходит</option><option value="changes">Нужны изменения</option><option value="pending">Без ответа</option></select></label>
+<label>Обработка ответа<select id="quoteWork"><option value="">Все ответы и ссылки</option><option value="free">Свободные</option><option value="mine">В работе у меня</option><option value="busy">Все в работе</option><option value="done">Обработанные</option></select></label>
 <button type="button" id="quoteReset">Сбросить</button>
 </div>
 <div role="status" id="quoteCount"></div>
@@ -1448,7 +1449,7 @@ function setReplyMode(unread){
  const button=$('unreadQuotes');
  button.setAttribute('aria-pressed',String(unread));
  button.textContent=unread?'Показать все ссылки':'Только непрочитанные';
- $('quoteSearch').value=$('quoteDecision').value=$('quoteStatus').value='';
+ $('quoteSearch').value=$('quoteWork').value=$('quoteDecision').value=$('quoteStatus').value='';
 }
 async function checkReplies(){
  const ticket=++replyCheck,company=currentCompanyId,user=currentUser;
@@ -1479,7 +1480,7 @@ $('refreshQuoteReplies').onclick=async()=>{
  try{await Promise.all([loadCloudQuoteLinks(),checkReplies()]);}catch{toast('Не удалось обновить ответы.');}finally{button.disabled=false;}
 };
 function setupQuoteFilters(entries,hasMore){
- const decision=$('quoteDecision');
+ const decision=$('quoteDecision'),work=$('quoteWork');
  const search=$('quoteSearch'),status=$('quoteStatus');
  const normalize=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е');
  function filter(){
@@ -1490,7 +1491,8 @@ function setupQuoteFilters(entries,hasMore){
    const {row,link,state}=entry;
    const match=!query||[link.clientName,link.clientCity].some(value=>normalize(value).includes(query))||
     (digits&&String(link.clientPhone||'').replace(/\D/g,'').includes(digits));
-   row.hidden=!match||!!(status.value&&status.value!==state)||!!(decision.value&&decision.value!==(link.decision||'pending'));
+   const workMatch=!work.value||link.decision&&(work.value==='mine'?link.mine&&link.workState==='busy':work.value===link.workState);
+   row.hidden=!workMatch||!match||!!(status.value&&status.value!==state)||!!(decision.value&&decision.value!==(link.decision||'pending'));
    if(!row.hidden)count++;
   }
   const scope=hasMore?' · Поиск среди загруженных ссылок':'';
@@ -1498,10 +1500,56 @@ function setupQuoteFilters(entries,hasMore){
  }
  search.oninput=filter;
  status.onchange=filter;
+ work.onchange=filter;
  decision.onchange=filter;
- $('quoteReset').onclick=()=>{decision.value='';search.value='';status.value='';filter();search.focus();};
+ $('quoteReset').onclick=()=>{work.value=decision.value='';search.value='';status.value='';filter();search.focus();};
  $('quoteFilters').hidden=false;
  filter();
+}
+function addResponseWork(details,link,requestId,refilter){
+ const box=document.createElement('div'),company=currentCompanyId,user=currentUser;
+ box.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;overflow-wrap:anywhere';
+ details.append(box);
+ function render(){
+  const label=document.createElement('span');
+  label.style.cssText='flex-basis:100%;font-size:14px;font-weight:650;color:#234d88';
+  const who=link.mine?'вы':link.workerName||'сотрудник компании';
+  label.textContent=link.workState==='free'?'Ответ свободен':link.workState==='busy'?'В работе · '+who:'Обработан · '+who;
+  box.replaceChildren(label);
+  if(link.workState==='free')action('claim','Взять в работу');
+  else if(link.mine&&link.workState==='busy'){
+   action('finish','Завершить обработку');action('release','Освободить');
+  }else if(link.mine&&link.workState==='done')action('reopen','Вернуть в работу');
+ }
+ function action(name,title){
+  const button=document.createElement('button');button.type='button';button.textContent=title;
+  button.className='btn secondary';box.append(button);
+  button.onclick=async()=>{
+   const valid=()=>requestId===quoteLinksRequest&&box.isConnected&&company===currentCompanyId&&user===currentUser&&canPrepareReminders();
+   if(!valid()||button.disabled)return;
+   for(const item of box.querySelectorAll('button'))item.disabled=true;
+   try{
+    const result=await apiRequest('/api/quotes',{method:'PATCH',body:JSON.stringify({
+     companyId:company,linkId:link.id,action:name,revision:link.workRevision
+    })});
+    if(!valid())return;
+    if(!result.ok||!result.revision)throw Error();
+    link.workState=name==='release'?'free':name==='finish'?'done':'busy';
+    link.mine=name!=='release';link.workRevision=result.revision;
+    render();refilter();
+   }catch(error){
+    if(!valid())return;
+    if(error.status===409){
+     toast('Ответ уже изменился. Обновляем список.');
+     loadCloudQuoteLinks().catch(()=>toast('Обновите ответы.'));
+    }else{
+     toast('Не удалось подтвердить изменение. Обновите ответы.');
+     render();
+    }
+   }
+  };
+ }
+ render();
 }
 function responseAction(link,requestId){
  const button=document.createElement('button'),company=currentCompanyId,user=currentUser;
@@ -1590,6 +1638,7 @@ async function loadCloudQuoteLinks(){
     reply.textContent='Ответ по ссылке: '+(link.decision==='interested'?'Стоимость подходит':'Нужны изменения')+
      ' · '+new Date(link.respondedAt*1000).toLocaleString('ru-RU');
     details.append(reply);
+    if(link.workState)addResponseWork(details,link,requestId,()=>setupQuoteFilters(entries,!!cursor));
     if(link.unread!=null){
      const mark=document.createElement('button');mark.type='button';mark.className='btn secondary';
      const update=()=>{mark.textContent=link.unread?'Отметить прочитанным':'Вернуть в непрочитанные';};
