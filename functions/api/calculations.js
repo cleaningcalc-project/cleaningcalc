@@ -68,7 +68,7 @@ export async function onRequestPost({ request, env }) {
   const user = await getSession(request, env.DB);
   if (!user) return json({ error: "unauthorized" }, 401);
 
-  const body = await readJson(request);
+  let body = await readJson(request);
   if (!body) return json({ error: "invalid_json" }, 400);
   const companyId = String(body.companyId || "");
   if (!companyId || companyId.length > 64) return json({ error: "company_id_required" }, 400);
@@ -79,6 +79,34 @@ export async function onRequestPost({ request, env }) {
   }
   if (!(await rateLimit(env.DB, request, "calculations-write", 60, 900, `company:${companyId}:user:${user.id}`))) {
     return json({ error: "too_many_requests" }, 429);
+  }
+
+  const repeat = body.repeatOrderId !== undefined;
+  if (repeat) {
+    if (typeof body.repeatOrderId !== "string" || !/^[\w-]{1,64}$/.test(body.repeatOrderId) ||
+        !["preview","save"].includes(body.repeatAction)) return json({error:"invalid_repeat"},400);
+    const previous = await env.DB.prepare(
+      `SELECT x.cleaning_type AS type, x.area, x.rooms, x.bathrooms, x.windows_count AS windowsCount,
+              x.details_json AS details, x.customer_id AS customerId
+         FROM orders o JOIN calculations x ON x.company_id=o.company_id AND x.id=o.calculation_id
+           AND x.customer_id=o.customer_id AND x.total_amount=o.price_amount
+        WHERE o.company_id=? AND o.id=? AND o.status='completed'
+          AND EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id=o.company_id
+            AND m.user_id=? AND m.is_active=1 AND m.role IN ('owner','administrator','manager'))`
+    ).bind(companyId,body.repeatOrderId,user.id).first();
+    if (!previous || previous.customerId !== body.customerId) return json({error:"repeat_unavailable"},404);
+    let extras;
+    try {
+      const items = JSON.parse(previous.details).extras;
+      if (!Array.isArray(items)) throw Error();
+      extras = {};
+      for (const item of items) {
+        if (!EXTRA_KEYS.includes(item.key) || extras[item.key] ||
+            item.quantity !== (item.key === "windows" ? previous.windowsCount : 1)) throw Error();
+        extras[item.key] = true;
+      }
+    } catch { return json({error:"invalid_saved_extras"},409); }
+    body = {...previous,extras,repeatAction:body.repeatAction,expectedTotal:body.expectedTotal};
   }
 
   const type = String(body.type || "");
@@ -136,6 +164,10 @@ export async function onRequestPost({ request, env }) {
   const baseAmount = Math.round(area * rate);
   const adjustmentAmount = Math.max(0, rooms - 2) * 250 + Math.max(0, bathrooms - 1) * 350;
   const totalAmount = baseAmount + extrasAmount + adjustmentAmount;
+  if (repeat && body.repeatAction === "preview") {
+    return json({preview:{baseAmount,extrasAmount,adjustmentAmount,totalAmount,extras:items}});
+  }
+  if (repeat && body.expectedTotal !== totalAmount) return json({error:"repeat_price_changed"},409);
   const calculationId = crypto.randomUUID();
   let client = String(body.client || "").trim().slice(0, 100);
   let phone = String(body.phone || "").trim().slice(0, 40);
