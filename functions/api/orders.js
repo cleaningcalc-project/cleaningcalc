@@ -100,6 +100,13 @@ export async function onRequestGet({ request, env }) {
     scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
     queryValues.push(start, end);
   }
+  const customerId = url.searchParams.get("customerId");
+  if (customerId !== null) {
+    if (executor) return json({ error: "forbidden" }, 403);
+    if (!validId(customerId)) return json({ error: "invalid_customer_id" }, 400);
+    scheduleFilter += " AND o.customer_id = ?";
+    queryValues.push(customerId);
+  }
   const reminderOrderId = url.searchParams.get("reminderOrderId") ?? url.searchParams.get("orderId");
   if (reminderOrderId !== null) {
     if (executor) return json({ error: "forbidden" }, 403);
@@ -109,7 +116,12 @@ export async function onRequestGet({ request, env }) {
   }
   const cursor = url.searchParams.get("cursor");
   const paged = cursor !== null || url.searchParams.get("paged") === "1";
-  if (cursor !== null) {
+  if (cursor !== null && customerId !== null) {
+    const parts = /^customer:(\d{1,12}):([\w-]{1,64})$/.exec(cursor);
+    if (!parts) return json({ error: "invalid_cursor" }, 400);
+    scheduleFilter += " AND (o.created_at, o.id) < (?, ?)";
+    queryValues.push(Number(parts[1]), parts[2]);
+  } else if (cursor !== null) {
     const parts = /^(none|\d{1,12}):(\d{1,12}):([\w-]{1,64})$/.exec(cursor);
     if (!parts) return json({ error: "invalid_cursor" }, 400);
     const unscheduled = parts[1] === "none";
@@ -151,13 +163,13 @@ export async function onRequestGet({ request, env }) {
         AND (? = '' OR o.status = ?)
         AND (? = 0 OR o.assigned_to = ?)
         ${scheduleFilter}
-      ORDER BY o.scheduled_at IS NULL, o.scheduled_at, o.created_at DESC, o.id
+      ORDER BY ${customerId !== null ? "o.created_at DESC, o.id DESC" : "o.scheduled_at IS NULL, o.scheduled_at, o.created_at DESC, o.id"}
       LIMIT ?`
   ).bind(...queryValues).all();
   const orders = rows.results || [];
   if (!paged || orders.length <= limit) return json({ orders });
   const last = orders[limit - 1];
-  const nextCursor = [last.scheduledAt ?? "none", last.createdAt, last.id].join(":");
+  const nextCursor = customerId !== null ? ["customer", last.createdAt, last.id].join(":") : [last.scheduledAt ?? "none", last.createdAt, last.id].join(":");
   return json({ orders: orders.slice(0, limit), nextCursor });
 }
 

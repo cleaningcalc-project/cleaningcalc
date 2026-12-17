@@ -197,6 +197,21 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  assert.deepEqual((await (await lookup(linkedId)).json()).orders.map(o=>o.id),[linkedId]);
  assert.deepEqual((await (await lookup('private')).json()).orders,[]);
  assert.equal((await lookup('')).status,400);
+ const client=db.prepare("SELECT customer_id FROM orders WHERE id=?").get(linkedId).customer_id;
+ const history=(id,params="")=>readOrders({env,request:new Request(origin+"/api/orders?companyId=a&limit=2&paged=1&customerId="+encodeURIComponent(id)+params,
+  {headers:{origin,cookie:"__Host-ck_session=u"}})});
+ const insertOrder=db.prepare("INSERT INTO orders(id,company_id,status,customer_id,created_at) VALUES(?,?,'completed',?,?)");
+ insertOrder.run("old-a","a",client,123);
+ insertOrder.run("old-b","a",client,123);
+ insertOrder.run("foreign","b",client,9999999999);
+ insertOrder.run("other","a","other-client",9999999999);
+ const recent=await (await history(client)).json();
+ assert.deepEqual(recent.orders.map(o=>o.id),[linkedId,"old-b"]);
+ const older=await (await history(client,"&cursor="+encodeURIComponent(recent.nextCursor))).json();
+ assert.deepEqual(older.orders.map(o=>o.id),["old-a"]);
+ assert.equal(older.nextCursor,undefined);
+ assert.equal((await history("")).status,400);
+ assert.equal((await history(client,"&cursor=invalid")).status,400);
  assert.equal((await inbox("",{...update,handled:false})).status,409);
  db.exec("UPDATE company_memberships SET company_id='b' WHERE user_id='u'");
  assert.equal((await inbox()).status,403);
@@ -204,6 +219,7 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  db.exec("UPDATE company_memberships SET company_id='a',role='executor' WHERE user_id='u'");
  assert.equal((await inbox()).status,403);
  assert.equal((await lookup(linkedId)).status,403);
+ assert.equal((await history(client)).status,403);
  const revoke={companyId:'a',action:'revoke',linkKey};
  assert.equal((await call(revoke,'u')).status,403);
  assert.equal((await call(revoke)).status,200);

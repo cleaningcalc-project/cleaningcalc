@@ -51,6 +51,12 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
    json=url.searchParams.get("cursor")==="1000:a"?{customers:[{id:"b",name:"Алёна Б"}]}:
     {customers:[{id:"a",name:"Алёна А"}],nextCursor:"1000:a"};
   }
+  if(path==="/api/orders"&&url.searchParams.get("customerId")==="a"){
+   const older=url.searchParams.get("cursor")==="customer:200:a";
+   json={orders:[{id:older?"old":"new",customerId:"a",createdAt:older?100:200,status:"completed",
+    address:older?"Второй адрес":"Первый адрес",priceAmount:5000,paidAmount:4000,balanceAmount:1000}],
+    nextCursor:older?null:"customer:200:a"};
+  }
   if(path==="/api/orders"&&req.method()==="PATCH"){
    const patch=req.postDataJSON();
    if(patch.orderId==="linked")duration=patch.durationMinutes;
@@ -113,6 +119,18 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
  await page.click("#customerMore");
  await expect(page.locator("#customerList .customer-summary strong")).toHaveText(["Алёна А","Алёна Б"]);
  await expect(page.locator("#customerMore")).toBeHidden();
+ const first=page.locator("#customerList>.record").first();
+ await first.getByRole("button",{name:"Заказы",exact:true}).click();
+ const history=first.locator(".customer-orders");
+ await expect(history).toContainText("Первый адрес");
+ await expect(history).toContainText("Остаток");
+ await history.getByRole("button",{name:"Показать ещё заказы"}).click();
+ await expect(history.locator("article")).toHaveCount(2);
+ await expect(history).toContainText("Второй адрес");
+ expect(await history.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await first.getByText("Скрыть заказы").click();
+ await expect(history).toBeHidden();
+ await expect(page.locator("#customerSearch")).toHaveValue("алена");
  await page.fill("#customerSearch","нет совпадений");
  await expect(page.locator("#customerList")).toContainText("Клиенты не найдены");
 });
