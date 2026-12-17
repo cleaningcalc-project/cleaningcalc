@@ -818,6 +818,17 @@ button:disabled,.btn:disabled{
 #repeatPricing[hidden],#applyRepeat[hidden],#orderSourceReset[hidden]{display:none!important}
 #orderSourceNote,#orderCustomerLabel{overflow-wrap:anywhere;color:#294369;line-height:1.55}
 #orderSourceReset{margin:0 0 14px}
+#dispatchTools{margin:12px 0;padding:14px;border:1px solid #c9d9f4;background:#f5f8ff;border-radius:14px;color:#183d74}
+#dispatchTools summary{cursor:pointer;font-weight:700;line-height:1.45}
+#dispatchTools .dispatchOptions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:end;gap:12px;margin:12px 0}
+#dispatchTools label{display:grid;gap:6px;min-width:0;font-size:14px;font-weight:700}
+#dispatchTools :is(input,textarea,select,button){box-sizing:border-box;min-width:0;max-width:100%;width:100%;min-height:46px;margin:0;font-size:16px;white-space:normal}
+#dispatchTools :is(input,textarea,select){background:white;border:1px solid #b1c8e6;border-radius:11px;color:#183d74;padding:10px}
+#dispatchTools textarea{margin:8px 0}
+#dispatchTools [hidden],#dispatchTools p:empty{display:none!important}
+#dispatchTools #dispatchCheck,#dispatchTools #dispatchFeedback{color:#24496e;font-weight:600;line-height:1.5}
+#ordersCalendar .visit.dispatchOverlap{box-shadow:inset 0 0 0 2px #c46b16}
+#ordersCalendar .visit .dispatchFlag{display:block;color:#763e07;background:#fff2db;border-radius:6px;padding:4px;overflow-wrap:anywhere}
 #reportClientLabel:not(:empty){padding:12px;background:#eef4ff;border-radius:12px;color:#173c73;font-weight:700;overflow-wrap:anywhere}
 #reportFields{margin-bottom:12px}
 #orderFinanceReport .record{flex-wrap:wrap;gap:12px}
@@ -1247,6 +1258,28 @@ button:disabled,.btn:disabled{
  <button type="button" class="btn ghost" id="printWeek" disabled>Распечатать план недели</button>
  <strong id="weekLoad" aria-live="polite" style="color:#24496e;font-size:14px;line-height:1.55"></strong>
 </div>
+<details id="dispatchTools">
+ <summary>План для исполнителя и проверка расписания</summary>
+ <div class="dispatchOptions">
+  <label>Перейти к дате<input type="date" id="dispatchDate" min="1970-01-05" max="2099-12-31"></label>
+  <label>Показать<select id="dispatchView" disabled>
+   <option value="all">Все выезды</option><option value="open">Незавершённые</option>
+   <option value="clash">Пересечения</option><option value="duration">Без длительности</option><option value="address">Без адреса</option>
+  </select></label>
+ </div>
+ <p class="sub" id="dispatchCheck" role="status"></p>
+ <p class="sub">В план входят открытые выезды из выбранного списка. Для передачи выберите одного исполнителя. В файле и тексте будут адреса. Передавайте их только назначенному сотруднику.</p>
+ <div class="dispatchOptions">
+  <button type="button" class="btn ghost" id="dispatchText" disabled>Текст плана</button>
+  <button type="button" class="btn" id="dispatchIcs" disabled>Скачать календарь (.ics)</button>
+ </div>
+ <div id="dispatchPreview" hidden>
+  <label for="dispatchMessage">План для мессенджера</label>
+  <textarea rows="7" id="dispatchMessage"></textarea>
+  <button type="button" class="btn ghost" id="dispatchCopy">Скопировать план</button>
+ </div>
+ <p class="sub" id="dispatchFeedback" role="status"></p>
+</details>
 <div class="calendar-nav">
  <button class="btn ghost" type="button" id="calendarPrev" aria-label="Предыдущая неделя"><span aria-hidden="true">←</span><span class="week-long">Предыдущая</span><span class="week-short">Назад</span></button><strong id="calendarWeekLabel" aria-live="polite"></strong>
  <div class="calendar-nav-actions"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext" aria-label="Следующая неделя"><span class="week-long">Следующая</span><span class="week-short">Далее</span><span aria-hidden="true">→</span></button></div>
@@ -2108,9 +2141,13 @@ function orderPageUrl(){
 }
 async function loadOrderWeek(){
  const requestId=++weekRequest;
+ clearDispatchTools();
+ $('dispatchDate').value='';
+ $('dispatchView').disabled=true;
+ $('dispatchView').onchange=null;
  const scope=JSON.stringify([currentCompanyId,currentRole]);
  const picker=$('weekWorker');
- if(picker.dataset.scope!==scope){picker.replaceChildren();picker.dataset.scope=scope;}
+ if(picker.dataset.scope!==scope){picker.replaceChildren();picker.dataset.scope=scope;$('dispatchView').value='all';}
  picker.hidden=true;
  picker.onchange=null;
  $('dispatchDay').disabled=true;
@@ -2954,10 +2991,109 @@ function printDispatchSheet(visits,filter,summary){
  document.body.classList.add('printDispatch');
  try{window.print();}catch{clearDispatchSheet();toast('Не удалось открыть печать');}
 }
+function clearDispatchTools(){
+ $('dispatchFeedback').textContent='';
+ $('dispatchCheck').textContent='';
+ $('dispatchPreview').hidden=true;
+ $('dispatchMessage').value='';
+ for(const id of ['dispatchCopy','dispatchText','dispatchIcs']){
+  $(id).disabled=true;$(id).onclick=null;
+ }
+}
+function dispatchActive(visit){
+ return Number(visit.scheduledAt)>0&&['new','assigned','in_progress'].includes(visit.status);
+}
+function dispatchOverlaps(orders){
+ const conflicts=new Set(),latest=new Map();
+ for(const item of orders.filter(dispatchActive).sort((a,b)=>a.scheduledAt-b.scheduledAt)){
+  if(!item.assignedTo||!(Number(item.durationMinutes)>0))continue;
+  const start=Number(item.scheduledAt),end=start+Number(item.durationMinutes)*60;
+  const previous=latest.get(item.assignedTo);
+  if(previous&&previous.end>start){conflicts.add(item.id);conflicts.add(previous.id);}
+  if(!previous||end>previous.end)latest.set(item.assignedTo,{end,id:item.id});
+ }
+ return conflicts;
+}
+function dispatchCalendarFile(plan,company){
+ const stamp=ms=>new Date(ms).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+ const escapeText=value=>String(value).replace(/\\/g,'\\\\').replace(/[\r\n]+/g,'\\n').replace(/[,;]/g,c=>'\\'+c).replace(/[\u0000-\u001f\u007f]/g,' ');
+ const encoder=new TextEncoder();
+ function fold(line){
+  let bytes=0,text='';
+  for(const char of line){
+   const size=encoder.encode(char).length;
+   if(bytes+size>75){text+='\r\n ';bytes=1;}
+   bytes+=size;text+=char;
+  }
+  return text;
+ }
+ const now=stamp(Date.now());
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CleaningCalc//Dispatch//RU','CALSCALE:GREGORIAN'];
+ for(const visit of plan){
+  const start=Number(visit.scheduledAt)*1000;
+  lines.push('BEGIN:VEVENT','UID:'+encodeURIComponent(company)+'/'+encodeURIComponent(visit.id)+'@cleaningcalc','DTSTAMP:'+now,'DTSTART:'+stamp(start));
+  if(Number(visit.durationMinutes)>0)lines.push('DTEND:'+stamp(start+visit.durationMinutes*60000));
+  lines.push('SUMMARY:Уборка'+(visit.durationMinutes?'':' (длительность не указана)'),'CLASS:PRIVATE');
+  if(visit.address)lines.push('LOCATION:'+escapeText(visit.address));
+  lines.push('END:VEVENT');
+ }
+ lines.push('END:VCALENDAR');
+ return lines.map(fold).join('\r\n')+'\r\n';
+}
+function configureDispatch(visible,conflicts,allowed,valid){
+ clearDispatchTools();
+ const plan=visible.filter(dispatchActive).sort((a,b)=>a.scheduledAt-b.scheduledAt);
+ const count=plan.filter(o=>conflicts.has(o.id)).length;
+ const missing=plan.filter(o=>!o.durationMinutes).length;
+ const noAddress=plan.filter(o=>!String(o.address||'').trim()).length;
+ $('dispatchCheck').textContent='Открытых выездов: '+plan.length+' · С пересечением: '+count+' · Без длительности: '+missing+' · Без адреса: '+noAddress+'. Проверены выезды выбранной недели с назначенным исполнителем и длительностью.';
+ if(!allowed||!plan.length){
+  $('dispatchFeedback').textContent=!plan.length?'Нет открытых выездов для выгрузки.':'Выберите одного исполнителя в календаре.';
+  return;
+ }
+ const preview=$('dispatchPreview'),field=$('dispatchMessage'),feedback=$('dispatchFeedback');
+ const current=()=>valid()&&$('orders').classList.contains('active');
+ for(const id of ['dispatchText','dispatchIcs','dispatchCopy'])$(id).disabled=false;
+ $('dispatchText').onclick=()=>{
+  if(!current())return;
+  const lines=['План выездов · '+Intl.DateTimeFormat().resolvedOptions().timeZone];
+  let last='';
+  for(const item of plan){
+   const date=new Date(item.scheduledAt*1000),key=localDayKey(date);
+   if(last!==key){lines.push('',date.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long',year:'numeric'}));last=key;}
+   const time=date.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+   lines.push(time+(item.durationMinutes?visitEndLabel(item):' (длительность не указана)')+' · '+(String(item.address||'').replace(/[\r\n]+/g,' ').trim()||'Адрес уточняется')+(conflicts.has(item.id)?' · Проверить пересечение':''));
+  }
+  field.value=lines.join('\n');preview.hidden=false;feedback.textContent='Черновик готов. Проверьте адреса и время перед отправкой.';
+ };
+ $('dispatchCopy').onclick=async()=>{
+  if(!current()||preview.hidden)return;
+  try{await navigator.clipboard.writeText(field.value);if(current())feedback.textContent='План скопирован.';}
+  catch{if(current()){field.focus();field.select();feedback.textContent='Выберите «Скопировать» для выделенного текста.';}}
+ };
+ $('dispatchIcs').onclick=()=>{
+  if(!current())return;
+  const url=URL.createObjectURL(new Blob([dispatchCalendarFile(plan,currentCompanyId)],{type:'text/calendar;charset=utf-8'}));
+  const link=document.createElement('a');link.download='cleaningcalc-visits-'+localDayKey(new Date(plan[0].scheduledAt*1000))+'.ics';link.href=url;
+  document.body.append(link);
+  try{link.click();feedback.textContent='Файл подготовлен. Выездов: '+plan.length+'. Изменения после скачивания не синхронизируются.';}
+  finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+ };
+}
+$('dispatchDate').onchange=()=>{
+ const field=$('dispatchDate');
+ if(!field.value||!field.validity.valid)return;
+ const date=new Date(field.value+'T00:00:00');
+ dispatchDayIndex=String((date.getDay()+6)%7);
+ calendarWeekStart=mondayOf(date);
+ loadOrderWeek().catch(()=>toast('Не удалось загрузить календарь'));
+};
 function showWeekWorkload(orders,picker,requestId,scope){
  const viewer=currentUser;
  const manage=['owner','administrator','manager'].includes(currentRole);
- const dayPicker=$('dispatchDay');
+ const dayPicker=$('dispatchDay'),view=$('dispatchView');
+ const conflicts=dispatchOverlaps(orders);
+ view.disabled=false;view.onchange=refresh;
  const days=Array.from({length:7},(_,i)=>{
   const date=new Date(calendarWeekStart);date.setDate(date.getDate()+i);
   return {key:localDayKey(date),label:date.toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'})};
@@ -2983,7 +3119,14 @@ function showWeekWorkload(orders,picker,requestId,scope){
   if(requestId!==weekRequest||scope!==JSON.stringify([currentCompanyId,currentRole]))return;
   closeVisit(false);
   const key=manage?picker.value:'';
-  const matches=orders.filter(o=>!key||(key==='unassigned'?!o.assignedTo:key==='worker:'+o.assignedTo));
+  const matches=orders.filter(o=>!key||(key==='unassigned'?!o.assignedTo:key==='worker:'+o.assignedTo)).filter(o=>{
+   if(view.value==='all')return true;
+   if(!dispatchActive(o))return false;
+   if(view.value==='clash')return conflicts.has(o.id);
+   if(view.value==='duration')return !o.durationMinutes;
+   if(view.value==='address')return !String(o.address||'').trim();
+   return true;
+  });
   const counts=new Map();
   const dayKey=o=>localDayKey(new Date(Number(o.scheduledAt)*1000));
   for(const order of matches){
@@ -3004,7 +3147,11 @@ function showWeekWorkload(orders,picker,requestId,scope){
   if(manage&&unassigned)parts.push('Без исполнителя: '+unassigned);
   $('printWeek').textContent=selected?'Распечатать план дня':'Распечатать план недели';
   $('weekLoad').textContent=parts.join(' · ');
-  renderOrderCalendar(visible);
+  const chosen=new Date(calendarWeekStart);chosen.setDate(chosen.getDate()+Number(dispatchDayIndex||0));
+  $('dispatchDate').value=selected?localDayKey(chosen):'';
+  renderOrderCalendar(visible,conflicts);
+  const choice=view.value,day=dayPicker.value;
+  configureDispatch(visible,conflicts,!manage||key.startsWith('worker:'),()=>requestId===weekRequest&&viewer===currentUser&&scope===JSON.stringify([currentCompanyId,currentRole])&&(!manage||picker.value===key)&&view.value===choice&&dayPicker.value===day);
   const filter=manage?picker.selectedOptions[0].textContent:'Мои выезды';
   $('printWeek').disabled=!visits.length;
   $('printWeek').onclick=()=>{
@@ -3016,7 +3163,7 @@ function showWeekWorkload(orders,picker,requestId,scope){
  dayPicker.onchange=()=>{dispatchDayIndex=dayPicker.value;refresh();};
  refresh();
 }
-function renderOrderCalendar(orders){
+function renderOrderCalendar(orders,conflicts=new Set()){
  const box=$('ordersCalendar');if(!box)return;if(!calendarWeekStart)calendarWeekStart=mondayOf(new Date());
  const start=new Date(calendarWeekStart),end=new Date(start);end.setDate(end.getDate()+6);
  $('calendarWeekLabel').textContent=start.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})+' — '+end.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
@@ -3033,8 +3180,10 @@ function renderOrderCalendar(orders){
  const time=document.createElement('strong');time.style.display='block';time.textContent=new Date(Number(o.scheduledAt)*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
  time.textContent+=visitEndLabel(o);
  const name=document.createElement('small');name.style.display='block';name.textContent=o.customerName||'Без клиента';
- const status=document.createElement('small');status.style.display='block';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');item.append(time,name,status);cell.append(item);});box.append(cell);}
- if(!scheduled.length&&dispatchDayIndex===''){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
+ const status=document.createElement('small');status.style.display='block';status.textContent=(orderStatusLabels[o.status]||o.status)+(o.executorName?' · '+o.executorName:'');item.append(time,name,status);
+ if(conflicts.has(o.id)){item.classList.add("dispatchOverlap");const flag=document.createElement("small");flag.className="dispatchFlag";flag.textContent="Пересечение";item.append(flag);}
+ cell.append(item);});box.append(cell);}
+ if(!scheduled.length&&dispatchDayIndex===''&&$('dispatchView').value==='all'){const note=document.createElement('div');note.className='empty';note.style.gridColumn='1/-1';note.textContent='Пока нет заказов с назначенной датой. Укажите дату и время при создании заказа или в карточке активного заказа.';box.append(note);}
 }
 function visitEndLabel(order,prefix=' – '){
  if(!order.scheduledAt||!order.durationMinutes)return '';

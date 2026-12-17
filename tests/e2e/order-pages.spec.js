@@ -310,3 +310,69 @@ for(const width of [320,390,1440]){
   expect(writes).toBe(0);
  });
 }
+
+for(const width of [320,390,1440]){
+ test("Daily dispatch detects conflicts, scopes text and downloads private calendar at "+width,async({page})=>{
+  await page.setViewportSize({width,height:860});
+  await page.route("**/*",route=>{
+   const req=route.request(),url=new URL(req.url()),q=url.searchParams;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   const json={ok:true};
+   if(url.pathname==="/api/auth/me")Object.assign(json,{user:{id:"u",fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(url.pathname==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   if(url.pathname==="/api/orders/assignees")json.executors=[{userId:"w",fullName:"Ольга"}];
+   if(url.pathname==="/api/orders"&&q.has("scheduledFrom")){
+    const start=Number(q.get("scheduledFrom"))+9*3600;
+    const base={scheduledAt:start,status:"assigned",assignedTo:"w",executorName:"Ольга",customerName:"Скрытое имя",customerPhone:"+79001112233",priceAmount:82491,notes:"Внутреннее",durationMinutes:60};
+    json.orders=[
+     {...base,id:"a",address:"Лесная, 1; корпус 2"},
+     {...base,id:"b",scheduledAt:start+1800,address:"Длинный адрес ".repeat(9)},
+     {...base,id:"c",scheduledAt:start+5400,address:"Садовая 3"},
+     {...base,id:"d",scheduledAt:start+7200,address:"Отмена",status:"cancelled"},
+     {...base,id:"e",address:"Готово",status:"completed"},
+     {...base,id:"f",assignedTo:"x",executorName:"Антон",address:"Чужой адрес"},
+     {...base,id:"g",scheduledAt:start+86400,address:"Вторник",durationMinutes:null}
+    ];
+   }
+   return route.fulfill({json});
+  });
+  await page.goto("https://example.test");
+  await expect(page.locator("#brandTitle")).toHaveText("Demo");
+  if(await page.locator("#menuToggle").isVisible())await page.click("#menuToggle");
+  await page.click("#ordersTab");
+  await page.locator("#dispatchTools summary").click();
+  await expect(page.locator("#ordersCalendar .dispatchOverlap")).toHaveCount(2);
+  await expect(page.locator("#dispatchIcs")).toBeDisabled();
+  await page.selectOption("#weekWorker","worker:w");
+  await page.selectOption("#dispatchView","clash");
+  await expect(page.locator("#ordersCalendar .visit")).toHaveCount(2);
+  await page.selectOption("#dispatchView","duration");
+  await expect(page.locator("#ordersCalendar .visit")).toHaveCount(1);
+  await page.selectOption("#dispatchView","open");
+  await page.fill("#dispatchDate","2026-12-14");
+  await expect(page.locator("#dispatchDay")).toHaveValue("0");
+  await expect(page.locator("#ordersCalendar .visit")).toHaveCount(3);
+  await page.click("#dispatchText");
+  const field=page.locator("#dispatchMessage");
+  const text=await field.inputValue();
+  expect(text).toContain("Садовая 3");
+  expect(text).not.toMatch(/Чужой адрес|Вторник|Отмена|Готово|Скрытое имя|79001112233|82491|Внутреннее/);
+  const ready=page.waitForEvent("download",{timeout:8000});
+  await page.click("#dispatchIcs");
+  const download=await ready;
+  const file=readFileSync(await download.path(),"utf8");
+  expect(file.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+  expect(file).toContain("LOCATION:Лесная\\, 1\\; корпус 2");
+  expect(file).not.toMatch(/Чужой адрес|Вторник|Отмена|Готово|Скрытое имя|79001112233|82491|Внутреннее/);
+  expect(file.split("\r\n").every(line=>Buffer.byteLength(line)<=75)).toBe(true);
+  expect(await page.locator("#dispatchTools").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.selectOption("#dispatchDay","1");
+  await expect(field).toBeHidden();
+  await expect(field).toHaveValue("");
+  await page.selectOption("#weekWorker","");
+  await expect(page.locator("#dispatchText")).toBeDisabled();
+ });
+}
