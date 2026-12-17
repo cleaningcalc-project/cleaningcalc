@@ -1,3 +1,4 @@
+import {namePattern} from "../_lib/contact-search.js";
 import { json, getSession, sameOrigin, readJson } from "../_lib/auth.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
@@ -77,6 +78,37 @@ export async function onRequestGet({ request, env }) {
   };
   if (workFilter && !Object.hasOwn(filters,workFilter)) return json({error:"invalid_work_filter"},400);
   if (workFilter && !owners) return json({error:"inbox_unavailable"},503);
+  const decision = url.searchParams.get("decision") || "";
+  const status = url.searchParams.get("status") || "";
+  const states = {
+    active:"q.revoked_at IS NULL AND q.expires_at>unixepoch()",
+    expired:"q.revoked_at IS NULL AND q.expires_at<=unixepoch()",
+    revoked:"q.revoked_at IS NOT NULL"
+  };
+  if (status && !Object.hasOwn(states,status)) return json({error:"invalid_status"},400);
+  if (decision && !["pending","interested","changes"].includes(decision)) return json({error:"invalid_decision"},400);
+  if (decision && !responses) return json({error:"inbox_unavailable"},503);
+  const conditions=[],values=[];
+  if (status) conditions.push(states[status]);
+  if (decision==="pending") conditions.push("r.link_id IS NULL");
+  else if (decision) {conditions.push("r.decision=?");values.push(decision);}
+  let query;
+  try {query=decodeURIComponent(request.headers.get("X-Quote-Search")||"").trim();}
+  catch {return json({error:"invalid_search"},400);}
+  if(query.length>100||query.includes("\0"))return json({error:"invalid_search"},400);
+  if(query){
+    const digits=query.replace(/[+()\s.‑–-]/g,"");
+    const pattern=namePattern(query);
+    const matches=["c.client_name_snapshot GLOB ?","c.client_city_snapshot GLOB ?"];
+    values.push(pattern,pattern);
+    if(/^\d{1,15}$/.test(digits)){
+      const compact=[" ","-","(",")","+",".","\u00a0","\u202f","‑","–"].reduce(
+        (expr,ch)=>"replace("+expr+",'"+ch+"','')","c.client_phone_snapshot");
+      matches.push("instr("+compact+",?)>0");
+      values.push(/^[78]\d{10}$/.test(digits)?digits.slice(1):digits);
+    }
+    conditions.push("("+matches.join(" OR ")+")");
+  }
   const track = !!responses?.hasReads;
   if (inbox === "unread" && !track) return json({error:"inbox_unavailable"},503);
   const rows = await env.DB.prepare(
@@ -105,10 +137,11 @@ export async function onRequestGet({ request, env }) {
              AND actor_m.role IN ('owner', 'administrator', 'manager')
         )
       ${workFilter ? "AND r.link_id IS NOT NULL AND "+filters[workFilter] : ""}
+      ${conditions.length?"AND "+conditions.join(" AND "):""}
       ${boundary}
       ORDER BY q.created_at DESC, q.id DESC
       LIMIT 101`
-  ).bind(...(owners ? [user.id] : []),...(track ? [user.id] : []),companyId, user.id, ...(workFilter==="mine"?[user.id]:[]), ...args).all();
+  ).bind(...(owners ? [user.id] : []),...(track ? [user.id] : []),companyId, user.id, ...(workFilter==="mine"?[user.id]:[]), ...values,...args).all();
   const results = rows.results || [];
   const links = results.slice(0, 100);
   if (results.length <= 100) return json({ links });
