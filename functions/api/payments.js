@@ -35,6 +35,8 @@ export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   const companyId = url.searchParams.get("companyId") || "";
   const orderId = url.searchParams.get("orderId") || "";
+  const priorityOrderId = url.searchParams.get("priorityOrderId") || "";
+  if (priorityOrderId && !validId(priorityOrderId)) return json({ error: "invalid_order_id" }, 400);
   if (orderId && !validId(orderId)) return json({ error: "invalid_order_id" }, 400);
   if (!validId(companyId)) return json({ error: "company_id_required" }, 400);
   const user = await getSession(request, env.DB);
@@ -99,8 +101,8 @@ export async function onRequestGet({ request, env }) {
         AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
       GROUP BY o.company_id, o.id
      HAVING balanceAmount > 0
-      ORDER BY o.created_at DESC LIMIT 100`
-  ).bind(companyId, auth.user.id).all();
+      ORDER BY (o.id = ?) DESC, o.created_at DESC, o.id LIMIT 100`
+  ).bind(companyId, auth.user.id, priorityOrderId).all();
   const employeeReport = await env.DB.prepare(
     `SELECT u.full_name AS employeeName, u.email AS employeeEmail,
             SUM(p.amount) AS receivedAmount, COUNT(*) AS paymentCount
