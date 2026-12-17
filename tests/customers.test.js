@@ -66,7 +66,9 @@ test("customer directory is limited to the selected company and supports search"
   });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).customers[0].id, "customer-1");
-  assert.deepEqual(db.calls[0].values, [COMPANY, USER.id, "Test", "%Test%", "%Test%", "%Test%", 50]);
+  const pattern = "*[tT][eE][sS][tT]*";
+  assert.deepEqual(db.calls[0].values, [COMPANY, USER.id, "Test", pattern, pattern, pattern, 50]);
+  assert.match(db.calls[0].sql, /c\.name GLOB \?/);
   assert.match(db.calls[0].sql, /c\.company_id = \?/);
   assert.match(db.calls[0].sql, /actor_m\.is_active = 1/);
 });
