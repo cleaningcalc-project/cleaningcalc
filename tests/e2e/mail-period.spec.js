@@ -38,3 +38,38 @@ test("Owner controls lead mail and exports trial reminders without payment",asyn
  await page.goto("https://example.test/?page=customers&companyId=a");
  await expect(page.locator("#customers")).toBeVisible();
 });
+test("Lead phone search normalizes Russian numbers, resets and fits narrow screens",async({page})=>{
+ const filters=[];
+ await page.route("**/*",route=>{
+  const req=route.request(),url=new URL(req.url()),path=url.pathname;
+  if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+  let json={ok:true,orders:[],calculations:[],customers:[],executors:[],members:[],invitations:[]};
+  if(path==="/api/auth/me")json={user:{id:"u"},companies:[{companyId:"a",role:"owner",companyName:"Demo"}]};
+  if(path==="/api/settings")json={company:{name:"Demo"},settings:{rates:{regular:90,general:160,after:220},extras:{windows:350}}};
+  if(path==="/api/leads"){
+   if(!url.searchParams.has("summary"))filters.push([req.headers()["x-lead-phone"]||"",url.search]);
+   json={enabled:true,pending:1,latest:1,leads:[{id:1,name:"Тест",phone:"+79001234567",amount:4500,
+    createdAt:1797500000,details:{type:"regular",area:50,rooms:1,baths:1,extraKeys:[]}}]};
+  }
+  return route.fulfill({json});
+ });
+ await page.goto("https://example.test/?page=customers&companyId=a");
+ await expect(page.locator("#leadRows .record")).toBeVisible();
+ for(const width of [320,375,390,768,1280]){
+  await page.setViewportSize({width,height:844});
+  expect(await page.locator("#leadInbox").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ }
+ await page.setViewportSize({width:390,height:844});
+ for(const value of ["+7 (900) 123-45-67","8 900 123 45 67"]){
+  const count=filters.length;
+  await page.fill("#leadPhone",value);
+  await page.click("#leadSearch [type=submit]");
+  await expect.poll(()=>filters.length).toBeGreaterThan(count);
+  await expect(page.locator("#leadRows .record")).toBeVisible();
+  expect(filters.at(-1)[0]).toBe("9001234567");
+  expect(filters.at(-1)[1]).not.toContain("9001234567");
+ }
+ await page.click("#leadSearch [type=reset]");
+ await expect.poll(()=>filters.at(-1)[0]).toBe("");
+ await expect(page.locator("#leadPhone")).toHaveValue("");
+});
