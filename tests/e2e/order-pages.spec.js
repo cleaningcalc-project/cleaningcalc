@@ -259,6 +259,10 @@ for(const width of [320,390,1440]){
    if(req.method()!=="GET")writes++;
    const json={ok:true};
    if(url.pathname==="/api/auth/me")Object.assign(json,{user:{id:"u",fullName:"Tester"},companies:[{companyId:"company",role:"manager",companyName:"Demo"}]});
+   if(url.pathname==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},
+    extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
    if(url.pathname==="/api/customers")json.customers=[{id:"exact",name:"Анна"},{id:"another",name:"Анна"}];
    if(url.pathname==="/api/payments"){
     const match=q.get("reportCustomer")==="exact";
