@@ -89,12 +89,14 @@ async function inbox({request,env},write){
  }
  const before=Number(params.get("before")||Number.MAX_SAFE_INTEGER);
  if(!int(before,1,Number.MAX_SAFE_INTEGER))return invalid();
+ const phone=request.headers.get("X-Lead-Phone")||"";
+ if(phone&&!/^\d{3,15}$/.test(phone))return invalid();
  const filter=params.get("handled")==="1"?"IS NOT NULL":"IS NULL";
  const {results}=await db.prepare(`SELECT id,contact_name AS name,phone,details,amount,created_at AS createdAt,
  (SELECT o.id FROM orders o WHERE o.company_id=calculator_leads.company_id
   AND o.idempotency_key='calculator-lead:'||calculator_leads.id) AS orderId
- FROM calculator_leads WHERE company_id=? AND id<? AND handled_at ${filter} AND ${permitted}
- ORDER BY id DESC LIMIT 21`).bind(id,before,user.id).all();
+ FROM calculator_leads WHERE company_id=? AND id<? AND handled_at ${filter} AND instr(phone,?)>0 AND ${permitted}
+ ORDER BY id DESC LIMIT 21`).bind(id,before,phone,user.id).all();
  return json({enabled:true,leads:results.slice(0,20).map(r=>({...r,details:JSON.parse(r.details)})),
   next:results.length>20?results[19].id:null});
 }
