@@ -779,7 +779,8 @@ test("order balances page through tied dates and isolate unpaid orders", async t
     INSERT INTO order_payments VALUES('a','company-1','o000',100),('b','company-1','o001',100),('c','company-1','o002',40);
     INSERT INTO order_payment_reversals VALUES('r','company-1','b');
   `);
-  const add=sql.prepare("INSERT INTO orders VALUES(?,'company-1','new',100,10,1,NULL)");
+  sql.exec("ALTER TABLE orders ADD COLUMN address TEXT");
+  const add=sql.prepare("INSERT INTO orders VALUES(?,'company-1','new',100,10,1,NULL,'Озёрная 5')");
   for(let i=0;i<105;i++)add.run("o"+String(i).padStart(3,"0"));
   const db=makeDb(),prepare=db.prepare;
   db.prepare=query=>query.includes("AS executorName")?
@@ -788,6 +789,19 @@ test("order balances page through tied dates and isolate unpaid orders", async t
   const first=await (await get("")).json();
   assert.equal(first.orderReport.length,100);
   assert.equal(first.nextReportCursor,"10:o005");
+  assert.deepEqual(first.reportTotals,{count:104,balance:10360});
+  sql.exec(`INSERT INTO customers VALUES(1,'company-1','Семён');
+    INSERT INTO users VALUES('owner-1','Дарья');
+    UPDATE orders SET assigned_to='owner-1' WHERE id='o002'`);
+  async function search(text){
+    const req=request("/api/payments?companyId=company-1&reportOnly=1&onlyDue=1");
+    req.headers.set("X-Report-Search",encodeURIComponent(text));
+    return onRequestGet({request:req,env:{DB:db}});
+  }
+  for(const term of ['озерная','СЕМЕН'])assert.deepEqual((await (await search(term)).json()).reportTotals,first.reportTotals);
+  assert.deepEqual((await (await search('дарья')).json()).reportTotals,{count:1,balance:60});
+  assert.deepEqual((await (await search('*')).json()).reportTotals,{count:0,balance:0});
+  assert.equal((await search("а".repeat(101))).status,400);
   const rest=await (await get("&reportCursor="+first.nextReportCursor)).json();
   assert.equal(rest.nextReportCursor,null);
   assert.deepEqual(rest.orderReport.map(o=>[o.orderId,o.balanceAmount]),[["o004",100],["o003",100],["o002",60],["o001",100]]);
