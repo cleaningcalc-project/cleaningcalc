@@ -14,6 +14,33 @@ export async function onRequestGet({ request, env }) {
   ).bind(companyId, user.id).first();
   if (!member || !MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
 
+  const responseFor = url.searchParams.get("responseFor");
+  if (responseFor !== null) {
+    if (!/^[\w-]{1,128}$/.test(responseFor)) return json({error:"invalid_link"},400);
+    const row = await env.DB.prepare(
+      `SELECT q.id AS linkId,r.decision,c.id,c.customer_id AS customerId,c.cleaning_type AS type,
+              c.area,c.rooms,c.bathrooms AS baths,c.windows_count AS windowsCount,c.details_json AS details,
+              c.total_amount AS total,c.created_at AS createdAt,c.client_name_snapshot AS client,
+              c.client_phone_snapshot AS phone,c.client_city_snapshot AS city
+         FROM public_quote_links q
+         JOIN quote_responses r ON r.link_id=q.id
+         JOIN calculations c ON c.company_id=q.company_id AND c.id=q.calculation_id
+        WHERE q.company_id=? AND q.id=? AND q.revoked_at IS NULL AND q.expires_at>unixepoch()
+          AND EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id=q.company_id
+            AND m.user_id=? AND m.is_active=1 AND m.role IN ('owner','administrator','manager'))`
+    ).bind(companyId,responseFor,user.id).first();
+    if (!row) return json({error:"response_unavailable"},404);
+    const {details,...estimate} = row;
+    if (row.decision === "changes") {
+      try {
+        const items = JSON.parse(details).extras;
+        if (!Array.isArray(items)) throw Error();
+        estimate.extraKeys = items.map(item=>item.key);
+      } catch { return json({error:"invalid_saved_extras"},409); }
+    }
+    return json({estimate});
+  }
+
   const cursor = url.searchParams.get("cursor");
   const position = cursor === null ? null : /^(\d{1,12}):([a-zA-Z0-9_-]{1,128})$/.exec(cursor);
   if (cursor !== null && !position) return json({ error: "invalid_cursor" }, 400);
