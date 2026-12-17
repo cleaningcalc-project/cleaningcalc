@@ -1,4 +1,4 @@
-import { json, getSession } from "../_lib/auth.js";
+import { json, getSession, sameOrigin, readJson } from "../_lib/auth.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 
@@ -14,6 +14,19 @@ export async function onRequestGet({ request, env }) {
   ).bind(companyId, user.id).first();
   if (!member || !MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
 
+  const inbox = url.searchParams.get("inbox");
+  if (inbox === "summary") {
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS unread FROM public_quote_links q
+         JOIN quote_responses r ON r.link_id=q.id
+         JOIN calculations c ON c.company_id=q.company_id AND c.id=q.calculation_id
+        WHERE q.company_id=? AND EXISTS (SELECT 1 FROM company_memberships m
+          WHERE m.company_id=q.company_id AND m.user_id=? AND m.is_active=1
+            AND m.role IN ('owner','administrator','manager'))
+          AND NOT EXISTS (SELECT 1 FROM quote_response_reads seen WHERE seen.link_id=q.id AND seen.user_id=?)`
+    ).bind(companyId,user.id,user.id).first();
+    return json({unread:row.unread});
+  }
   const responseFor = url.searchParams.get("responseFor");
   if (responseFor !== null) {
     if (!/^[\w-]{1,128}$/.test(responseFor)) return json({error:"invalid_link"},400);
@@ -47,17 +60,22 @@ export async function onRequestGet({ request, env }) {
   const boundary = position ? "AND (q.created_at, q.id) < (?, ?)" : "";
   const args = position ? [Number(position[1]), position[2]] : [];
 
-  const responses = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_responses'").first();
+  const responses = await env.DB.prepare("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_response_reads') AS hasReads FROM sqlite_master WHERE type='table' AND name='quote_responses'").first();
+  const track = !!responses?.hasReads;
+  if (inbox === "unread" && !track) return json({error:"inbox_unavailable"},503);
   const rows = await env.DB.prepare(
     `SELECT q.id, q.calculation_id AS calculationId, q.created_at AS createdAt,
             q.expires_at AS expiresAt, q.revoked_at AS revokedAt,
             ${responses ? "r.decision AS decision, r.responded_at AS respondedAt," : ""}
+            ${track ? "(r.link_id IS NOT NULL AND seen.link_id IS NULL) AS unread," : ""}
             c.total_amount AS totalAmount, c.client_name_snapshot AS clientName,
             c.client_phone_snapshot AS clientPhone, c.client_city_snapshot AS clientCity
        FROM public_quote_links q
        JOIN calculations c ON c.id = q.calculation_id AND c.company_id = q.company_id
        ${responses ? "LEFT JOIN quote_responses r ON r.link_id = q.id" : ""}
+       ${track ? "LEFT JOIN quote_response_reads seen ON seen.link_id=q.id AND seen.user_id=?" : ""}
       WHERE q.company_id = ?
+        ${inbox === "unread" ? "AND r.link_id IS NOT NULL AND seen.link_id IS NULL" : ""}
         AND EXISTS (
           SELECT 1 FROM company_memberships actor_m
            WHERE actor_m.company_id = q.company_id AND actor_m.user_id = ?
@@ -67,10 +85,33 @@ export async function onRequestGet({ request, env }) {
       ${boundary}
       ORDER BY q.created_at DESC, q.id DESC
       LIMIT 101`
-  ).bind(companyId, user.id, ...args).all();
+  ).bind(...(track ? [user.id] : []),companyId, user.id, ...args).all();
   const results = rows.results || [];
   const links = results.slice(0, 100);
   if (results.length <= 100) return json({ links });
   const last = links[links.length - 1];
   return json({ links, nextCursor: `${last.createdAt}:${last.id}` });
+}
+
+export async function onRequestPatch({request,env}) {
+  if (!sameOrigin(request)) return json({error:"invalid_origin"},403);
+  if (!env.DB) return json({error:"service_unavailable"},503);
+  const user = await getSession(request,env.DB);
+  if (!user) return json({error:"unauthorized"},401);
+  const body = await readJson(request);
+  if (typeof body?.companyId !== "string" || !body.companyId || body.companyId.length>64 ||
+      typeof body.linkId !== "string" || !/^[\w-]{1,128}$/.test(body.linkId) ||
+      typeof body.read !== "boolean") return json({error:"invalid_request"},400);
+  const allowed = `SELECT r.link_id FROM quote_responses r
+    JOIN public_quote_links q ON q.id=r.link_id
+    JOIN company_memberships m ON m.company_id=q.company_id
+    WHERE q.company_id=? AND r.link_id=? AND m.user_id=? AND m.is_active=1
+      AND m.role IN ('owner','administrator','manager')`;
+  const sql = body.read
+    ? `INSERT INTO quote_response_reads(user_id,link_id)
+        SELECT ?,link_id FROM (${allowed}) WHERE 1
+        ON CONFLICT(user_id,link_id) DO UPDATE SET read_at=read_at RETURNING link_id`
+    : `DELETE FROM quote_response_reads WHERE user_id=? AND link_id IN (${allowed}) RETURNING link_id`;
+  const row=await env.DB.prepare(sql).bind(user.id,body.companyId,body.linkId,user.id).first();
+  return row ? json({ok:true}) : json({error:"response_unavailable"},404);
 }
