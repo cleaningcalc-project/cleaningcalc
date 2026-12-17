@@ -39,7 +39,7 @@ test("Owner controls lead mail and exports trial reminders without payment",asyn
  await expect(page.locator("#customers")).toBeVisible();
 });
 test("Lead name and phone search normalizes Russian numbers, resets and fits narrow screens",async({page})=>{
- const filters=[],submitted=[];
+ const filters=[],submitted=[],shares=[];
  let duration=60;
  await page.route("**/*",route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname;
@@ -63,6 +63,10 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
    if(body.repeatOrderId==="new")json=body.repeatAction==="preview"?
     {preview:{totalAmount:6000,baseAmount:5400,extrasAmount:600,adjustmentAmount:0}}:
     body.expectedTotal===6000?{calculation:{id:"repriced",customerId:"a",totalAmount:6000}}:{};
+  }
+  if(path==="/api/quotes/share"){
+   shares.push(req.postDataJSON());
+   json={url:"/quote.html?t=sample"+shares.length,expiresAt:1900000000};
   }
   if(path==="/api/orders"&&req.method()==="POST"){
    submitted.push(req.postDataJSON());json={ok:true,order:{id:"repeat"}};
@@ -156,10 +160,29 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
  await page.click("#compareRepeat");
  await expect(page.locator("#repeatComparison")).toContainText("дороже на");
  await expect(page.locator("#orderSourceNote")).toContainText("Цена по прежней смете");
+ expect(shares).toHaveLength(0);
+ await page.click("#repeatShare");
+ await expect(page.locator("#quoteMessage")).toHaveValue(/5\s*000/);
+ expect(shares).toEqual([{companyId:"a",calculationId:"saved"}]);
+ await page.click("#quoteClose");
  await page.click("#applyRepeat");
  await expect(page.locator("#orderSourceNote")).toContainText("Новая смета");
  await expect(page.locator("#orderAddress")).toHaveValue("Новый адрес");
  expect(submitted).toHaveLength(0);
+ await page.click("#menuToggle");
+ await page.click("#customersTab");
+ await first.getByRole("button",{name:"Заказы",exact:true}).click();
+ await history.getByText("Повторить заказ").click();
+ await expect(page.locator("#orderSourceNote")).toContainText("Новая смета");
+ await expect(page.locator("#orderAddress")).toHaveValue("Новый адрес");
+ await expect(page.locator("#repeatShare")).toHaveText(/6\s*000/);
+ await page.click("#repeatShare");
+ await expect(page.locator("#quoteAddress")).toHaveValue(/quote.html\?t=sample2/);
+ await expect(page.locator("#quoteMessage")).toHaveValue(/6\s*000/);
+ await expect(page.locator("#quoteMessage")).not.toHaveValue(/Новый адрес|Не копировать|5\s*000/);
+ expect(shares[1]).toEqual({companyId:"a",calculationId:"repriced"});
+ expect(submitted).toHaveLength(0);
+ await page.click("#quoteClose");
  await page.click("#createOrder");
  await expect(page.locator("#orderCreateStatus")).toHaveText("Повторный заказ создан.");
  expect(submitted).toHaveLength(1);
