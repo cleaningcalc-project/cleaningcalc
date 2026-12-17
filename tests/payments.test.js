@@ -805,6 +805,16 @@ test("order balances page through tied dates and isolate unpaid orders", async t
   const rest=await (await get("&reportCursor="+first.nextReportCursor)).json();
   assert.equal(rest.nextReportCursor,null);
   assert.deepEqual(rest.orderReport.map(o=>[o.orderId,o.balanceAmount]),[["o004",100],["o003",100],["o002",60],["o001",100]]);
+  sql.exec(`UPDATE orders SET status='completed', customer_id='exact' WHERE id IN ('o001','o002','o000');
+    INSERT INTO customers VALUES('exact','company-1','Семён');`);
+  const scoped=async suffix=>(await onRequestGet({request:request("/api/payments?companyId=company-1&reportOnly=1"+suffix),env:{DB:db}})).json();
+  assert.deepEqual((await scoped("&reportCustomer=exact&reportStatus=completed")).reportTotals,{count:3,balance:160});
+  assert.deepEqual((await scoped("&reportPayment=partial&reportCustomer=exact")).reportTotals,{count:1,balance:60});
+  assert.deepEqual((await scoped("&reportStatus=completed&reportPayment=unpaid")).reportTotals,{count:1,balance:100});
+  assert.deepEqual((await scoped("&reportPayment=paid")).reportTotals,{count:1,balance:0});
+  assert.equal((await scoped("&reportCustomer=missing")).orderReport.length,0);
+  assert.equal((await get("&reportStatus=invalid")).status,400);
+  assert.equal((await get("&reportPayment=bad")).status,400);
   assert.equal((await get("&reportCursor=bad")).status,400);
   assert.equal((await get("",makeDb({role:"executor"}))).status,403);
 });
