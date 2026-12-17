@@ -903,6 +903,7 @@ button:disabled,.btn:disabled{
 #leadRows .linkedOrder .record{margin:0;padding:12px;background:#f5f8fd}
 #leadRows .linkedOrder .record>div{min-width:0!important;max-width:100%}
 #leadRows .linkedOrder :is(input,select,button,label){min-width:0;max-width:100%!important}
+#leadState{overflow-wrap:anywhere}
 #leadRows a{color:#185bb3;font-weight:700}
 @media(max-width:600px){
  #leadSearch{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1144,9 +1145,9 @@ button:disabled,.btn:disabled{
 <section id="leadInbox" hidden>
 <h2>Заявки из калькулятора</h2>
 <p class="sub">Здесь появляются запросы на обратный звонок. Откройте расчёт, чтобы подготовить заказ.</p>
-<label for="leadPhone">Поиск по телефону</label>
+<label for="leadPhone">Поиск по имени или телефону</label>
 <form id="leadSearch" role="search">
-<input id="leadPhone" type="tel" autocomplete="off" maxlength="32" placeholder="От 3 цифр номера">
+<input id="leadPhone" type="search" enterkeyhint="search" autocomplete="off" maxlength="60" placeholder="Имя или от 3 цифр">
 <button class="btn primary" type="submit">Найти</button>
 <button class="btn ghost" type="reset">Сбросить</button>
 </form>
@@ -3534,7 +3535,7 @@ async function checkLeads(){
   const result=await readCloudState('/api/leads?companyId='+encodeURIComponent(company)+'&summary=1');
   if(version!==alertVersion||user!==currentUser||company!==currentCompanyId||!canPrepareReminders())return;
   leadCount=result.enabled&&Number.isInteger(result.pending)?result.pending:0;
-  if(!leadDigits&&result.latest>latestLead&&$('customers').classList.contains('active')&&!$('handledLeads').checked&&
+  if(!leadDigits&&!leadName&&result.latest>latestLead&&$('customers').classList.contains('active')&&!$('handledLeads').checked&&
     !$('leadRows').querySelector('[data-lead-id="'+result.latest+'"]')){
    $('leadState').textContent='Поступила новая заявка. Обновите список.';
   }
@@ -3545,21 +3546,28 @@ async function checkLeads(){
 $('goToLeads').onclick=()=>{$('handledLeads').checked=false;showPage('customers');};
 setInterval(checkLeads,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkLeads();});
-let leadVersion=0,leadNext=null,leadDigits='';
-$('leadPhone').oninput=()=>$('leadPhone').setCustomValidity('');
+let leadVersion=0,leadNext=null,leadDigits='',leadName='';
+$('leadPhone').oninput=()=>{
+ $('leadPhone').setCustomValidity('');
+ if(!$('leadPhone').value&&(leadName||leadDigits)){
+  leadName=leadDigits='';loadLeads();
+ }
+};
 $('leadSearch').onsubmit=event=>{
  event.preventDefault();
- const field=$('leadPhone'),digits=field.value.replace(/[+()\s-]/g,'');
- if(field.value.trim()&&!/^\d{3,15}$/.test(digits)){
-  field.setCustomValidity('Введите от 3 до 15 цифр номера.');
+ const field=$('leadPhone'),query=field.value.trim(),digits=query.replace(/[+()\s-]/g,'');
+ const byName=/\p{L}/u.test(query);
+ if(query&&!byName&&!/^\d{3,15}$/.test(digits)){
+  field.setCustomValidity('Введите имя или от 3 до 15 цифр номера.');
   field.reportValidity();return;
  }
- leadDigits=/^[78]\d{10}$/.test(digits)?digits.slice(1):digits;
+ leadName=byName?query:'';
+ leadDigits=byName?'':/^[78]\d{10}$/.test(digits)?digits.slice(1):digits;
  loadLeads();
 };
 $('leadSearch').onreset=()=>{
  $('leadPhone').setCustomValidity('');
- leadDigits='';loadLeads();
+ leadDigits=leadName='';loadLeads();
 };
 function addLinkedOrder(item,row,actions){
  const company=currentCompanyId,user=currentUser;
@@ -3613,7 +3621,8 @@ async function loadLeads(more=false){
  $('moreLeads').hidden=true;state.textContent='Загружаем заявки…';
  const url='/api/leads?companyId='+encodeURIComponent(company);
  try{
-  const result=await readCloudState(url+'&handled='+Number(handled)+(more?'&before='+leadNext:''),leadDigits?{'X-Lead-Phone':leadDigits}:{});
+  const headers=leadName?{'X-Lead-Name':encodeURIComponent(leadName)}:leadDigits?{'X-Lead-Phone':leadDigits}:{};
+  const result=await readCloudState(url+'&handled='+Number(handled)+(more?'&before='+leadNext:''),headers);
   if(!current())return;
   $('leadInbox').hidden=!result.enabled;
   if(!result.enabled)return;
@@ -3669,7 +3678,10 @@ async function loadLeads(more=false){
   }
   if(!more)checkLeads();
   leadNext=result.next;$('moreLeads').hidden=!leadNext;
-  state.textContent=leadDigits?'По номеру …'+leadDigits.slice(-3)+' показано заявок: '+list.children.length:list.children.length?'Показано заявок: '+list.children.length:handled?'Обработанных заявок нет.':'Новых заявок пока нет.';
+  const count=list.children.length;
+  const filter=leadName?'По имени «'+leadName+'»':leadDigits?'По номеру …'+leadDigits.slice(-3):'';
+  if(filter)state.textContent=filter+(count?' показано заявок: '+count:' заявок не найдено.');
+  else state.textContent=count?'Показано заявок: '+count:handled?'Обработанных заявок нет.':'Новых заявок пока нет.';
  }catch{
   if(current()){
    $('leadInbox').hidden=false;state.textContent='Не удалось загрузить заявки. Повторите попытку.';
@@ -3681,7 +3693,7 @@ $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name){
 if(name!=='customers'){
- leadVersion++;leadDigits='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
+ leadVersion++;leadDigits=leadName='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
  $('leadRows').replaceChildren();$('leadState').textContent='';$('leadInbox').hidden=true;
 }
 if(name!=='orders'&&activeVisit)closeVisit(false);

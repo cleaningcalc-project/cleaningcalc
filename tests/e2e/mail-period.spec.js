@@ -38,7 +38,7 @@ test("Owner controls lead mail and exports trial reminders without payment",asyn
  await page.goto("https://example.test/?page=customers&companyId=a");
  await expect(page.locator("#customers")).toBeVisible();
 });
-test("Lead phone search normalizes Russian numbers, resets and fits narrow screens",async({page})=>{
+test("Lead name and phone search normalizes Russian numbers, resets and fits narrow screens",async({page})=>{
  const filters=[];
  let duration=60;
  await page.route("**/*",route=>{
@@ -56,7 +56,7 @@ test("Lead phone search normalizes Russian numbers, resets and fits narrow scree
     balanceAmount:3500,paidAmount:1000,paymentStatus:"partial",durationMinutes:duration}]};
   }
   if(path==="/api/leads"){
-   if(!url.searchParams.has("summary"))filters.push([req.headers()["x-lead-phone"]||"",url.search]);
+   if(!url.searchParams.has("summary"))filters.push([req.headers()["x-lead-phone"]||"",url.search,req.headers()["x-lead-name"]||""]);
    json={enabled:true,pending:1,latest:1,leads:[{id:1,orderId:url.searchParams.get("handled")==="1"?"linked":null,name:"Тест",phone:"+79001234567",amount:4500,
     createdAt:1797500000,details:{type:"regular",area:50,rooms:1,baths:1,extraKeys:[]}}]};
   }
@@ -94,4 +94,14 @@ test("Lead phone search normalizes Russian numbers, resets and fits narrow scree
  await page.click("#leadSearch [type=reset]");
  await expect.poll(()=>filters.at(-1)[0]).toBe("");
  await expect(page.locator("#leadPhone")).toHaveValue("");
+ await page.fill("#leadPhone","ТеСт");
+ await page.press("#leadPhone","Enter");
+ await expect(page.locator("#leadState")).toContainText("По имени «ТеСт»");
+ expect(filters.at(-1)[2]).toBe(encodeURIComponent("ТеСт"));
+ expect(filters.at(-1)[1]).not.toContain(encodeURIComponent("ТеСт"));
+ await page.uncheck("#handledLeads");
+ await expect(page.locator("#leadState")).toContainText("По имени «ТеСт»");
+ expect(filters.at(-1)[2]).toBe(encodeURIComponent("ТеСт"));
+ await page.click("#leadSearch [type=reset]");
+ await expect.poll(()=>filters.at(-1)[2]).toBe("");
 });

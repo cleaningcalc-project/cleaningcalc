@@ -8,6 +8,17 @@ const permitted = `EXISTS (SELECT 1 FROM company_memberships m WHERE m.user_id=?
 const int=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 const invalid=()=>json({error:"invalid_lead"},400);
 const changed=()=>json({error:"refresh_estimate"},409);
+// SQLite NOCASE folds ASCII only. Bind a literal substring pattern with explicit letter pairs.
+function namePattern(name){
+ let pattern="*";
+ for(const ch of name){
+  if(/[её]/iu.test(ch))pattern+="[еЕёЁ]";
+  else if(/[а-яa-z]/iu.test(ch))pattern+="["+ch.toLowerCase()+ch.toUpperCase()+"]";
+  else if("*?[".includes(ch))pattern+="["+ch+"]";
+  else pattern+=ch;
+ }
+ return pattern+"*";
+}
 const services=["windows","fridge","oven","balcony","ironing","supplies"];
 
 export async function onRequestPost({request,env,waitUntil}){
@@ -91,12 +102,17 @@ async function inbox({request,env},write){
  if(!int(before,1,Number.MAX_SAFE_INTEGER))return invalid();
  const phone=request.headers.get("X-Lead-Phone")||"";
  if(phone&&!/^\d{3,15}$/.test(phone))return invalid();
+ const encoded=request.headers.get("X-Lead-Name")||"";
+ if(encoded.length>720)return invalid();
+ let name;
+ try{name=decodeURIComponent(encoded).trim();}catch{return invalid();}
+ if(encoded&&(phone||!name||name.length>60||/[\x00-\x1f\x7f]/.test(name)))return invalid();
  const filter=params.get("handled")==="1"?"IS NOT NULL":"IS NULL";
  const {results}=await db.prepare(`SELECT id,contact_name AS name,phone,details,amount,created_at AS createdAt,
  (SELECT o.id FROM orders o WHERE o.company_id=calculator_leads.company_id
   AND o.idempotency_key='calculator-lead:'||calculator_leads.id) AS orderId
- FROM calculator_leads WHERE company_id=? AND id<? AND handled_at ${filter} AND instr(phone,?)>0 AND ${permitted}
- ORDER BY id DESC LIMIT 21`).bind(id,before,phone,user.id).all();
+ FROM calculator_leads WHERE company_id=? AND id<? AND handled_at ${filter} AND ${name?"contact_name GLOB ?":"instr(phone,?)>0"} AND ${permitted}
+ ORDER BY id DESC LIMIT 21`).bind(id,before,name?namePattern(name):phone,user.id).all();
  return json({enabled:true,leads:results.slice(0,20).map(r=>({...r,details:JSON.parse(r.details)})),
   next:results.length>20?results[19].id:null});
 }

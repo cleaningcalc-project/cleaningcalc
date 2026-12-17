@@ -76,9 +76,9 @@ test('Public calculator uses live prices, respects ownership and supports revoca
   const request=new Request(origin+"/api/leads",{method:"POST",headers:{origin,"X-Calculator-Key":linkKey},body:JSON.stringify(data)});
   return leads.onRequestPost({request,env});
  }
- function inbox(params="",body,phone=""){
+ function inbox(params="",body,phone="",name=""){
   const request=new Request(origin+"/api/leads?companyId=a"+params,{method:body?"PATCH":"GET",
-   headers:{origin,cookie:"__Host-ck_session=u","X-Lead-Phone":phone},body:body?JSON.stringify(body):undefined});
+   headers:{origin,cookie:"__Host-ck_session=u","X-Lead-Phone":phone,"X-Lead-Name":name},body:body?JSON.stringify(body):undefined});
   return (body?leads.onRequestPatch:leads.onRequestGet)({request,env});
  }
  assert.equal((await submit()).status,404);
@@ -129,10 +129,27 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  assert.equal((await search("999")).leads.length,0);
  assert.equal((await search("000","&before="+list[0].id)).leads.length,0);
  for(const bad of ["00","12%","1234567890123456"])assert.equal((await inbox("",null,bad)).status,400);
+ const byName=async(name,params="")=>(await inbox(params,null,"",encodeURIComponent(name))).json();
+ assert.equal((await byName("тЕС")).leads.length,1);
+ for(const literal of ["*","?","[","%","_"])assert.equal((await byName(literal)).leads.length,0);
+ for(const bad of ["%zz","%00","x".repeat(61)])assert.equal((await inbox("",null,"",bad)).status,400);
+ assert.equal((await inbox("",null,"123","name")).status,400);
+ db.exec("SAVEPOINT names");
+ const addName=db.prepare("INSERT INTO calculator_leads(company_id,request_id,contact_name,phone,details,amount) VALUES('a',?,?, '79000000000','{}',1)");
+ for(let i=0;i<45;i++)addName.run("name"+i,i%2?"Алёна [VIP]":"Иван");
+ const first=await byName("АЛЕНА [vip]");
+ assert.equal(first.leads.length,20);
+ const second=await byName("алёна","&before="+first.next);
+ assert.equal(second.leads.length,2);
+ assert.equal(new Set([...first.leads,...second.leads].map(row=>row.id)).size,22);
+ assert.equal(second.next,null);
+ db.exec("ROLLBACK TO names; RELEASE names");
  const update={id:list[0].id,handled:true};
  assert.equal((await inbox("",update)).status,200);
  assert.equal((await inbox("",update)).status,409);
  assert.equal((await (await inbox()).json()).leads.length,0);
+ assert.equal((await byName("тест")).leads.length,0);
+ assert.equal((await byName("тест","&handled=1")).leads.length,1);
  assert.equal((await search("000","&handled=1")).leads.length,1);
  assert.equal((await (await inbox("&handled=1")).json()).leads.length,1);
  const order=(actor='u')=>createOrder({env,request:new Request(origin+'/api/orders',{
