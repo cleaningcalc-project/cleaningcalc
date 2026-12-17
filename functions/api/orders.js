@@ -266,6 +266,12 @@ export async function onRequestPost({ request, env }) {
   const id = crypto.randomUUID();
   const priceAmount = lead?lead.amount:Number(calculation.total_amount || 0);
 
+  const series = body.seriesVisit === true;
+  if (series && (lead || !customerId || !scheduledAt || !durationMinutes)) {
+    return json({error:"invalid_series_visit"},400);
+  }
+  if (series && body.expectedAmount !== priceAmount) return json({error:"series_price_changed"},409);
+
   // Idempotent retries must return the original result even if the subscription
   // has since reached its quota or expired. This read is tenant-scoped and the
   // payload comparison below prevents a key from being reused for another order.
@@ -288,6 +294,15 @@ export async function onRequestPost({ request, env }) {
     return json({ error: entitlement.reason, ...(entitlement.limit === undefined ? {} : { limit: entitlement.limit }) }, status);
   }
   const checkDuplicate = body.checkActiveOrder === true;
+  // Check again in the INSERT, since another manager may have scheduled the same slot.
+  const slotGuard = series ? `AND NOT EXISTS (
+    SELECT 1 FROM orders slot WHERE slot.company_id = ? AND slot.customer_id = ?
+      AND slot.status != 'cancelled' AND slot.scheduled_at IS NOT NULL
+      AND slot.scheduled_at < ? AND slot.scheduled_at + COALESCE(slot.duration_minutes, 1) * 60 > ?
+  ) AND EXISTS (SELECT 1 FROM calculations priced WHERE priced.company_id = ?
+    AND priced.id = ? AND priced.total_amount = ?)` : "";
+  const slotBindings = series ? [companyId, customerId, scheduledAt + durationMinutes * 60,
+    scheduledAt, companyId, calculationId, priceAmount] : [];
   const duplicateGuard = checkDuplicate ? `AND NOT EXISTS (
     SELECT 1 FROM orders previous WHERE previous.company_id = ?
       AND previous.calculation_id = ? AND previous.status IN ('new','assigned','in_progress')
@@ -337,8 +352,9 @@ export async function onRequestPost({ request, env }) {
            WHERE customer_row.company_id = ? AND customer_row.id = ?
         ))
        ${duplicateGuard}
+       ${slotGuard}
        ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, durationMinutes, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : [])),
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, durationMinutes, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : []), ...slotBindings),
     event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
     env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
       .bind(companyId, idempotencyKey, auth.user.id),
@@ -355,6 +371,7 @@ export async function onRequestPost({ request, env }) {
         ...(latestEntitlement.limit === undefined ? {} : { limit: latestEntitlement.limit }) }, status);
     }
     if (lead)return json({error:"lead_unavailable"},409);
+    if (series)return json({error:"series_slot_unavailable"},409);
     if (checkDuplicate) {
       const active = await env.DB.prepare(
         `SELECT o.status FROM orders o WHERE o.company_id = ? AND o.calculation_id = ?
