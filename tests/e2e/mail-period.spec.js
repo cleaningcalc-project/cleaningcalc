@@ -39,7 +39,7 @@ test("Owner controls lead mail and exports trial reminders without payment",asyn
  await expect(page.locator("#customers")).toBeVisible();
 });
 test("Lead name and phone search normalizes Russian numbers, resets and fits narrow screens",async({page})=>{
- const filters=[];
+ const filters=[],submitted=[];
  let duration=60;
  await page.route("**/*",route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname;
@@ -54,8 +54,12 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
   if(path==="/api/orders"&&url.searchParams.get("customerId")==="a"){
    const older=url.searchParams.get("cursor")==="customer:200:a";
    json={orders:[{id:older?"old":"new",customerId:"a",createdAt:older?100:200,status:"completed",
-    address:older?"Второй адрес":"Первый адрес",priceAmount:5000,paidAmount:4000,balanceAmount:1000}],
+    calculationId:"saved",repeatType:"general",repeatArea:50,repeatTotal:5000,customerName:"Алёна А",
+    durationMinutes:120,scheduledAt:1800000000,notes:"Не копировать",address:older?"Второй адрес":"Первый адрес",priceAmount:5000,paidAmount:4000,balanceAmount:1000}],
     nextCursor:older?null:"customer:200:a"};
+  }
+  if(path==="/api/orders"&&req.method()==="POST"){
+   submitted.push(req.postDataJSON());json={ok:true,order:{id:"repeat"}};
   }
   if(path==="/api/orders"&&req.method()==="PATCH"){
    const patch=req.postDataJSON();
@@ -133,4 +137,20 @@ test("Lead name and phone search normalizes Russian numbers, resets and fits nar
  await expect(page.locator("#customerSearch")).toHaveValue("алена");
  await page.fill("#customerSearch","нет совпадений");
  await expect(page.locator("#customerList")).toContainText("Клиенты не найдены");
+ await page.fill("#customerSearch","алена");
+ await first.getByRole("button",{name:"Заказы",exact:true}).click();
+ await history.getByText("Повторить заказ").click();
+ await expect(page.locator("#orderSourceNote")).toContainText("Цена по прежней смете");
+ await expect(page.locator("#orderAddress")).toHaveValue("Первый адрес");
+ await expect(page.locator("#orderDuration")).toHaveValue("120");
+ await expect(page.locator("#orderScheduledAt")).toHaveValue("");
+ await expect(page.locator("#orderNotes")).toHaveValue("");
+ expect(submitted).toHaveLength(0);
+ await page.fill("#orderAddress","Новый адрес");
+ await page.click("#createOrder");
+ await expect(page.locator("#orderCreateStatus")).toHaveText("Повторный заказ создан.");
+ expect(submitted).toHaveLength(1);
+ expect(submitted[0]).toMatchObject({customerId:"a",calculationId:"saved",durationMinutes:120,
+  scheduledAt:null,notes:"",address:"Новый адрес",checkActiveOrder:true});
+ expect(submitted[0]).not.toHaveProperty("paidAmount");
 });
