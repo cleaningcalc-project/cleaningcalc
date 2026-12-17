@@ -822,12 +822,12 @@ button:disabled,.btn:disabled{
 #teamDispatch{margin:12px 0;padding:14px;border:1px solid #c9d9f4;background:#f5f8ff;border-radius:14px;color:#183d74}
 #teamDispatch summary{cursor:pointer;font-weight:700;line-height:1.55}
 #teamBadge{font-size:13px;color:#24496e}
-#teamDispatch :is(.teamFilters,#teamRoster){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:12px 0}
+#teamDispatch :is(.teamFilters,#dispatchRoster){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:12px 0}
 #teamDispatch label{display:grid;gap:6px;min-width:0;font-size:14px;font-weight:700}
 #teamDispatch :is(button,select){box-sizing:border-box;min-width:0;max-width:100%;margin:0;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 #teamDispatch select{width:100%;background:white;color:#183d74;border:1px solid #b1c8e6;border-radius:11px;padding:10px;font-size:16px}
-#teamRoster button{display:grid;gap:4px;text-align:left;background:white;color:#173c73;border:1px solid #c4d8f6;padding:10px;border-radius:11px;cursor:pointer}
-#teamRoster button[aria-pressed=true]{border-color:#2260c9;background:#e6efff;box-shadow:inset 0 0 0 1px #2260c9}
+#dispatchRoster button{display:grid;gap:4px;text-align:left;background:white;color:#173c73;border:1px solid #c4d8f6;padding:10px;border-radius:11px;cursor:pointer}
+#dispatchRoster button[aria-pressed=true]{border-color:#2260c9;background:#e6efff;box-shadow:inset 0 0 0 1px #2260c9}
 #teamDispatch :is(small,.sub){color:#365479;font-size:14px;line-height:1.5}
 #teamSummary{font-size:14px;font-weight:700;margin:10px 0}
 #teamQueue{display:grid;gap:8px}
@@ -1278,7 +1278,7 @@ button:disabled,.btn:disabled{
 <details id="teamDispatch" hidden>
  <summary>Распределение выездов <span id="teamBadge"></span></summary>
  <p class="sub" id="teamPeriod"></p>
- <div id="teamRoster" aria-label="Загрузка сотрудников"></div>
+ <div id="dispatchRoster" aria-label="Загрузка сотрудников"></div>
  <div class="teamFilters">
   <label>Запас на дорогу<select id="teamTravel">
    <option value="0">Без запаса</option><option value="15">15 минут</option><option value="30">30 минут</option><option value="45">45 минут</option><option value="60">1 час</option><option value="90">1 ч 30 мин</option>
@@ -2176,7 +2176,7 @@ async function loadOrderWeek(){
  const requestId=++weekRequest;
  const weekUser=currentUser;
  $('teamDispatch').hidden=true;
- $('teamQueue').replaceChildren();$('teamRoster').replaceChildren();
+ $('teamQueue').replaceChildren();$('dispatchRoster').replaceChildren();
  $('teamTravel').onchange=$('teamIssue').onchange=null;
  clearDispatchTools();
  $('dispatchDate').value='';
@@ -2185,7 +2185,8 @@ async function loadOrderWeek(){
  const scope=JSON.stringify([currentCompanyId,currentRole]);
  const picker=$('weekWorker');
  if(picker.dataset.scope!==scope){picker.replaceChildren();picker.dataset.scope=scope;$('dispatchView').value='all';$('teamTravel').value='0';$('teamIssue').value='all';}
- picker.hidden=true;
+ picker.hidden=!['owner','administrator','manager'].includes(currentRole);
+ picker.disabled=true;
  picker.onchange=null;
  $('dispatchDay').disabled=true;
  $('dispatchDay').onchange=null;
@@ -3145,7 +3146,7 @@ function dispatchTravelGaps(orders,minimum){
  return gaps;
 }
 function renderDispatchTeam(orders,conflicts,picker,selected,valid){
- const root=$('teamDispatch'),roster=$('teamRoster'),queue=$('teamQueue');
+ const root=$('teamDispatch'),roster=$('dispatchRoster'),queue=$('teamQueue');
  root.hidden=false;
  const day=orders.filter(o=>dispatchActive(o)&&(!selected||localDayKey(new Date(o.scheduledAt*1000))===selected.key));
  const groups=new Map();
@@ -3257,6 +3258,7 @@ function showWeekWorkload(orders,picker,requestId,scope){
   picker.value=previous;
   if(picker.selectedIndex<0)picker.selectedIndex=0;
   picker.hidden=false;
+  picker.disabled=false;
  }
  function refresh(){
   if(requestId!==weekRequest||scope!==JSON.stringify([currentCompanyId,currentRole]))return;
