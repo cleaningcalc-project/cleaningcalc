@@ -1248,6 +1248,10 @@ button:disabled,.btn:disabled{
 <div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск по всем заказам</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
 <div id="orderFilters">
 <label>Статус заказа<select id="orderFilterStatus" aria-label="Статус заказа"><option value="">Все статусы</option></select></label>
+<label id="orderPaymentField" hidden>Оплата<select id="orderPaymentFilter">
+<option value="">Любая оплата</option><option value="outstanding">Есть остаток</option>
+<option value="unpaid">Без оплаты</option><option value="partial">Частичная оплата</option><option value="paid">Полная оплата</option>
+</select></label>
 <label id="orderWorkerField" hidden>Исполнитель<select id="orderWorkerFilter"><option value="">Все исполнители</option><option value="none">Без исполнителя</option></select></label>
 <label>Дата выезда<select id="orderPeriod"><option value="">Все даты</option><option value="today">Сегодня</option><option value="tomorrow">Завтра</option><option value="week">Эта неделя</option><option value="custom">Выбрать период</option><option value="none">Без даты</option></select></label>
 <label hidden id="fromField">С даты<input id="orderFrom" type="date" min="1970-01-01" max="2099-12-31"></label>
@@ -2031,9 +2035,11 @@ async function loadCloudExecutors(){
  const picker=$('orderWorkerFilter'),field=$('orderWorkerField');
  const scope=JSON.stringify([currentCompanyId,currentUser?.id,currentRole]);
  if(picker.dataset.scope!==scope){
+  $('orderPaymentFilter').value='';
   picker.dataset.scope=scope;picker.options.length=2;picker.value='';
  }
  field.hidden=!['owner','administrator','manager'].includes(currentRole);
+ $('orderPaymentField').hidden=field.hidden;
  if(field.hidden){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  if(requestId!==executorLoadRequest)return;
@@ -2097,6 +2103,8 @@ async function loadOrderWeek(){
 let orderSearchTimer,orderListFilters='';
 function orderDateAndWorker(){
  const params=new URLSearchParams(),period=$('orderPeriod').value;
+ const payment=$('orderPaymentField').hidden?'':$('orderPaymentFilter').value;
+ if(payment)params.set('payment',payment);
  const worker=$('orderWorkerField').hidden?'':$('orderWorkerFilter').value;
  if(worker==='none')params.set('unassigned','1');
  else if(worker.startsWith('id:'))params.set('workerId',worker.slice(3));
@@ -2617,11 +2625,11 @@ $('orderFilterStatus').addEventListener('change',()=>refreshOrderSearch());
 function syncOrderPeriod(){
  $('fromField').hidden=$('toField').hidden=$('orderPeriod').value!=='custom';
 }
-for(const id of ['orderPeriod','orderFrom','orderTo','orderWorkerFilter']){
+for(const id of ['orderPeriod','orderFrom','orderTo','orderWorkerFilter','orderPaymentFilter']){
  $(id).addEventListener('change',()=>{syncOrderPeriod();refreshOrderSearch();});
 }
 $('resetOrderFilters').addEventListener('click',()=>{
- $('orderFrom').value=$('orderTo').value=$('orderPeriod').value=$('orderWorkerFilter').value='';
+ $('orderFrom').value=$('orderTo').value=$('orderPeriod').value=$('orderWorkerFilter').value=$('orderPaymentFilter').value='';
  syncOrderPeriod();
  $('orderSearch').value='';$('orderFilterStatus').value='';refreshOrderSearch();
 });
