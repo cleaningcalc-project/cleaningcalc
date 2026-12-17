@@ -677,3 +677,31 @@ for (const reverse of [false, true]) {
     });
   }
 }
+
+test("payment pages keep equal timestamps in stable order and retain order scope", async () => {
+  const db = makeDb();
+  const prepare = db.prepare;
+  db.prepare = sql => {
+    const stmt = prepare(sql);
+    if (sql.includes("AS reversalReason")) stmt.all = async () => ({
+      results: Array.from({length:101}, (_, i) => ({id:"pay-"+(999-i), paidAt:1800000000}))
+    });
+    return stmt;
+  };
+  const path = "/api/payments?companyId=company-1&orderId=order-1";
+  const first = await (await onRequestGet({request:request(path),env:{DB:db}})).json();
+  assert.equal(first.payments.length,100);
+  assert.equal(first.nextPaymentCursor,"1800000000:pay-900");
+  const next = makeDb();
+  const page = await (await onRequestGet({request:request(path+"&paymentCursor="+first.nextPaymentCursor),env:{DB:next}})).json();
+  assert.equal(page.nextPaymentCursor,null);
+  assert.equal(page.summary,undefined);
+  const query = next.calls.find(x=>x.sql.includes("AS reversalReason"));
+  assert.match(query.sql,/ORDER BY p.paid_at DESC, p.id DESC LIMIT 101/);
+  assert.deepEqual(query.values.slice(0,4),[COMPANY,"order-1","order-1",1]);
+  assert.deepEqual(query.values.slice(-3),[USER.id,1800000000,"pay-900"]);
+  for(const [role,cursor,status] of [["manager","bad",400],["executor",first.nextPaymentCursor,403]]){
+    const res=await onRequestGet({request:request(path+"&paymentCursor="+cursor),env:{DB:makeDb({role})}});
+    assert.equal(res.status,status);
+  }
+});
