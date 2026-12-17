@@ -1285,9 +1285,11 @@ button:disabled,.btn:disabled{
 <div class="card" id="quoteLinksCard">
 <h2>Ссылки на сметы</h2>
 <p class="sub">Управляйте ссылками, отправленными клиентам. При необходимости доступ можно отозвать.</p>
+<button class="btn secondary" type="button" id="refreshQuoteReplies">Обновить ответы</button>
 <div id="quoteFilters" hidden>
 <label>Поиск по клиенту<input id="quoteSearch" type="search" autocomplete="off" placeholder="Имя, телефон, город"></label>
 <label>Статус ссылки<select id="quoteStatus"><option value="">Все статусы</option><option>Действует</option><option>Срок истёк</option><option>Отозвана</option></select></label>
+<label>Ответ по ссылке<select id="quoteDecision"><option value="">Все ответы</option><option value="interested">Стоимость подходит</option><option value="changes">Нужны изменения</option><option value="pending">Без ответа</option></select></label>
 <button type="button" id="quoteReset">Сбросить</button>
 </div>
 <div role="status" id="quoteCount"></div>
@@ -1437,7 +1439,12 @@ calc();
 }
 
 let quoteLinksRequest=0;
+$('refreshQuoteReplies').onclick=async()=>{
+ const button=$('refreshQuoteReplies');button.disabled=true;
+ try{await loadCloudQuoteLinks();}catch{toast('Не удалось обновить ответы.');}finally{button.disabled=false;}
+};
 function setupQuoteFilters(entries,hasMore){
+ const decision=$('quoteDecision');
  const search=$('quoteSearch'),status=$('quoteStatus');
  const normalize=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е');
  function filter(){
@@ -1448,7 +1455,7 @@ function setupQuoteFilters(entries,hasMore){
    const {row,link,state}=entry;
    const match=!query||[link.clientName,link.clientCity].some(value=>normalize(value).includes(query))||
     (digits&&String(link.clientPhone||'').replace(/\D/g,'').includes(digits));
-   row.hidden=!match||!!(status.value&&status.value!==state);
+   row.hidden=!match||!!(status.value&&status.value!==state)||!!(decision.value&&decision.value!==(link.decision||'pending'));
    if(!row.hidden)count++;
   }
   const scope=hasMore?' · Поиск среди загруженных ссылок':'';
@@ -1456,7 +1463,8 @@ function setupQuoteFilters(entries,hasMore){
  }
  search.oninput=filter;
  status.onchange=filter;
- $('quoteReset').onclick=()=>{search.value='';status.value='';filter();search.focus();};
+ decision.onchange=filter;
+ $('quoteReset').onclick=()=>{decision.value='';search.value='';status.value='';filter();search.focus();};
  $('quoteFilters').hidden=false;
  filter();
 }
@@ -1508,6 +1516,13 @@ async function loadCloudQuoteLinks(){
    const status=link.revokedAt?'Отозвана':(Number(link.expiresAt)<=Math.floor(Date.now()/1000)?'Срок истёк':'Действует');
    meta.textContent=[link.clientCity,rub(link.totalAmount),'Создана '+new Date(link.createdAt*1000).toLocaleString('ru-RU'),'До '+new Date(link.expiresAt*1000).toLocaleString('ru-RU'),status].filter(Boolean).join(' · ');
    details.append(title,meta);row.append(details);
+   if(link.decision){
+    const reply=document.createElement('p');
+    reply.style.cssText='color:#164d98;font-weight:700;margin:8px 0 0;overflow-wrap:anywhere';
+    reply.textContent='Ответ по ссылке: '+(link.decision==='interested'?'Стоимость подходит':'Нужны изменения')+
+     ' · '+new Date(link.respondedAt*1000).toLocaleString('ru-RU');
+    details.append(reply);
+   }
    if(!link.revokedAt&&Number(link.expiresAt)>Math.floor(Date.now()/1000)){
     const revoke=document.createElement('button');revoke.type='button';revoke.className='btn ghost';revoke.textContent='Отозвать ссылку';
     revoke.addEventListener('click',async()=>{
