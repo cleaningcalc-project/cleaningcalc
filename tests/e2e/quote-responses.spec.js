@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 test('Mobile customer response is explicit and appears under the matching quote filter',async({page})=>{
  await page.setViewportSize({width:375,height:820});
- const token='x'.repeat(43),posts=[];
+ const token='x'.repeat(43),posts=[],orders=[];
  await page.route('**/*',route=>{
   const req=route.request(),path=new URL(req.url()).pathname;
   if(req.resourceType()==='document')return route.fulfill({contentType:'text/html; charset=utf-8',
@@ -14,8 +14,13 @@ test('Mobile customer response is explicit and appears under the matching quote 
   }
   if(path==='/api/auth/me')json={user:{id:'u'},companies:[{companyId:'a',role:'owner',companyName:'Demo'}]};
   if(path==='/api/settings')json={company:{name:'Demo'},settings:{rates:{regular:90,general:160,after:220},extras:{windows:350}}};
-  if(path==='/api/quotes')json={links:['Anna','Olga'].map((clientName,i)=>({clientName,id:String(i),createdAt:100,
-   expiresAt:4000000000,totalAmount:4500,...(!i?{decision:posts[0].decision,respondedAt:200}:{})}))};
+  if(path==='/api/quotes')json={links:['Anna','Olga','Иван'].map((clientName,i)=>({clientName,id:String(i),calculationId:'calc'+i,createdAt:100,
+   expiresAt:4000000000,totalAmount:4500,...(i===1?{}:{decision:i===2?'interested':posts[0].decision,respondedAt:200})}))};
+  const id=new URL(req.url()).searchParams.get('responseFor');
+  if(path==='/api/quotes'&&id)json={estimate:{linkId:id,id:'calc'+id,customerId:'client'+id,
+   client:id==='2'?'Иван':'Anna',decision:id==='2'?'interested':'changes',type:'regular',area:63,
+   rooms:3,baths:2,windowsCount:2,extraKeys:['windows'],total:4500,createdAt:100}};
+  if(path==='/api/orders'&&req.method()==='POST')orders.push(req.postDataJSON());
   return route.fulfill({json});
  });
  await page.goto('https://example.test/quote.html?t='+token);
@@ -37,5 +42,22 @@ test('Mobile customer response is explicit and appears under the matching quote 
  await page.selectOption('#quoteDecision','pending');
  await expect(page.locator('#quoteLinksList .record:visible')).toContainText('Olga');
  await page.click('#quoteReset');
- await expect(page.locator('#quoteLinksList .record:visible')).toHaveCount(2);
+ await expect(page.locator('#quoteLinksList .record:visible')).toHaveCount(3);
+ const links=page.locator('#quoteLinksList');
+ await expect(links.getByText('Подготовить заказ')).toHaveCount(1);
+ await expect(links.getByText('Изменить расчёт')).toHaveCount(1);
+ page.once('dialog',dialog=>dialog.accept());
+ await links.getByText('Изменить расчёт').click();
+ await expect(page.locator('#area')).toHaveValue('63');
+ await expect(page.locator('#windowsCount')).toHaveValue('2');
+ await expect(page.locator('#client')).toHaveValue('Anna');
+ await page.click('#menuToggle');
+ await page.click('[data-page=history]');
+ await links.getByText('Подготовить заказ').click();
+ await expect(page.locator('#orderCustomerLabel')).toContainText('Иван');
+ await expect(page.locator('#orderSourceNote')).toContainText(/4\s*500/);
+ expect(orders).toHaveLength(0);
+ await page.click('#createOrder');
+ await expect.poll(()=>orders.length).toBe(1);
+ expect(orders[0]).toMatchObject({calculationId:'calc2',customerId:'client2',checkActiveOrder:true});
 });
