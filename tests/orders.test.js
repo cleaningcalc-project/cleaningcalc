@@ -744,3 +744,18 @@ test("order patch state read rechecks active membership and current role", async
   assert.match(stateRead.sql, /actor_m\.role = \?/);
   assert.deepEqual(stateRead.values, ["order-1", COMPANY, USER.id, "manager"]);
 });
+
+test("payment filters reject executor probes and unknown values", async () => {
+  for (const [role, payment, expected] of [
+    ["executor", "outstanding", 403], ["executor", "paid", 403],
+    ["manager", "unknown", 400], ["manager", "", 400],
+  ]) {
+    const db = makeDb({ role });
+    const response = await listOrders({
+      request: request("/api/orders?companyId=company-1&payment=" + payment),
+      env: { DB: db },
+    });
+    assert.equal(response.status, expected);
+    assert.ok(!db.calls.some(call => call.sql.includes("FROM orders o")));
+  }
+});

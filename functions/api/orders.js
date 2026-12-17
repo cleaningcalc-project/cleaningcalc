@@ -7,6 +7,9 @@ import {prepareLead,leadPrefix} from "./_lib/lead-order.js";
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
 const ROLES = new Set([...MANAGERS, "executor"]);
 const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancelled"]);
+const PAYMENT_STATUS = `CASE WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
+                 WHEN COALESCE(pay.paidAmount, 0) > 0 THEN 'partial'
+                 ELSE 'unpaid' END`;
 const MAX_ADDRESS = 240;
 const MAX_NOTES = 2000;
 const MAX_SCHEDULE_TIMESTAMP = 4102444800;
@@ -101,6 +104,17 @@ export async function onRequestGet({ request, env }) {
     scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
     queryValues.push(start, end);
   }
+  const payment = url.searchParams.get("payment");
+  if (payment !== null) {
+    if (executor) return json({ error: "forbidden" }, 403);
+    if (payment === "outstanding") {
+      scheduleFilter += " AND o.status <> 'cancelled' AND COALESCE(pay.paidAmount, 0) < o.price_amount";
+    } else {
+      if (!["paid", "partial", "unpaid"].includes(payment)) return json({ error: "invalid_payment_filter" }, 400);
+      scheduleFilter += ` AND (${PAYMENT_STATUS}) = ?`;
+      queryValues.push(payment);
+    }
+  }
   const worker = url.searchParams.get("workerId");
   const unassigned = url.searchParams.get("unassigned");
   const unscheduled = url.searchParams.get("unscheduled");
@@ -177,9 +191,7 @@ export async function onRequestGet({ request, env }) {
             CASE WHEN ? = 1 THEN NULL ELSE COALESCE(pay.paidAmount, 0) END AS paidAmount,
             CASE WHEN ? = 1 THEN NULL ELSE MAX(0, o.price_amount - COALESCE(pay.paidAmount, 0)) END AS balanceAmount,
             CASE WHEN ? = 1 THEN NULL
-                 WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
-                 WHEN COALESCE(pay.paidAmount, 0) > 0 THEN 'partial'
-                 ELSE 'unpaid' END AS paymentStatus
+                 ELSE ${PAYMENT_STATUS} END AS paymentStatus
        FROM orders o
        ${customerId !== null ? "LEFT JOIN calculations estimate ON estimate.company_id = o.company_id AND estimate.customer_id = o.customer_id AND estimate.id = o.calculation_id" : ""}
        LEFT JOIN (

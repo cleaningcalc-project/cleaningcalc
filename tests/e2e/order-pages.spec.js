@@ -23,7 +23,9 @@ for(const width of [320,390,1440]){
     const q=new URL(req.url()).searchParams;
     const query=decodeURIComponent(req.headers()["x-order-search"]||"");
     if(query)searches.push({query,url:req.url(),status:q.get("status")});
-    if(q.get("unassigned")==="1"&&q.get("unscheduled")==="1"){
+    if(q.get("payment")==="outstanding"&&q.get("workerId")==="worker"&&q.has("scheduledFrom")&&query==="антон"&&q.get("status")==="new"){
+     json.orders=[{...record,id:"due",customerName:"Антон",address:"Остаток по заказу",paidAmount:2000,balanceAmount:6000,paymentStatus:"partial"}];
+    }else if(q.get("unassigned")==="1"&&q.get("unscheduled")==="1"){
      json.orders=[{...record,customerName:"Свободный заказ"}];
     }else if(q.get("workerId")==="worker"&&q.has("scheduledFrom")){
      json.orders=[{...record,customerName:"Антон",address:"Выбранный период"}];
@@ -101,8 +103,11 @@ for(const width of [320,390,1440]){
   expect(period.get("workerId")).toBe("worker");
   expect(period.get("status")).toBe("new");
   expect(Number(period.get("scheduledTo"))-Number(period.get("scheduledFrom"))).toBe(172800);
+  await page.selectOption("#orderPaymentFilter","outstanding");
+  await expect(page.locator("#ordersList")).toContainText("Остаток по заказу");
   expect(await page.locator("#orderFilters").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await page.click("#resetOrderFilters");
+  await expect(page.locator("#orderPaymentFilter")).toHaveValue("");
   await page.selectOption("#orderPeriod","none");
   await page.selectOption("#orderWorkerFilter","none");
   await expect(page.locator("#ordersList")).toContainText("Свободный заказ");
@@ -124,6 +129,7 @@ test("Executor calendar exposes no pricing or assignment controls",async({page})
  });
  await page.goto("https://example.test");
  await expect(page.locator("#ordersCalendar")).toContainText("Клиент");
+ await expect(page.locator("#orderPaymentField")).toBeHidden();
  await expect(page.locator("#orderWorkerField")).toBeHidden();
  await page.locator("#ordersCalendar .visit").click();
  const panel=page.locator("#visitPanel");
