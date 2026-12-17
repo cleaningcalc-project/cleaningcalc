@@ -759,3 +759,36 @@ test("payment filters reject executor probes and unknown values", async () => {
     assert.ok(!db.calls.some(call => call.sql.includes("FROM orders o")));
   }
 });
+
+test("repeat series rejects missing duration, changed price and simultaneous customer bookings",async t=>{
+ const {DatabaseSync}=await import("node:sqlite");
+ const sql=new DatabaseSync(":memory:");t.after(()=>sql.close());
+ const body={companyId:COMPANY,customerId:"customer-1",calculationId:"calc-1",seriesVisit:true,expectedAmount:12500,
+  durationMinutes:60,scheduledAt:1900000000,idempotencyKey:"series-request-123456",address:"СПб"};
+ const db=makeDb({customer:{id:body.customerId},calculation:{id:"calc-1",customer_id:body.customerId,total_amount:12500}});
+ const post=overrides=>createOrder({request:request("/api/orders","POST",{...body,...overrides}),env:{DB:db}});
+ assert.equal((await post({durationMinutes:null})).status,400);
+ assert.equal((await (await post({expectedAmount:5})).json()).error,"series_price_changed");
+ assert.equal(db.batches.length,0);
+ assert.equal((await (await post({})).json()).error,"series_slot_unavailable");
+ const stmt=db.batches[0][0];
+ sql.exec(`
+ CREATE TABLE orders(id,company_id,customer_id,calculation_id,created_by,status,scheduled_at,address,notes,price_amount,idempotency_key,duration_minutes,created_at);
+ CREATE UNIQUE INDEX uq ON orders(company_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
+ CREATE TABLE company_subscriptions(company_id,plan_id,status,trial_ends_at,current_period_ends_at,cancel_at_period_end,current_period_started_at,trial_started_at);
+ CREATE TABLE subscription_plans(id,is_active,max_orders_per_period);
+ CREATE TABLE company_memberships(company_id,user_id,is_active,role);
+ CREATE TABLE calculations(company_id,id,customer_id,total_amount);
+ CREATE TABLE customers(company_id,id);
+ INSERT INTO customers VALUES('company-1','customer-1');
+ INSERT INTO calculations VALUES('company-1','calc-1','customer-1',12500);
+ INSERT INTO company_memberships VALUES('company-1','user-1',1,'manager');
+ INSERT INTO orders(company_id,customer_id,status,scheduled_at,duration_minutes)
+ VALUES('company-1','customer-1','assigned',1899998200,60),('other','customer-1','new',1900000000,60);
+ `);
+ const insert=()=>sql.prepare(stmt.sql).run(...stmt.boundValues()).changes;
+ assert.equal(insert(),0);
+ sql.exec("UPDATE orders SET status='cancelled' WHERE company_id='company-1'");
+ assert.equal(insert(),1);
+ assert.equal(insert(),0);
+});
