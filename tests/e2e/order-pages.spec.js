@@ -20,7 +20,11 @@ for(const width of [320,390,1440]){
     extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
    }});
    if(path==="/api/orders/assignees")json.executors=[{userId:"worker",fullName:"Дарья"}];
-   if(path==="/api/payments"&&req.method()==="POST")writes++;
+   if(path==="/api/payments"&&req.method()==="POST"){
+    writes++;
+    const {orderId,amount,paymentMethod}=req.postDataJSON();
+    return route.fulfill({json:{ok:true,payment:{id:"test-payment",orderId,amount,paymentMethod}}});
+   }
    if(path==="/api/payments"&&new URL(req.url()).searchParams.get("priorityOrderId")==="due"){
     json.balances=[{orderId:"other",customerName:"Антон",balanceAmount:6000},{orderId:"due",customerName:"Антон",balanceAmount:4500}];
    }
@@ -28,8 +32,10 @@ for(const width of [320,390,1440]){
     const q=new URL(req.url()).searchParams;
     const query=decodeURIComponent(req.headers()["x-order-search"]||"");
     if(query)searches.push({query,url:req.url(),status:q.get("status")});
-    if(q.get("payment")==="outstanding"&&q.get("workerId")==="worker"&&q.has("scheduledFrom")&&query==="антон"&&q.get("status")==="new"){
-     json.orders=[{...record,id:"due",customerName:"Антон",address:"Остаток по заказу",paidAmount:2000,balanceAmount:6000,paymentStatus:"partial"}];
+    if(q.get("orderId")==="due"){
+     json.orders=[{...record,id:"due",customerName:"Антон",balanceAmount:2900}];
+    }else if(q.get("payment")==="outstanding"&&q.get("workerId")==="worker"&&q.has("scheduledFrom")&&query==="антон"&&q.get("status")==="new"){
+     json.orders=[{...record,id:"due",customerName:"Антон",address:"Остаток по заказу",paidAmount:writes?5100:2000,balanceAmount:writes?2900:6000,paymentStatus:"partial"}];
     }else if(q.get("unassigned")==="1"&&q.get("unscheduled")==="1"){
      json.orders=[{...record,customerName:"Свободный заказ"}];
     }else if(q.get("workerId")==="worker"&&q.has("scheduledFrom")){
@@ -120,10 +126,21 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#paymentAmount")).toHaveValue("");
   await expect(page.locator("#paymentNote")).toHaveValue("");
   expect(writes).toBe(0);
-  if(await page.locator("#menuToggle").isVisible())await page.locator("#menuToggle").click();
-  await page.locator("#ordersTab").click();
+  await page.click("#paymentBack");
+  await expect(page.locator("#orderReceipt")).toBeHidden();
+  await page.locator("#ordersList").getByRole("button",{name:"К оплате",exact:true}).click();
+  await expect(page.locator("#paymentOrder")).toHaveValue("due");
+  await page.fill("#paymentAmount","1500");
+  await page.click("#recordPayment");
+  await expect(page.locator("#paymentStatus")).toContainText("Оплата записана");
+  await page.click("#paymentBack");
+  await expect(page.locator("#orderReceipt")).toContainText(/Антон.*Остаток 2\s?900/);
+  expect(writes).toBe(1);
+  await expect(page.locator("#orderPaymentFilter")).toHaveValue("outstanding");
+  await expect(search).toHaveValue("антон");
   await expect(page.locator("#ordersList")).toContainText("Остаток по заказу");
   await page.click("#resetOrderFilters");
+  await expect(page.locator("#orderReceipt")).toBeHidden();
   await expect(page.locator("#orderPaymentFilter")).toHaveValue("");
   await page.selectOption("#orderPeriod","none");
   await page.selectOption("#orderWorkerFilter","none");
