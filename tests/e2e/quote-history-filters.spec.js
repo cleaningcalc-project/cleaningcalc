@@ -12,6 +12,7 @@ for(const width of [320,390,1440]){
   }));
   await page.setViewportSize({width,height:820});
   let attempts=0;
+  const searches=[];
   await page.route("**/*",route=>{
    const req=route.request(), path=new URL(req.url()).pathname;
    if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
@@ -23,8 +24,14 @@ for(const width of [320,390,1440]){
    }});
    if(path==="/api/calculations")json.calculation={id:"calc"};
    if(path==="/api/quotes"){
-    const cursor=new URL(req.url()).searchParams.get("cursor");
-    if(cursor===null){json.links=links;json.nextCursor="1000:abc";}
+    const params=new URL(req.url()).searchParams,cursor=params.get("cursor");
+    const query=decodeURIComponent(req.headers()["x-quote-search"]||"");
+    searches.push({query,status:params.get("status"),url:req.url()});
+    if(query==="Ирина"&&cursor===null){
+     json.links=[{...links[0],id:"old",clientName:"Ирина",revokedAt:null}];
+     json.nextCursor="1000:abc";
+    }
+    else if(cursor===null){json.links=links;json.nextCursor="1000:abc";}
     else if(cursor==="1000:abc"){
      if(++attempts===1)return route.fulfill({status:503,json:{error:"temporary"}});
      json.links=[{...links[0],id:"older",clientName:"Ирина",revokedAt:null}];
@@ -40,7 +47,7 @@ for(const width of [320,390,1440]){
   const search=page.locator("#quoteSearch"),status=page.locator("#quoteStatus");
   const rows=page.locator("#quoteLinksList .record:visible");
   await expect(rows).toHaveCount(3);
-  for(const query of ["семен","999 123","СЕРТОЛОВО"]){
+  for(const query of ["семен","999 123","8 (999) 123-45-67","СЕРТОЛОВО"]){
    await search.fill(query);
    await expect(rows).toHaveCount(1);
    await expect(rows).toContainText("Семён");
@@ -60,17 +67,25 @@ for(const width of [320,390,1440]){
   await expect(rows.getByRole("button")).toHaveCount(0);
   await status.selectOption("Действует");
   await search.fill("Ирина");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Ирина");
   const more=page.locator("#quoteMore");
   await more.click();
   await expect(page.locator("#quoteMoreNotice")).toContainText("повторно");
-  await expect(page.locator("#quoteLinksList .record")).toHaveCount(3);
+  await expect(page.locator("#quoteLinksList .record")).toHaveCount(1);
   await more.click();
-  await expect(rows).toHaveCount(1);
-  await expect(rows).toContainText("Ирина");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("Ирина");
+  const requests=searches.filter(item=>item.query==="Ирина");
+  expect(requests).toHaveLength(3);
+  for(const item of requests){
+   expect(item.status).toBe("active");
+   expect(item.url).not.toContain(encodeURIComponent("Ирина"));
+  }
   await expect(more).toBeHidden();
   await expect(search).toHaveValue("Ирина");
   await expect(status).toHaveValue("Действует");
   await page.locator("#quoteReset").click();
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(3);
  });
 }
