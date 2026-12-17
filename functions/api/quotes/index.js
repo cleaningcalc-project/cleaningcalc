@@ -20,13 +20,16 @@ export async function onRequestGet({ request, env }) {
   const boundary = position ? "AND (q.created_at, q.id) < (?, ?)" : "";
   const args = position ? [Number(position[1]), position[2]] : [];
 
+  const responses = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_responses'").first();
   const rows = await env.DB.prepare(
     `SELECT q.id, q.calculation_id AS calculationId, q.created_at AS createdAt,
             q.expires_at AS expiresAt, q.revoked_at AS revokedAt,
+            ${responses ? "r.decision AS decision, r.responded_at AS respondedAt," : ""}
             c.total_amount AS totalAmount, c.client_name_snapshot AS clientName,
             c.client_phone_snapshot AS clientPhone, c.client_city_snapshot AS clientCity
        FROM public_quote_links q
        JOIN calculations c ON c.id = q.calculation_id AND c.company_id = q.company_id
+       ${responses ? "LEFT JOIN quote_responses r ON r.link_id = q.id" : ""}
       WHERE q.company_id = ?
         AND EXISTS (
           SELECT 1 FROM company_memberships actor_m
