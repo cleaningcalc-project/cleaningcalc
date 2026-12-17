@@ -60,7 +60,8 @@ export async function onRequestGet({ request, env }) {
   const boundary = position ? "AND (q.created_at, q.id) < (?, ?)" : "";
   const args = position ? [Number(position[1]), position[2]] : [];
 
-  const responses = await env.DB.prepare("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_response_reads') AS hasReads FROM sqlite_master WHERE type='table' AND name='quote_responses'").first();
+  const responses = await env.DB.prepare("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_response_reads') AS hasReads, EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='quote_response_owners') AS hasOwners FROM sqlite_master WHERE type='table' AND name='quote_responses'").first();
+  const owners = !!responses?.hasOwners;
   const track = !!responses?.hasReads;
   if (inbox === "unread" && !track) return json({error:"inbox_unavailable"},503);
   const rows = await env.DB.prepare(
@@ -68,12 +69,18 @@ export async function onRequestGet({ request, env }) {
             q.expires_at AS expiresAt, q.revoked_at AS revokedAt,
             ${responses ? "r.decision AS decision, r.responded_at AS respondedAt," : ""}
             ${track ? "(r.link_id IS NOT NULL AND seen.link_id IS NULL) AS unread," : ""}
+            ${owners ? `CASE WHEN work.finished=1 THEN 'done' WHEN worker.user_id IS NULL THEN 'free' ELSE 'busy' END AS workState,
+             work.revision AS workRevision, worker.user_id=? AS mine, person.full_name AS workerName,` : ""}
             c.total_amount AS totalAmount, c.client_name_snapshot AS clientName,
             c.client_phone_snapshot AS clientPhone, c.client_city_snapshot AS clientCity
        FROM public_quote_links q
        JOIN calculations c ON c.id = q.calculation_id AND c.company_id = q.company_id
        ${responses ? "LEFT JOIN quote_responses r ON r.link_id = q.id" : ""}
        ${track ? "LEFT JOIN quote_response_reads seen ON seen.link_id=q.id AND seen.user_id=?" : ""}
+       ${owners ? `LEFT JOIN quote_response_owners work ON work.link_id=q.id
+       LEFT JOIN company_memberships worker ON worker.company_id=q.company_id AND worker.user_id=work.user_id
+         AND worker.is_active=1 AND worker.role IN ('owner','administrator','manager')
+       LEFT JOIN users person ON person.id=worker.user_id` : ""}
       WHERE q.company_id = ?
         ${inbox === "unread" ? "AND r.link_id IS NOT NULL AND seen.link_id IS NULL" : ""}
         AND EXISTS (
@@ -85,7 +92,7 @@ export async function onRequestGet({ request, env }) {
       ${boundary}
       ORDER BY q.created_at DESC, q.id DESC
       LIMIT 101`
-  ).bind(...(track ? [user.id] : []),companyId, user.id, ...args).all();
+  ).bind(...(owners ? [user.id] : []),...(track ? [user.id] : []),companyId, user.id, ...args).all();
   const results = rows.results || [];
   const links = results.slice(0, 100);
   if (results.length <= 100) return json({ links });
@@ -101,12 +108,44 @@ export async function onRequestPatch({request,env}) {
   const body = await readJson(request);
   if (typeof body?.companyId !== "string" || !body.companyId || body.companyId.length>64 ||
       typeof body.linkId !== "string" || !/^[\w-]{1,128}$/.test(body.linkId) ||
-      typeof body.read !== "boolean") return json({error:"invalid_request"},400);
+      (typeof body.read !== "boolean" && !body.action)) return json({error:"invalid_request"},400);
   const allowed = `SELECT r.link_id FROM quote_responses r
     JOIN public_quote_links q ON q.id=r.link_id
     JOIN company_memberships m ON m.company_id=q.company_id
     WHERE q.company_id=? AND r.link_id=? AND m.user_id=? AND m.is_active=1
       AND m.role IN ('owner','administrator','manager')`;
+  if (body.action !== undefined) {
+    const {action,revision}=body;
+    if (body.read!==undefined || !["claim","release","finish","reopen"].includes(action) ||
+        (action!=="claim" && (typeof revision!=="string" || !/^[a-f0-9-]{36}$/.test(revision)))) {
+      return json({error:"invalid_action"},400);
+    }
+    const access=[body.companyId,body.linkId,user.id];
+    const next=crypto.randomUUID();
+    let result;
+    if (action==="claim") {
+      // Only replace an unfinished assignment when the previous worker lost access.
+      result=await env.DB.prepare(
+        `INSERT INTO quote_response_owners(link_id,user_id,revision)
+         SELECT link_id,?,? FROM (${allowed}) WHERE 1
+         ON CONFLICT(link_id) DO UPDATE SET user_id=excluded.user_id, revision=excluded.revision
+         WHERE finished=0 AND NOT EXISTS (
+           SELECT 1 FROM company_memberships prior WHERE prior.company_id=?
+            AND prior.user_id=quote_response_owners.user_id AND prior.is_active=1
+            AND prior.role IN ('owner','administrator','manager'))
+         RETURNING link_id`
+      ).bind(user.id,next,...access,body.companyId).first();
+    } else {
+      const expected=action==="reopen"?1:0;
+      const mutation=action==="release"?"DELETE FROM quote_response_owners":
+        "UPDATE quote_response_owners SET finished=?, revision=?";
+      const args=action==="release"?[]:[1-expected,next];
+      result=await env.DB.prepare(
+        `${mutation} WHERE user_id=? AND revision=? AND finished=? AND link_id IN (${allowed}) RETURNING link_id`
+      ).bind(...args,user.id,revision,expected,...access).first();
+    }
+    return result ? json({ok:true,revision:next}) : json({error:"refresh_response"},409);
+  }
   const sql = body.read
     ? `INSERT INTO quote_response_reads(user_id,link_id)
         SELECT ?,link_id FROM (${allowed}) WHERE 1
