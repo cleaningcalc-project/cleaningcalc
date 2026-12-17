@@ -228,10 +228,22 @@ test('Public calculator uses live prices, respects ownership and supports revoca
   assert.deepEqual(second.orders.map(row=>row.id),["old-b"]);
   assert.equal(second.nextCursor,undefined);
  }
+ db.exec("UPDATE orders SET scheduled_at=100 WHERE id='old-a'; UPDATE orders SET scheduled_at=200 WHERE id='old-b'");
+ const period="&scheduledFrom=100&scheduledTo=200&workerId=v&status=completed";
+ const matches=await (await findOrder("алена",period)).json();
+ assert.deepEqual(matches.orders.map(row=>row.id),["old-a"]);
+ assert.equal(matches.nextCursor,undefined);
+ assert.deepEqual((await (await findOrder("",period.replace("workerId=v","unassigned=1"))).json()).orders,[]);
+ const open=await (await findOrder("алена","&unassigned=1&unscheduled=1")).json();
+ assert.deepEqual(open.orders.map(row=>row.id),[linkedId]);
+ assert.equal((await findOrder("",period+"&unassigned=1")).status,400);
+ assert.equal((await findOrder("",period+"&unscheduled=1")).status,400);
  assert.equal((await findOrder("x".repeat(101))).status,400);
  assert.deepEqual((await (await findOrder("*")).json()).orders,[]);
  db.exec("UPDATE company_memberships SET role='executor' WHERE user_id='u'");
  assert.deepEqual((await (await findOrder("семён")).json()).orders,[]);
+ assert.equal((await findOrder("",period)).status,403);
+ assert.equal((await findOrder("","&unassigned=1")).status,403);
  db.exec("ROLLBACK TO directory_search; RELEASE directory_search");
  const repeat=(params={})=>calculateRepeat({env,request:new Request(origin+"/api/calculations",{
   method:"POST",headers:{origin,cookie:"__Host-ck_session=u"},body:JSON.stringify({companyId:"a",
