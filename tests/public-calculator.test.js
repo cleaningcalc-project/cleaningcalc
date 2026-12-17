@@ -74,9 +74,9 @@ test('Public calculator uses live prices, respects ownership and supports revoca
   const request=new Request(origin+"/api/leads",{method:"POST",headers:{origin,"X-Calculator-Key":linkKey},body:JSON.stringify(data)});
   return leads.onRequestPost({request,env});
  }
- function inbox(params="",body){
+ function inbox(params="",body,phone=""){
   const request=new Request(origin+"/api/leads?companyId=a"+params,{method:body?"PATCH":"GET",
-   headers:{origin,cookie:"__Host-ck_session=u"},body:body?JSON.stringify(body):undefined});
+   headers:{origin,cookie:"__Host-ck_session=u","X-Lead-Phone":phone},body:body?JSON.stringify(body):undefined});
   return (body?leads.onRequestPatch:leads.onRequestGet)({request,env});
  }
  assert.equal((await submit()).status,404);
@@ -122,10 +122,16 @@ test('Public calculator uses live prices, respects ownership and supports revoca
  assert.equal(list.length,1);
  assert.equal(list[0].amount,7350);
  assert.equal(list[0].phone,"+70000000000");
+ const search=async(phone,params="")=>(await inbox(params,null,phone)).json();
+ assert.equal((await search("7000")).leads.length,1);
+ assert.equal((await search("999")).leads.length,0);
+ assert.equal((await search("000","&before="+list[0].id)).leads.length,0);
+ for(const bad of ["00","12%","1234567890123456"])assert.equal((await inbox("",null,bad)).status,400);
  const update={id:list[0].id,handled:true};
  assert.equal((await inbox("",update)).status,200);
  assert.equal((await inbox("",update)).status,409);
  assert.equal((await (await inbox()).json()).leads.length,0);
+ assert.equal((await search("000","&handled=1")).leads.length,1);
  assert.equal((await (await inbox("&handled=1")).json()).leads.length,1);
  const order=(actor='u')=>createOrder({env,request:new Request(origin+'/api/orders',{
   method:'POST',headers:{origin,cookie:'__Host-ck_session='+actor},
