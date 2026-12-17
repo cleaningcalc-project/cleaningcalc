@@ -2319,7 +2319,16 @@ async function loadCloudOrders(){
 let financeBalances=[];
 let financeLoadRequest=0;
 function paymentMethodLabel(method){return ({cash:'Наличные',card:'Карта',transfer:'Перевод',other:'Другой'})[method]||method;}
-async function loadFinance(){
+function clearPaymentFields(){
+ $('paymentAmount').value='';
+ $('paymentNote').value='';
+ $('paymentMethod').value='cash';
+ $('paymentStatus').textContent='';
+}
+$('paymentOrder').addEventListener('change',clearPaymentFields);
+async function loadFinance(priorityOrderId=''){
+ const company=currentCompanyId,user=currentUser;
+ if(priorityOrderId)clearPaymentFields();
  const requestId=++financeLoadRequest;
  // Clear the previous report before requesting a new month. If the network fails,
  // old figures must not remain visible under the newly selected month.
@@ -2333,15 +2342,32 @@ async function loadFinance(){
  $('orderFinanceReport').innerHTML='<div class="empty">Загружаем задолженность по заказам...</div>';
  const month=$('financeMonth').value;
  const query='?companyId='+encodeURIComponent(currentCompanyId)+(month?'&month='+encodeURIComponent(month):'');
- const data=await apiRequest('/api/payments'+query);
+ const priority=priorityOrderId?'&priorityOrderId='+encodeURIComponent(priorityOrderId):'';
+ const data=await apiRequest('/api/payments'+query+priority);
  // Month changes and payment refreshes can overlap; only the newest report may render.
  if(requestId!==financeLoadRequest)return;
+ if(company!==currentCompanyId||user!==currentUser||currentRole==='executor')return;
  $('financeReceived').textContent=rub(data.summary?.receivedAmount||0);
  $('financeOutstanding').textContent=rub(data.outstanding?.outstandingAmount||0);
  $('financeCounts').textContent='Платежей за месяц: '+(data.summary?.paymentCount||0)+' · Заказов с остатком: '+(data.outstanding?.outstandingOrders||0);
  financeBalances=data.balances||[];
  const select=$('paymentOrder');select.innerHTML='<option value="">Выберите заказ</option>';
  financeBalances.forEach(item=>{const option=document.createElement('option');option.value=item.orderId;option.textContent=(item.customerName||'Без клиента')+' · остаток '+rub(item.balanceAmount);select.append(option);});
+ if(priorityOrderId&&$('finance').classList.contains('active')){
+  const target=financeBalances.find(item=>item.orderId===priorityOrderId);
+  if(target){
+   select.value=target.orderId;
+   const amount=$('paymentAmount');
+   amount.value=String(target.balanceAmount);
+   amount.focus({preventScroll:true});
+   amount.select();
+   $('paymentStatus').textContent='Указан весь остаток. Для частичной оплаты измените сумму.';
+  }else{
+   $('paymentStatus').textContent='У заказа нет остатка или он недоступен. Оплата не записана.';
+   select.focus({preventScroll:true});
+  }
+  select.closest('.card').scrollIntoView({block:'center',behavior:'instant'});
+ }
  const list=$('paymentsList');list.innerHTML='';
  if(!(data.payments||[]).length){list.innerHTML='<div class="empty">За этот месяц поступлений пока нет.</div>';}
  (data.payments||[]).forEach(payment=>{
@@ -2915,6 +2941,15 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
    finally{historyButton.disabled=false;historyButton.removeAttribute("aria-disabled");}
   });
   controls.append(historyButton);
+  if(['owner','administrator','manager'].includes(currentRole)&&order.status!=='cancelled'&&Number(order.balanceAmount)>0){
+   const pay=document.createElement('button');
+   pay.type='button';pay.textContent='К оплате';
+   pay.addEventListener('click',()=>{
+    if($('recordPayment').disabled){toast('Дождитесь сохранения предыдущей оплаты.');return;}
+    showPage('finance',order.id);
+   });
+   controls.append(pay);
+  }
   let scheduleChanged=()=>false, assignmentChanged=()=>false;
   function allowOrderAction(action){
    const pending=[];
@@ -4214,7 +4249,7 @@ async function loadLeads(more=false){
 }
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
-function showPage(name){
+function showPage(name,priorityOrderId=''){
 if(name!=='history'&&(unreadOnly()||$('quoteWork').value))setReplyMode(false);
 if(name!=='customers'){
  leadVersion++;leadDigits=leadName='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
@@ -4237,7 +4272,7 @@ showLeadCount();
 if(name==='customers'&&cloudMode)loadLeads();
 if(name==='customers'&&cloudMode)loadCloudCustomers($('customerSearch').value).catch(error=>toast('Ошибка загрузки клиентов: '+error.message));
 if(name==='orders'&&cloudMode)Promise.all([loadCloudExecutors(),loadCloudOrders()]).catch(error=>toast('Ошибка загрузки заказов: '+error.message));
- if(name==='finance'&&cloudMode)loadFinance().catch(error=>toast('Ошибка финансового отчёта: '+error.message));
+ if(name==='finance'&&cloudMode)loadFinance(priorityOrderId).catch(error=>toast('Ошибка финансового отчёта: '+error.message));
 if(name==='orders')syncOrderCustomer();
 window.scrollTo({top:0,behavior:'smooth'});
 }
