@@ -7,7 +7,7 @@ for(const width of [320,390,1440]){
   const origin="https://example.test";
   let retries=0;
   const searches=[];
-  let writes=0;
+  let writes=0,monthlyTries=0;
   const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
   await page.setViewportSize({width,height:820});
   await page.route("**/*",route=>{
@@ -27,6 +27,17 @@ for(const width of [320,390,1440]){
    }
    if(path==="/api/payments"&&new URL(req.url()).searchParams.get("priorityOrderId")==="due"){
     json.balances=[{orderId:"other",customerName:"Антон",balanceAmount:6000},{orderId:"due",customerName:"Антон",balanceAmount:4500}];
+   }
+   if(path==="/api/payments"&&req.method()==="GET"){
+    const q=new URL(req.url()).searchParams;
+    if(q.get("paymentCursor")==="100:abc"){
+     if(!q.has("orderId")&&!monthlyTries++)return route.fulfill({status:503,json:{error:"unavailable"}});
+     const note=q.get("orderId")==="extra"?"Ранний аванс":q.has("month")?"Ранний перевод":"Ошибка периода";
+     json.payments=[{id:"aaa",paidAt:100,amount:500,note}];
+    }else{
+     json.payments=[{id:"abc",paidAt:100,amount:600,note:"Первый платёж"}];
+     json.nextPaymentCursor="100:abc";
+    }
    }
    if(path==="/api/orders"){
     const q=new URL(req.url()).searchParams;
@@ -91,6 +102,8 @@ for(const width of [320,390,1440]){
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await panel.getByRole("button",{name:"История"}).click();
   await expect(panel).toContainText("История изменений пока пуста");
+  await panel.getByText("Показать ещё платежи").click();
+  await expect(panel).toContainText("Ранний аванс");
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await expect(visit).toBeFocused();
@@ -119,6 +132,12 @@ for(const width of [320,390,1440]){
   expect(await page.locator("#orderFilters").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await page.locator("#ordersList").getByRole("button",{name:"К оплате",exact:true}).click();
   await expect(page.locator("#paymentOrder")).toHaveValue("due");
+  await expect(page.locator("#paymentAmount")).toHaveValue("4500");
+  const ledger=page.locator("#paymentsList");
+  await ledger.getByText("Показать ещё платежи").click();
+  await ledger.getByText("Не удалось загрузить. Повторить").click();
+  await expect(ledger).toContainText("Ранний перевод");
+  await expect(ledger.locator(".record")).toHaveCount(2);
   await expect(page.locator("#paymentAmount")).toHaveValue("4500");
   await page.fill("#paymentAmount","1500");
   await page.fill("#paymentNote","Частичная оплата");
