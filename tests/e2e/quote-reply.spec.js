@@ -31,9 +31,10 @@ for(const width of [320,390,1440]){
   expect(value).not.toMatch(/PrivateName|privateToken/);
   await page.evaluate(()=>window.blocked=true);
   await copy.click();
-  await expect(page.getByRole("status")).toContainText("Текст выделен");
+  await expect(page.locator(".reply").getByRole("status")).toContainText("Текст выделен");
   await page.emulateMedia({media:"print"});
   await expect(page.locator(".reply")).toBeHidden();
+  await expect(page.locator(".decision")).toBeHidden();
   expect(writes).toEqual([]);
  });
 }
