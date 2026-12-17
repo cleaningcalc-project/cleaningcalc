@@ -80,6 +80,35 @@ async function markReminder(db, auth, companyId, orderId, body) {
   return row ? json(row) : json({ error: "order_changed_concurrently" }, 409);
 }
 
+// Both the preview and the guarded insert use the same half-open interval.
+const seriesWorkerFree = `worker.is_active = 1 AND worker.role = 'executor'
+  AND NOT EXISTS (
+    SELECT 1 FROM orders busy
+     WHERE busy.company_id = worker.company_id AND busy.assigned_to = worker.user_id
+       AND busy.status IN ('assigned','in_progress')
+       AND busy.scheduled_at >= slot_time.begins - 86400 AND busy.scheduled_at < slot_time.ends
+       AND busy.scheduled_at + COALESCE(busy.duration_minutes,1440) * 60 > slot_time.begins
+  )`;
+async function seriesAvailability(db, url, companyId, actorId) {
+  const values = url.searchParams.get("seriesTimes").split(",");
+  const duration = Number(url.searchParams.get("seriesDuration"));
+  const travel = Number(url.searchParams.get("seriesTravel") || 0);
+  if (values.length > 12 || values.some(t=>!/^\d{1,10}$/.test(t) || Number(t)<=0 || Number(t)>MAX_SCHEDULE_TIMESTAMP) ||
+      !Number.isInteger(duration) || duration<1 || duration>1440 ||
+      !Number.isInteger(travel) || travel<0 || travel>90) return json({error:"invalid_series_visit"},400);
+  const times = [...new Set(values.map(Number))];
+  const rows = await db.prepare(
+    `SELECT worker.user_id AS userId, u.full_name AS fullName, slot_time.visit AS scheduledAt
+       FROM company_memberships worker JOIN users u ON u.id = worker.user_id
+       CROSS JOIN (SELECT value AS visit, value - ? AS begins, value + ? AS ends FROM json_each(?)) slot_time
+      WHERE worker.company_id = ? AND ${seriesWorkerFree}
+        AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = worker.company_id
+          AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner','administrator','manager'))
+      ORDER BY u.full_name, worker.user_id, slot_time.visit`
+  ).bind(travel*60,(duration+travel)*60,JSON.stringify(times),companyId,actorId).all();
+  return json({availability:rows.results||[]});
+}
+
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   const url = new URL(request.url);
@@ -88,6 +117,10 @@ export async function onRequestGet({ request, env }) {
   const auth = await access(request, env, companyId);
   if (auth.response) return auth.response;
   const executor = auth.role === "executor";
+  if (url.searchParams.has("seriesTimes")) {
+    if (!MANAGERS.has(auth.role)) return json({error:"forbidden"},403);
+    return seriesAvailability(env.DB,url,companyId,auth.user.id);
+  }
   const status = url.searchParams.get("status") || "";
   if (status && !STATUSES.has(status)) return json({ error: "invalid_status" }, 400);
   const limit = Math.max(1, Math.min(100, Math.trunc(Number(url.searchParams.get("limit"))) || 50));
@@ -267,6 +300,10 @@ export async function onRequestPost({ request, env }) {
   const priceAmount = lead?lead.amount:Number(calculation.total_amount || 0);
 
   const series = body.seriesVisit === true;
+  const workerId = body.seriesWorker ?? null;
+  const travel = body.seriesTravel ?? 0;
+  if (workerId !== null && (!series || !validId(workerId))) return json({error:"invalid_assignee"},400);
+  if (!Number.isInteger(travel) || travel<0 || travel>90) return json({error:"invalid_series_visit"},400);
   if (series && (lead || !customerId || !scheduledAt || !durationMinutes)) {
     return json({error:"invalid_series_visit"},400);
   }
@@ -276,16 +313,16 @@ export async function onRequestPost({ request, env }) {
   // has since reached its quota or expired. This read is tenant-scoped and the
   // payload comparison below prevents a key from being reused for another order.
   const prior = await env.DB.prepare(
-    "SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1"
+    "SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, assigned_to AS assignedTo, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? LIMIT 1"
   ).bind(companyId, idempotencyKey).first();
   if (prior && lead)return json({error:"lead_unavailable"},409);
   if (prior) {
-    const sameRequest = prior.customerId === customerId &&
+    const sameRequest = (!series || (prior.assignedTo ?? null) === workerId) && prior.customerId === customerId &&
       prior.calculationId === calculationId && prior.createdBy === auth.user.id &&
       prior.scheduledAt === scheduledAt && (prior.durationMinutes ?? null) === durationMinutes && prior.address === address &&
       prior.notes === notes && Number(prior.priceAmount) === priceAmount;
     if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
-    return json({ ok: true, order: { id: prior.id, status: prior.status }, replayed: true }, 200);
+    return json({ ok: true, order: { id: prior.id, status: prior.status, ...(workerId ? {assignedTo:workerId} : {}) }, replayed: true }, 200);
   }
 
   const entitlement = await checkOrderCreationEntitlement(env.DB, companyId);
@@ -303,6 +340,12 @@ export async function onRequestPost({ request, env }) {
     AND priced.id = ? AND priced.total_amount = ?)` : "";
   const slotBindings = series ? [companyId, customerId, scheduledAt + durationMinutes * 60,
     scheduledAt, companyId, calculationId, priceAmount] : [];
+  const workerGuard = workerId ? `AND EXISTS (
+    SELECT 1 FROM company_memberships worker
+    CROSS JOIN (SELECT ? AS begins, ? AS ends) slot_time
+    WHERE worker.company_id = ? AND worker.user_id = ? AND ${seriesWorkerFree}
+  )` : "";
+  const workerArgs = workerId ? [scheduledAt-travel*60,scheduledAt+(durationMinutes+travel)*60,companyId,workerId] : [];
   const duplicateGuard = checkDuplicate ? `AND NOT EXISTS (
     SELECT 1 FROM orders previous WHERE previous.company_id = ?
       AND previous.calculation_id = ? AND previous.status IN ('new','assigned','in_progress')
@@ -311,8 +354,8 @@ export async function onRequestPost({ request, env }) {
     env.DB.prepare(
       `INSERT INTO orders
         (id, company_id, customer_id, calculation_id, created_by, status,
-         scheduled_at, address, notes, price_amount, idempotency_key, duration_minutes)
-       SELECT ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?
+         scheduled_at, address, notes, price_amount, idempotency_key, duration_minutes${workerId ? ", assigned_to" : ""})
+       SELECT ?, ?, ?, ?, ?, ${workerId ? "'assigned'" : "'new'"}, ?, ?, ?, ?, ?, ?${workerId ? ", ?" : ""}
         WHERE (
           NOT EXISTS (SELECT 1 FROM company_subscriptions WHERE company_id = ?)
           OR EXISTS (
@@ -353,14 +396,16 @@ export async function onRequestPost({ request, env }) {
         ))
        ${duplicateGuard}
        ${slotGuard}
+       ${workerGuard}
        ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, durationMinutes, companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : []), ...slotBindings),
-    event(env.DB, companyId, id, auth.user.id, "created", null, "new"),
-    env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, durationMinutes, ...(workerId ? [workerId] : []), companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : []), ...slotBindings, ...workerArgs),
+    event(env.DB, companyId, id, auth.user.id, "created", null, workerId ? "assigned" : "new"),
+    ...(workerId ? [event(env.DB,companyId,id,auth.user.id,"assigned",null,workerId)] : []),
+    env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, assigned_to AS assignedTo, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
       .bind(companyId, idempotencyKey, auth.user.id),
   ];
   const results = lead ? (await env.DB.batch([...lead.before,...statements,...lead.after])).slice(lead.before.length) : await env.DB.batch(statements);
-  const existing = results?.[2]?.results?.[0] || null;
+  const existing = results?.[workerId ? 3 : 2]?.results?.[0] || null;
   if (!existing) {
     // Re-evaluate after the atomic INSERT guard so concurrent order creation
     // cannot overshoot the plan limit or hide a subscription state transition.
@@ -385,13 +430,13 @@ export async function onRequestPost({ request, env }) {
     return json({ error: "order_creation_failed" }, 500);
   }
   if(lead&&existing.calculationId!==calculationId)return json({error:"lead_unavailable"},409);
-  const sameRequest = existing.customerId === customerId &&
+  const sameRequest = (!series || (existing.assignedTo ?? null) === workerId) && existing.customerId === customerId &&
     existing.calculationId === calculationId && existing.createdBy === auth.user.id &&
     existing.scheduledAt === scheduledAt && (existing.durationMinutes ?? null) === durationMinutes && existing.address === address &&
     existing.notes === notes && Number(existing.priceAmount) === priceAmount;
   if (!sameRequest) return json({ error: "idempotency_key_conflict" }, 409);
   const replayed = Number(results?.[0]?.meta?.changes || 0) !== 1;
-  return json({ ok: true, order: { id: existing.id, status: existing.status }, replayed }, replayed ? 200 : 201);
+  return json({ ok: true, order: { id: existing.id, status: existing.status, ...(workerId ? {assignedTo:workerId} : {}) }, replayed }, replayed ? 200 : 201);
 }
 
 export async function onRequestPatch({ request, env }) {
