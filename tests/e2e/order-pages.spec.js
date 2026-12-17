@@ -6,6 +6,7 @@ for(const width of [320,390,1440]){
  test("Load a complete week and retry a filtered order page at "+width,async({page})=>{
   const origin="https://example.test";
   let retries=0;
+  const searches=[];
   const record={id:"first",customerName:"Мария",status:"new",priceAmount:8000,createdAt:1700000000};
   await page.setViewportSize({width,height:820});
   await page.route("**/*",route=>{
@@ -19,11 +20,17 @@ for(const width of [320,390,1440]){
    }});
    if(path==="/api/orders"){
     const q=new URL(req.url()).searchParams;
+    const query=decodeURIComponent(req.headers()["x-order-search"]||"");
+    if(query)searches.push({query,url:req.url(),status:q.get("status")});
     if(q.has("scheduledFrom")){
      const scheduledAt=Number(q.get("scheduledFrom"))+3600;
      if(!q.has("cursor")){json.orders=[{...record,scheduledAt}];json.nextCursor="week";}
      else if(q.get("cursor")==="week")json.orders=[{...record,id:"extra",customerName:"Второй выезд",address:"Улица Тестовая, 12",customerPhone:"+7 (999) 123-45-67",scheduledAt}];
-    }else if(!q.has("cursor")){json.orders=[record];json.nextCursor="list";}
+    }else if(query==="нет"){json.orders=[];}
+    else if(!q.has("cursor")){
+     json.orders=query==="антон"?[{...record,id:"found",customerName:"Антон"}]:[record];
+     json.nextCursor="list";
+    }
     else if(q.get("cursor")==="list"){
      if(!retries++)return route.fulfill({status:503,json:{error:"temporary"}});
      json.orders=[{...record,id:"older",customerName:"Антон"}];
@@ -37,12 +44,25 @@ for(const width of [320,390,1440]){
   await page.locator("#ordersTab").click({timeout:5000});
   await expect(page.locator("#ordersCalendar")).toContainText("Второй выезд");
   const search=page.locator("#orderSearch"),more=page.locator("#ordersMore");
+  const duration=page.locator("#ordersList .visitDuration").first();
+  await duration.fill("95");
+  await search.fill("нет");
+  await expect(page.locator("#ordersList")).toContainText("Совпадений нет");
+  await page.click("#resetOrderFilters");
+  await expect(duration).toHaveValue("95");
+  await page.selectOption("#orderFilterStatus","new");
   await search.fill("антон");
-  await expect(page.locator("#ordersList .record:visible")).toHaveCount(0);
+  await expect(page.locator("#ordersList .record:visible")).toContainText("Антон");
   await more.click();
   await expect(page.locator("#ordersMoreNotice")).toContainText("Повторите");
   await more.click();
-  await expect(page.locator("#ordersList .record:visible")).toContainText("Антон");
+  await expect(page.locator("#ordersList .record:visible")).toHaveCount(2);
+  const hits=searches.filter(r=>r.query==="антон");
+  expect(hits.length).toBeGreaterThanOrEqual(3);
+  for(const hit of hits){
+   expect(hit.status).toBe("new");
+   expect(hit.url).not.toContain(encodeURIComponent("антон"));
+  }
   await expect(more).toBeHidden();
   const visit=page.locator("#ordersCalendar").getByRole("button",{name:/Второй выезд/});
   const panel=page.locator("#visitPanel");
