@@ -705,3 +705,21 @@ test("payment pages keep equal timestamps in stable order and retain order scope
     assert.equal(res.status,status);
   }
 });
+
+test("ledger filters bind literal Cyrillic patterns before the page cursor", async () => {
+  const db=makeDb();
+  const req=request("/api/payments?companyId=company-1&method=card&state=reversed&listOnly=1&paymentCursor=100:abc");
+  req.headers.set("X-Payment-Search",encodeURIComponent("Ёж*"));
+  const res=await onRequestGet({request:req,env:{DB:db}});
+  assert.equal(res.status,200);
+  const query=db.calls.find(x=>x.sql.includes("AS reversalReason"));
+  assert.match(query.sql,/p.payment_method = \? AND r.id IS NOT NULL/);
+  assert.match(query.sql,/c.name GLOB \? OR u.full_name GLOB \? OR p.note GLOB \? OR r.reason GLOB \?/);
+  assert.deepEqual(query.values.slice(-7),["card",...Array(4).fill("*[еЕёЁ][жЖ][*]*"),100,"abc"]);
+  assert.equal((await res.json()).summary,undefined);
+  for(const [suffix,term] of [["&method=unknown",""],["&state=bad",""],["","%zz"],["","a".repeat(101)]]) {
+    const bad=request("/api/payments?companyId=company-1"+suffix);
+    bad.headers.set("X-Payment-Search",term);
+    assert.equal((await onRequestGet({request:bad,env:{DB:makeDb()}})).status,400);
+  }
+});

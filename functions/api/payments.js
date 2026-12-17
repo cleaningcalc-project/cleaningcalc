@@ -1,3 +1,4 @@
+import { namePattern } from "./_lib/contact-search.js";
 import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 
 const MANAGERS = new Set(["owner", "administrator", "manager"]);
@@ -54,7 +55,28 @@ export async function onRequestGet({ request, env }) {
   const cursor = url.searchParams.get("paymentCursor");
   const after = cursor === null ? null : /^(\d{1,12}):([\w-]{1,64})$/.exec(cursor);
   if (cursor !== null && !after) return json({ error: "invalid_payment_cursor" }, 400);
-  const summary = after ? null : await env.DB.prepare(
+  let search;
+  try { search = decodeURIComponent(request.headers.get("X-Payment-Search") || "").trim(); }
+  catch { return json({error:"invalid_search"},400); }
+  if (search.length > 100 || search.includes("\0")) return json({error:"invalid_search"},400);
+  const method = url.searchParams.get("method") || "";
+  const state = url.searchParams.get("state") || "";
+  if (method && !METHODS.has(method)) return json({error:"invalid_method"},400);
+  if (!["","active","reversed"].includes(state)) return json({error:"invalid_state"},400);
+  const listOnly = after || url.searchParams.get("listOnly") === "1";
+  const terms = [];
+  let filters = "";
+  if (method) {
+    filters += " AND p.payment_method = ?";
+    terms.push(method);
+  }
+  if (state) filters += state === "active" ? " AND r.id IS NULL" : " AND r.id IS NOT NULL";
+  if (search) {
+    const pattern = namePattern(search);
+    filters += " AND (c.name GLOB ? OR u.full_name GLOB ? OR p.note GLOB ? OR r.reason GLOB ?)";
+    terms.push(pattern,pattern,pattern,pattern);
+  }
+  const summary = listOnly ? null : await env.DB.prepare(
     `SELECT COALESCE(SUM(amount), 0) AS receivedAmount,
             COUNT(*) AS paymentCount
        FROM order_payments p
@@ -62,7 +84,7 @@ export async function onRequestGet({ request, env }) {
       WHERE p.company_id = ? AND p.paid_at >= ? AND p.paid_at < ? AND r.id IS NULL
         AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))`
   ).bind(companyId, range.start, range.end, auth.user.id).first();
-  const outstanding = after ? null : await env.DB.prepare(
+  const outstanding = listOnly ? null : await env.DB.prepare(
     `SELECT COALESCE(SUM(o.price_amount - COALESCE(p.paid, 0)), 0) AS outstandingAmount,
             COUNT(*) AS outstandingOrders
        FROM orders o
@@ -89,14 +111,15 @@ export async function onRequestGet({ request, env }) {
       WHERE p.company_id = ? AND (? = '' OR p.order_id = ?)
         AND (? = 1 OR (p.paid_at >= ? AND p.paid_at < ?))
         AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = p.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
+        ${filters}
         ${after ? "AND (p.paid_at, p.id) < (?, ?)" : ""}
       ORDER BY p.paid_at DESC, p.id DESC LIMIT 101`
   ).bind(companyId, orderId, orderId, orderId ? 1 : 0, range.start, range.end, auth.user.id,
-         ...(after ? [Number(after[1]), after[2]] : [])).all();
+         ...terms, ...(after ? [Number(after[1]), after[2]] : [])).all();
   const payments = (rows.results || []).slice(0, 100);
   const last = payments.at(-1);
   const nextPaymentCursor = rows.results?.length > 100 ? last.paidAt + ":" + last.id : null;
-  if (after) return json({ payments, nextPaymentCursor });
+  if (listOnly) return json({ payments, nextPaymentCursor });
   const balances = await env.DB.prepare(
     `SELECT o.id AS orderId, o.price_amount AS orderAmount,
             COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END), 0) AS paidAmount,
