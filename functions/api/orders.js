@@ -1,3 +1,4 @@
+import { namePattern } from "./_lib/contact-search.js";
 import { json, sameOrigin, readJson, getSession, rateLimit } from "./_lib/auth.js";
 import { checkOrderCreationEntitlement } from "./_lib/entitlements.js";
 
@@ -113,6 +114,23 @@ export async function onRequestGet({ request, env }) {
     if (!validId(reminderOrderId)) return json({ error: "invalid_order_id" }, 400);
     scheduleFilter += " AND o.id = ?";
     queryValues.push(reminderOrderId);
+  }
+  let search;
+  try { search = decodeURIComponent(request.headers.get("X-Order-Search") || "").trim(); }
+  catch { return json({error:"invalid_search"},400); }
+  if (search.length > 100 || search.includes("\0")) return json({error:"invalid_search"},400);
+  if (search) {
+    const pattern = namePattern(search);
+    const matches = ["c.name GLOB ?", "c.phone GLOB ?", "o.address GLOB ?", "u.full_name GLOB ?"];
+    queryValues.push(pattern,pattern,pattern,pattern);
+    const digits = search.replace(/[+()\s.‑–-]/g,"");
+    if (/^\d{1,15}$/.test(digits)) {
+      const compact = [" ","-","(",")","+",".","\u00a0","\u202f","‑","–"].reduce(
+        (expr,ch) => "replace("+expr+",'"+ch+"','')","c.phone");
+      matches.push("instr("+compact+",?)>0");
+      queryValues.push(/^[78]\d{10}$/.test(digits) ? digits.slice(1) : digits);
+    }
+    scheduleFilter += " AND (" + matches.join(" OR ") + ")";
   }
   const cursor = url.searchParams.get("cursor");
   const paged = cursor !== null || url.searchParams.get("paged") === "1";

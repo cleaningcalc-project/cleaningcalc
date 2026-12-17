@@ -1240,7 +1240,7 @@ button:disabled,.btn:disabled{
 <div class="list" id="visitDetails"></div>
 </section>
 </div>
-<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск среди загруженных заказов</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
+<div class="card"><h2>Заказы компании</h2><p class="sub">Назначайте исполнителей и отслеживайте ход выполнения.</p><div class="field"><label for="orderSearch">Поиск по всем заказам</label><input id="orderSearch" type="search" maxlength="100" placeholder="Клиент, телефон, адрес или исполнитель"></div>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
 <select id="orderFilterStatus" aria-label="Статус заказа" style="flex:1 1 155px"><option value="">Все статусы</option></select>
 <button type="button" class="btn ghost" id="resetOrderFilters" style="width:auto">Сбросить фильтры</button></div>
@@ -2070,13 +2070,26 @@ async function loadOrderWeek(){
   $('ordersCalendar').replaceChildren(retry);
  }
 }
+let orderSearchTimer;
+const orderEdits=new Map();
+function rememberOrderEdits(){
+ for(const card of $('ordersList').children){
+  const info=orderFilterIndex.get(card);
+  if(info?.editing)orderEdits.set(info.id,card);
+ }
+}
 async function loadOrderList(append=false){
+ clearTimeout(orderSearchTimer);
+ const query=$('orderSearch').value.trim(),status=$('orderFilterStatus').value;
+ const company=currentCompanyId,user=currentUser,role=currentRole;
  const requestId=++orderLoadRequest;
  const more=$('ordersMore'),notice=$('ordersMoreNotice');
  const cursor=append?ordersCursor:null;
  more.disabled=true;notice.textContent='';
  try{
-  const data=await apiRequest(orderPageUrl()+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+  const url=orderPageUrl()+(status?'&status='+encodeURIComponent(status):'')+(cursor?'&cursor='+encodeURIComponent(cursor):'');
+  const data=await readCloudState(url,query?{'X-Order-Search':encodeURIComponent(query)}:{});
+  if(company!==currentCompanyId||user!==currentUser||role!==currentRole)return;
   if(requestId!==orderLoadRequest)return;
   if(!cursor)loadedOrderIds.clear();
   const records=(data.orders||[]).filter(o=>!loadedOrderIds.has(o.id));
@@ -2088,6 +2101,7 @@ async function loadOrderList(append=false){
  }catch(error){
   if(requestId!==orderLoadRequest)return;
   if(!cursor||error.status===401||error.status===403){
+   if(error.status===401||error.status===403)orderEdits.clear();else rememberOrderEdits();
    ordersCursor=null;loadedOrderIds.clear();$('ordersList').replaceChildren();$('orderMatchCount').textContent='';
   }
   more.hidden=false;more.textContent='Повторить загрузку заказов';
@@ -2518,7 +2532,8 @@ const orderFilterIndex=new WeakMap();
 const normalizeOrderText=value=>String(value||'').toLowerCase().replace(/ё/g,'е').trim();
 function filterOrderCards(){
  const query=normalizeOrderText($('orderSearch').value);
- const digits=/^[+\d\s()-]+$/.test(query)?query.replace(/\D/g,''):'';
+ const raw=/^[+\d\s().‑–-]+$/.test(query)?query.replace(/\D/g,''):'';
+ const digits=/^[78]\d{10}$/.test(raw)?raw.slice(1):raw;
  const status=$('orderFilterStatus').value;
  let count=0,total=0;
  for(const card of $('ordersList').children){
@@ -2529,28 +2544,43 @@ function filterOrderCards(){
   card.style.display=match?'':'none';
   if(match)count++;
  }
- $('orderMatchCount').textContent=!total?'':count?'Показано '+count+' из '+total:(ordersCursor?'Нет совпадений среди загруженных заказов. Загрузите ещё.':'Совпадений нет. Измените запрос или сбросьте фильтры.');
+ $('orderMatchCount').textContent=!total?'':count?'Показано '+count+' из '+total:(ordersCursor?'Нет совпадений на странице.':'Совпадений нет. Измените запрос или сбросьте фильтры.');
 }
 for(const [value,label] of Object.entries(orderStatusLabels))$('orderFilterStatus').add(new Option(label,value));
-$('orderSearch').addEventListener('input',filterOrderCards);
-$('orderFilterStatus').addEventListener('change',filterOrderCards);
+function refreshOrderSearch(delay=0){
+ clearTimeout(orderSearchTimer);
+ ++orderLoadRequest;ordersCursor=null;
+ $('ordersMore').hidden=true;$('ordersMoreNotice').textContent='';
+ filterOrderCards();
+ $('orderMatchCount').textContent='Ищем заказы…';
+ orderSearchTimer=setTimeout(()=>loadOrderList(),delay);
+}
+$('orderSearch').addEventListener('input',()=>refreshOrderSearch(250));
+$('orderFilterStatus').addEventListener('change',()=>refreshOrderSearch());
 $('resetOrderFilters').addEventListener('click',()=>{
- $('orderSearch').value='';$('orderFilterStatus').value='';filterOrderCards();
+ $('orderSearch').value='';$('orderFilterStatus').value='';refreshOrderSearch();
 });
 function renderOrders(orders,append=false){
  $('orderMatchCount').textContent='';
  const box=$('ordersList');if(!box)return;
- const reusable=new Map();
  if(!append){
-  for(const card of box.children){
-   const info=orderFilterIndex.get(card);
-   if(info?.editing)reusable.set(info.key,card);
-  }
+  rememberOrderEdits();
   box.replaceChildren();
  }
  if(append&&!orders.length){filterOrderCards();return;}
- if(!orders.length){box.innerHTML='<div class="empty">Заказов пока нет. Создайте первый заказ выше.</div>';return;}
- orders.forEach(order=>box.append(reusable.get(orderCardKey(order))||buildOrderCard(order)));
+ if(!orders.length){
+  const empty=document.createElement('div');empty.className='empty';
+  empty.textContent=$('orderSearch').value.trim()||$('orderFilterStatus').value?
+   'Совпадений нет. Измените запрос или сбросьте фильтры.':'Заказов пока нет. Создайте первый заказ выше.';
+  box.append(empty);return;
+ }
+ orders.forEach(order=>{
+  const card=orderEdits.get(order.id),info=card&&orderFilterIndex.get(card);
+  orderEdits.delete(order.id);
+  const reusable=info&&info.user===currentUser&&info.key===orderCardKey(order);
+  if(info&&info.user===currentUser&&!reusable)toast('Данные заказа изменились. Проверьте расписание и исполнителя.');
+  box.append(reusable?card:buildOrderCard(order));
+ });
  filterOrderCards();
 }
 async function saveVisitSlot(order,change,control,initialValue){
@@ -2877,7 +2907,7 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
   });
   card.addEventListener('input',()=>{orderFilterIndex.get(card).editing=true;});
   orderFilterIndex.set(card,{
-   key:orderCardKey(order),editing:false,
+   id:order.id,user:currentUser,key:orderCardKey(order),editing:false,
    status:order.status,
    text:normalizeOrderText([order.customerName,order.customerPhone,order.address,order.executorName].join(' ')),
    phone:String(order.customerPhone||'').replace(/\D/g,'')
