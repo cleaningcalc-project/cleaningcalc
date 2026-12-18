@@ -266,11 +266,16 @@ for(const width of [320,390,1440]){
    }});
    if(url.pathname==="/api/customers")json.customers=[{id:"exact",name:"Анна"},{id:"another",name:"Анна"}];
    if(url.pathname==="/api/payments"){
+    if(q.has("customerDebts"))return route.fulfill({json:{groups:[
+     {customerId:"exact",customerName:"Анна",orderCount:2,balance:4000},
+     {customerId:"another",customerName:"Анна",orderCount:1,balance:700},
+     {customerId:null,customerName:null,orderCount:1,balance:300}
+    ],orderTotal:4,groupCount:3,balanceTotal:5000}});
     const match=q.get("reportCustomer")==="exact";
     const filtered=match&&q.get("reportStatus")==="completed"&&q.get("reportPayment")==="partial";
     const next=q.get("reportCursor")==="12:one";
     const item={orderId:next?"two":"one",customerName:"Анна",status:"completed",createdAt:12,address:next?"Садовая 2":"Лесная 1",orderAmount:5000,paidAmount:3000,balanceAmount:2000};
-    json.orderReport=match?[item]:[];
+    json.orderReport=match?[item]:q.has("reportUnlinked")?[{...item,customerName:null,address:"Без карточки"}]:[];
     if(filtered&&!next)json.nextReportCursor="12:one";
     if(!next)json.reportTotals={count:filtered?2:1,balance:filtered?4000:2000};
    }
@@ -308,6 +313,19 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#reportClientLabel")).toBeEmpty();
   await page.selectOption("#reportPayment","paid");
   await expect(page.locator("#onlyDue")).not.toBeChecked();
+  const debts=page.locator("#customerDebts");
+  await debts.locator("summary").click();
+  await expect(debts).toContainText(/К получению: 5\s?000/);
+  await expect(debts.getByRole("button",{name:/Анна/})).toHaveCount(2);
+  expect(await debts.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await debts.getByRole("button",{name:/Анна.*4\s?000/}).click();
+  await expect(page.locator("#reportStatus")).toHaveValue("completed");
+  await expect(page.locator("#onlyDue")).toBeChecked();
+  await expect(report).toContainText("Лесная 1");
+  await debts.locator("summary").click();
+  await debts.getByRole("button",{name:/Без привязки/}).click();
+  await expect(report).toContainText("Без карточки");
+  await expect(report).not.toContainText("Лесная 1");
   expect(writes).toBe(0);
  });
 }
