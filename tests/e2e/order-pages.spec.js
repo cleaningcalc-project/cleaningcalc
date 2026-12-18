@@ -467,6 +467,12 @@ for(const width of [320,390,1440]){
    }
    if(url.pathname==="/api/orders"&&req.method()==="GET"){
     json.orders=[];
+    if(q.has("seriesId")||q.has("recurring")){
+     const seriesId=sent[0].idempotencyKey.split(":")[1];
+     const base={seriesId,customerId:"client",customerName:"Анна",priceAmount:4500,durationMinutes:90};
+     json.orders=[{...base,id:"saved-1",scheduledAt:sent[0].scheduledAt,status:"completed",executorName:"Борис",balanceAmount:1500,paidAmount:3000},
+      {...base,id:"saved-3",scheduledAt:sent[1].scheduledAt,status:"cancelled",balanceAmount:4500}];
+    }
     if(q.has("seriesTimes")){
      const times=q.get("seriesTimes").split(",").map(Number);
      json.availability=times.map(scheduledAt=>({scheduledAt,userId:"worker-a",fullName:"Дарья"}));
@@ -527,6 +533,22 @@ for(const width of [320,390,1440]){
    await expect(dates).toContainText("Создан · Борис");
    await expect(dates).toContainText("Создан · Дарья");
   }else expect(sent[0].seriesWorker).toBeUndefined();
+  expect(sent[0].idempotencyKey.split(":")[1]).toMatch(/^[a-f0-9]{32}$/);
+  expect(sent[1].idempotencyKey.split(":")[1]).toBe(sent[0].idempotencyKey.split(":")[1]);
+  await page.click("#savedSeries");
+  await expect(page.locator("#seriesTotals")).toContainText(/Завершено: 1 · Отменено: 1 · К оплате без отменённых: 1\s?500/);
+  await expect(page.locator("#seriesRows button")).toHaveCount(2);
+  expect(await page.locator("#seriesOverview").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.locator("#seriesRows button").first().click();
+  await expect(page.locator("#visitDetails")).toContainText("Борис");
+  await page.click("#visitClose");
+  await page.click("#seriesClose");
+  await page.selectOption("#recurringFilter","1");
+  await page.locator("#ordersList").getByRole("button",{name:/Серия №/}).first().click();
+  await expect(page.locator("#seriesRows button")).toHaveCount(2);
+  await page.click("#seriesClose");
+  await page.click("#resetOrderFilters");
+  await expect(page.locator("#recurringFilter")).toHaveValue("");
   await page.selectOption("#seriesMode","7");
   await page.click("#seriesPlan");
   await expect(dates).toContainText("7 февраля");

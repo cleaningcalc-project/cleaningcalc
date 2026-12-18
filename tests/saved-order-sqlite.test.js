@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openSqliteD1Database } from "../server/d1-adapter.js";
-import { onRequestPost } from "../functions/api/orders.js";
+import { onRequestGet, onRequestPost } from "../functions/api/orders.js";
 import { sha256 } from "../functions/api/_lib/auth.js";
 
 test("saved estimates create one order and one event per intended visit in SQLite", async t => {
@@ -53,4 +53,35 @@ test("saved estimates create one order and one event per intended visit in SQLit
   assert.equal((await DB.prepare("SELECT count(*) AS n FROM orders").first()).n,4);
   const events=await DB.prepare("SELECT event_type,new_value FROM order_events WHERE order_id=? ORDER BY rowid").bind(rec.order.id).all();
   assert.deepEqual(events.results.map(e=>[e.event_type,e.new_value]),[["created","assigned"],["assigned","worker"]]);
+
+  await DB.exec(`
+    ALTER TABLE orders ADD COLUMN updated_at;
+    ALTER TABLE customers ADD COLUMN name;
+    ALTER TABLE customers ADD COLUMN phone;
+    CREATE TABLE order_payments(id,company_id,order_id,amount);
+    CREATE TABLE order_payment_reversals(id,company_id,payment_id);
+  `);
+  const seriesId="a".repeat(32);
+  const fields={...visit,scheduledAt:1900100000,idempotencyKey:"s1:"+seriesId+":"+crypto.randomUUID()};
+  assert.equal((await post(6,false,fields)).status,201);
+  assert.equal((await post(6,false,fields)).status,200);
+  assert.equal((await post(7,false,{...fields,idempotencyKey:"s1:*"})).status,400);
+  const next={...fields,idempotencyKey:"s1:"+seriesId+":"+crypto.randomUUID(),scheduledAt:1900200000};
+  assert.equal((await post(8,false,next)).status,201);
+  await DB.prepare("INSERT INTO orders(id,company_id,idempotency_key) VALUES('private','other',?)").bind(fields.idempotencyKey).run();
+  const get=async query=>{
+    const response=await onRequestGet({env:{DB},request:new Request("https://example.test/api/orders?companyId=a&"+query,{headers:{cookie:"__Host-ck_session=fixture"}})});
+    assert.equal(response.status,200);
+    return (await response.json()).orders;
+  };
+  const rows=await get("seriesId="+seriesId);
+  assert.deepEqual(rows.map(o=>o.scheduledAt),[fields.scheduledAt,next.scheduledAt]);
+  assert.ok(rows.every(o=>o.seriesId===seriesId&&o.balanceAmount===8000&&!('idempotencyKey' in o)));
+  assert.equal((await get("recurring=1&scheduledFrom=1900150000&scheduledTo=1900250000")).length,1);
+  assert.equal((await get("seriesId="+"b".repeat(32))).length,0);
+  await DB.exec("UPDATE company_memberships SET role='executor' WHERE user_id='u'");
+  for(const query of ["seriesId="+seriesId,"recurring=1"]){
+    const res=await onRequestGet({env:{DB},request:new Request("https://example.test/api/orders?companyId=a&"+query,{headers:{cookie:"__Host-ck_session=fixture"}})});
+    assert.equal(res.status,403);
+  }
 });
