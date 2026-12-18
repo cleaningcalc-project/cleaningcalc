@@ -880,6 +880,12 @@ button:disabled,.btn:disabled{
 #ordersCalendar .visit .dispatchFlag{display:block;color:#763e07;background:#fff2db;border-radius:6px;padding:4px;overflow-wrap:anywhere}
 #reportClientLabel:not(:empty){padding:12px;background:#eef4ff;border-radius:12px;color:#173c73;font-weight:700;overflow-wrap:anywhere}
 #reportFields{margin-bottom:12px}
+#customerDebts{margin:12px 0;padding:12px;border:1px solid #c9d9f4;border-radius:14px;background:#f4f8ff;color:#183d74;overflow-wrap:anywhere}
+#customerDebts summary{cursor:pointer;font-weight:700;padding:10px 0}
+#customerDebts button{min-height:44px;max-width:100%;height:auto;white-space:normal}
+#debtGroups{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:12px 0}
+#debtGroups button{display:grid;gap:4px;padding:12px;background:white;color:#193e72;border:1px solid #b1c8e6;border-radius:10px;text-align:left;font-size:15px;overflow-wrap:anywhere}
+#debtPages{display:flex;flex-wrap:wrap;gap:8px}
 #orderFinanceReport .record{flex-wrap:wrap;gap:12px}
 #orderFinanceReport .record>div:first-child{flex:1 1 220px;min-width:0}
 #orderFinanceReport .reportActions{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
@@ -1446,6 +1452,12 @@ button:disabled,.btn:disabled{
 <div id="paymentsList" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2>Поступления по сотрудникам</h2><div id="employeeFinanceReport" class="list"><div class="empty">Загрузите финансовый отчёт.</div></div></div>
 <div class="card"><h2 id="financeOrdersTitle" tabindex="-1">Оплаты и задолженность по заказам</h2>
+<details id="customerDebts">
+<summary>Долги по клиентам</summary>
+<p>Только завершённые уборки за все месяцы, от большей суммы к меньшей. Выберите строку, чтобы увидеть заказы ниже.</p>
+<div id="debtSummary" role="status" tabindex="-1"></div>
+<div id="debtGroups"></div><div id="debtPages"></div>
+</details>
 <div id="reportClientLabel" role="status"></div>
 <p class="sub">За все месяцы, без отменённых заказов.</p>
 <div id="reportFields">
@@ -2736,7 +2748,61 @@ function clearLedger(){
 $('ledgerQuery').addEventListener('input',()=>refreshLedger(250));
 for(const id of ['ledgerMethod','ledgerState'])$(id).addEventListener('change',()=>refreshLedger());
 $('resetLedger').onclick=()=>{clearLedger();refreshLedger();};
+let debtVersion=0;
+function clearCustomerDebts(){
+ ++debtVersion;
+ $('debtSummary').textContent='';
+ $('debtGroups').replaceChildren();$('debtPages').replaceChildren();
+}
+async function loadCustomerDebts(page=0,focus=false){
+ clearCustomerDebts();
+ const company=currentCompanyId,user=currentUser,version=debtVersion;
+ const current=()=>version===debtVersion&&company===currentCompanyId&&user===currentUser&&
+  ['owner','administrator','manager'].includes(currentRole)&&$('finance').classList.contains('active')&&$('customerDebts').open;
+ if(!current())return;
+ const summary=$('debtSummary'),groups=$('debtGroups'),pages=$('debtPages');
+ summary.textContent='Считаем остатки…';
+ if(focus)summary.focus();
+ function nav(text,target){
+  const button=document.createElement('button');
+  button.type='button';button.className='btn secondary';button.textContent=text;
+  button.onclick=()=>loadCustomerDebts(target,true);
+  pages.append(button);
+ }
+ try{
+  const data=await readCloudState('/api/payments?customerDebts=1&companyId='+encodeURIComponent(company)+'&page='+page);
+  if(!current())return;
+  if(!Array.isArray(data.groups)||![data.groupCount,data.orderTotal,data.balanceTotal].every(Number.isSafeInteger))throw Error();
+  if(page&&!data.groups.length)return loadCustomerDebts(0,true);
+  summary.textContent=data.groups.length?'Заказов с долгом: '+data.orderTotal+' · К получению: '+rub(data.balanceTotal)+
+    (data.groupCount>25?' · Страница '+(page+1)+' из '+Math.ceil(data.groupCount/25):''):'Нет долгов за выполненные уборки.';
+  for(const item of data.groups){
+   const name=item.customerId?(item.customerName||'Без имени'):'Без привязки к клиенту';
+   const row=document.createElement('button'),title=document.createElement('strong'),meta=document.createElement('span');
+   row.type='button';title.textContent=name+' · '+rub(item.balance);
+   meta.textContent='Заказов: '+item.orderCount+' · Показать заказы';
+   row.append(title,meta);
+   row.onclick=()=>{
+    if(!current())return;
+    resetReportFields();
+    reportClient={id:item.customerId,name,company,user,unlinked:item.customerId===null};
+    $('reportClientLabel').textContent='Заказы · '+name;
+    $('reportStatus').value='completed';$('onlyDue').checked=true;
+    $('customerDebts').open=false;
+    refreshReport();focusFinanceOrders();
+   };
+   groups.append(row);
+  }
+  if(page)nav('Назад',page-1);
+  if((page+1)*25<data.groupCount)nav('Далее',page+1);
+  nav('Обновить',page);
+ }catch{
+  if(current()){groups.replaceChildren();summary.textContent='Не удалось загрузить долги.';nav('Повторить',page);}
+ }
+}
+$('customerDebts').ontoggle=()=>{if($('customerDebts').open)loadCustomerDebts();else clearCustomerDebts();};
 async function loadFinance(priorityOrderId=''){
+ if($('customerDebts').open)loadCustomerDebts();
  stopLedgerExport();
  clearTimeout(ledgerTimer);
  stopReportExport();
@@ -2821,7 +2887,8 @@ function resetReportFields(){
 function reportSuffix(){
  const params=new URLSearchParams();
  if($('onlyDue').checked)params.set('onlyDue','1');
- if(reportClient)params.set('reportCustomer',reportClient.id);
+ if(reportClient?.unlinked)params.set('reportUnlinked','1');
+ else if(reportClient)params.set('reportCustomer',reportClient.id);
  for(const id of ['reportStatus','reportPayment'])if($(id).value)params.set(id,$(id).value);
  return params.size?'&'+params.toString():'';
 }
@@ -5649,6 +5716,7 @@ async function loadLeads(more=false){
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name,priorityOrderId=''){
+if(name!=='finance'){$('customerDebts').open=false;clearCustomerDebts();}
 if(name!=='finance'&&ledgerExport)stopLedgerExport();
 if(name!=='finance'&&reportExportToken)stopReportExport();
 resetOrderReceipt();
