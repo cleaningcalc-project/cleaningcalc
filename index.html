@@ -817,6 +817,11 @@ button:disabled,.btn:disabled{
 #repeatPricing button,#createOrder{white-space:normal;height:auto;min-height:46px}
 #seriesOverview[hidden],#savedSeries[hidden]{display:none!important}
 #seriesOverview{margin:16px 0;padding:14px;background:#f4f8ff;color:#183d74;border:1px solid #c9d9f4;border-radius:14px;overflow-wrap:anywhere}
+#seriesUpcoming{display:grid;gap:10px;margin-top:12px;min-width:0}
+#seriesUpcoming :is(button,textarea,details){box-sizing:border-box;width:100%;min-width:0;white-space:normal;height:auto}
+#seriesUpcoming textarea{padding:10px;border:1px solid #b1c8e6;border-radius:10px;font-size:16px;white-space:pre-wrap;color:#173c70;background:white}
+#seriesUpcoming summary{cursor:pointer;padding:12px 0;font-weight:700}
+#seriesUpcoming button{min-height:44px;margin-bottom:6px}
 #seriesRows{display:grid;gap:8px;margin-top:12px}
 #seriesRows button{display:grid;gap:5px;width:100%;min-width:0;background:white;color:#193e72;border:1px solid #c7d7f0;border-radius:10px;padding:12px;text-align:left;white-space:normal;height:auto;font-size:14px}
 #seriesRows button[aria-expanded=true]{border-color:#235fcc;background:#e6efff}
@@ -1370,8 +1375,9 @@ button:disabled,.btn:disabled{
 </div><div id="ordersCalendar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
 <section id="seriesOverview" hidden aria-label="Регулярные уборки">
 <button class="btn ghost" type="button" id="seriesClose">Закрыть серию</button>
+<button class="btn ghost" type="button" id="seriesReload">Обновить серию</button>
 <h3 id="seriesHeading" tabindex="-1"></h3>
-<div id="seriesTotals" role="status"></div><div id="seriesRows"></div>
+<div id="seriesTotals" role="status"></div><div id="seriesUpcoming"></div><div id="seriesRows"></div>
 </section>
 <section id="visitPanel" aria-label="Заказ из календаря" hidden>
 <button type="button" class="btn secondary" id="visitClose">Вернуться к календарю</button>
@@ -3049,11 +3055,72 @@ let calendarWeekStart = null;
 let dispatchDayIndex='';
 function localDayKey(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');}
 function mondayOf(date){const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setDate(d.getDate()-(d.getDay()+6)%7);return d;}
+function renderUpcomingVisits(visits,current){
+ const box=$('seriesUpcoming'),now=Date.now();
+ const future=visits.filter(o=>['new','assigned'].includes(o.status)&&o.scheduledAt*1000>now);
+ if(!future.length){box.textContent='Предстоящих выездов нет.';return;}
+ const format=o=>new Date(o.scheduledAt*1000).toLocaleString('ru-RU',{
+  weekday:'short',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'
+ })+visitEndLabel(o);
+ const next=document.createElement('button');
+ next.type='button';next.className='btn secondary';
+ next.textContent='Ближайший выезд · '+format(future[0]);
+ next.onclick=()=>{
+  const row=$('seriesRows').children[visits.indexOf(future[0])];
+  if(!current()||!row)return;
+  if(activeVisit!==row)row.click();
+  else $('visitClose').focus();
+ };
+ box.append(next);
+ if(!visits[0].customerId||visits.some(o=>o.customerId!==visits[0].customerId)){
+  box.append('Проверьте клиентов в серии перед подготовкой графика.');return;
+ }
+ const panel=document.createElement('details'),label=document.createElement('summary');
+ const field=document.createElement('textarea'),copy=document.createElement('button'),calendar=document.createElement('button');
+ const feedback=document.createElement('div');
+ panel.id='clientSchedule';label.textContent='График для клиента · '+future.length;
+ field.readOnly=true;field.rows=6;field.setAttribute('aria-label','Текст для клиента');
+ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+ field.value=['Здравствуйте! Напоминаем о предстоящих уборках.', 'Часовой пояс: '+zone+'.',
+  ...future.map(o=>'• '+format(o)),'Если нужно перенести уборку, пожалуйста, сообщите нам заранее.'].join('\n');
+ copy.type=calendar.type='button';copy.className='btn';calendar.className='btn secondary';
+ copy.textContent='Скопировать даты';calendar.textContent='Скачать даты (.ics)';
+ feedback.setAttribute('role','status');
+ feedback.textContent='В файле только даты и время. Изменения после скачивания не синхронизируются.';
+ const ready=()=>{
+  if(!current())return false;
+  if(future[0].scheduledAt*1000<=Date.now()){
+   feedback.textContent='Время выезда наступило. Обновите серию.';return false;
+  }
+  return true;
+ };
+ copy.onclick=async()=>{
+  if(!ready())return;
+  try{
+   await navigator.clipboard.writeText(field.value);
+   if(current())feedback.textContent='График скопирован.';
+  }catch{
+   if(current()){field.focus();field.select();feedback.textContent='Выберите «Скопировать» для выделенного текста.';}
+  }
+ };
+ calendar.onclick=()=>{
+  if(!ready())return;
+  const slots=future.map(({scheduledAt,durationMinutes})=>({id:scheduledAt,scheduledAt,durationMinutes}));
+  const file=dispatchCalendarFile(slots,'visit');
+  const url=URL.createObjectURL(new Blob([file],{type:'text/calendar;charset=utf-8'}));
+  const link=document.createElement('a');link.download='cleaning-schedule.ics';link.href=url;
+  document.body.append(link);
+  try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+ };
+ panel.append(label,field,copy,calendar,feedback);box.append(panel);
+}
+
 let overviewVersion=0,overviewTrigger=null;
 function closeSeriesOverview(){
  overviewVersion++;
  if(activeVisit&&$('seriesRows').contains(activeVisit))closeVisit(false);
  $('seriesOverview').hidden=true;
+ $('seriesUpcoming').replaceChildren();
  $('seriesRows').replaceChildren();
  $('seriesHeading').textContent=$('seriesTotals').textContent='';
  overviewTrigger=null;
@@ -3068,6 +3135,7 @@ async function openSeriesOverview(id,trigger){
  closeSeriesOverview();
  closeVisit(false);
  overviewTrigger=trigger;
+ $('seriesReload').onclick=()=>openSeriesOverview(id,trigger);
  const company=currentCompanyId,user=currentUser,version=overviewVersion;
  const current=()=>version===overviewVersion&&company===currentCompanyId&&user===currentUser&&canPrepareReminders();
  const heading=$('seriesHeading'),summary=$('seriesTotals'),rows=$('seriesRows');
@@ -3108,6 +3176,7 @@ async function openSeriesOverview(id,trigger){
    button.onclick=()=>openVisit(order,button);
    rows.append(button);
   }
+  renderUpcomingVisits(visits,current);
   summary.textContent='Выездов: '+visits.length+' · Завершено: '+completed+' · Отменено: '+cancelled+' · К оплате без отменённых: '+rub(due);
  }catch{
   if(current())summary.textContent='Не удалось загрузить серию. Откройте её ещё раз.';
