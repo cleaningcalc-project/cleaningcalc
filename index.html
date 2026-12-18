@@ -815,6 +815,11 @@ button:disabled,.btn:disabled{
 #quoteLinksCard{scroll-margin-top:88px}
 #repeatPricing{margin:12px 0;color:#294369;line-height:1.55;overflow-wrap:anywhere}
 #repeatPricing button,#createOrder{white-space:normal;height:auto;min-height:46px}
+#seriesOverview[hidden],#savedSeries[hidden]{display:none!important}
+#seriesOverview{margin:16px 0;padding:14px;background:#f4f8ff;color:#183d74;border:1px solid #c9d9f4;border-radius:14px;overflow-wrap:anywhere}
+#seriesRows{display:grid;gap:8px;margin-top:12px}
+#seriesRows button{display:grid;gap:5px;width:100%;min-width:0;background:white;color:#193e72;border:1px solid #c7d7f0;border-radius:10px;padding:12px;text-align:left;white-space:normal;height:auto;font-size:14px}
+#seriesRows button[aria-expanded=true]{border-color:#235fcc;background:#e6efff}
 #seriesPanel[hidden],#seriesPanel [hidden],#createOrder[hidden]{display:none!important}
 #seriesPanel{padding:14px;border:1px solid #c9d9f4;background:#f5f8ff;color:#183d74;border-radius:14px;margin:12px 0}
 #seriesPanel label{display:grid;min-width:0;gap:6px;color:#294369;font-weight:600;font-size:14px}
@@ -1297,7 +1302,7 @@ button:disabled,.btn:disabled{
    </div>
   </div>
   <button id="seriesStop" type="button" class="btn ghost" hidden>Остановить после текущего заказа</button>
-  <p role="status" id="seriesStatus"></p>
+  <p role="status" id="seriesStatus"></p><button type="button" class="btn secondary" id="savedSeries" hidden>Открыть серию</button>
  </div>
 </section>
 <button class="btn" id="createOrder">Создать заказ из текущего расчёта</button>
@@ -1363,6 +1368,11 @@ button:disabled,.btn:disabled{
  <button class="btn ghost" type="button" id="calendarPrev" aria-label="Предыдущая неделя"><span aria-hidden="true">←</span><span class="week-long">Предыдущая</span><span class="week-short">Назад</span></button><strong id="calendarWeekLabel" aria-live="polite"></strong>
  <div class="calendar-nav-actions"><button class="btn ghost" type="button" id="calendarToday">Сегодня</button><button class="btn ghost" type="button" id="calendarNext" aria-label="Следующая неделя"><span class="week-long">Следующая</span><span class="week-short">Далее</span><span aria-hidden="true">→</span></button></div>
 </div><div id="ordersCalendar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px"></div>
+<section id="seriesOverview" hidden aria-label="Регулярные уборки">
+<button class="btn ghost" type="button" id="seriesClose">Закрыть серию</button>
+<h3 id="seriesHeading" tabindex="-1"></h3>
+<div id="seriesTotals" role="status"></div><div id="seriesRows"></div>
+</section>
 <section id="visitPanel" aria-label="Заказ из календаря" hidden>
 <button type="button" class="btn secondary" id="visitClose">Вернуться к календарю</button>
 <div class="list" id="visitDetails"></div>
@@ -1376,7 +1386,8 @@ button:disabled,.btn:disabled{
 <option value="">Любая оплата</option><option value="outstanding">Есть остаток</option>
 <option value="unpaid">Без оплаты</option><option value="partial">Частичная оплата</option><option value="paid">Полная оплата</option>
 </select></label>
-<label id="orderWorkerField" hidden>Исполнитель<select id="orderWorkerFilter"><option value="">Все исполнители</option><option value="none">Без исполнителя</option></select></label>
+<label hidden id="recurringField">Регулярность<select id="recurringFilter"><option value="">Все заказы</option><option value="1">Только из серий</option></select></label>
+<label id="orderWorkerField"  hidden>Исполнитель<select id="orderWorkerFilter"><option value="">Все исполнители</option><option value="none">Без исполнителя</option></select></label>
 <label>Дата выезда<select id="orderPeriod"><option value="">Все даты</option><option value="today">Сегодня</option><option value="tomorrow">Завтра</option><option value="week">Эта неделя</option><option value="custom">Выбрать период</option><option value="none">Без даты</option></select></label>
 <label hidden id="fromField">С даты<input id="orderFrom" type="date" min="1970-01-01" max="2099-12-31"></label>
 <label hidden id="toField">По дату включительно<input id="orderTo" type="date" min="1970-01-01" max="2099-12-31"></label>
@@ -2194,11 +2205,11 @@ async function loadCloudExecutors(){
  const picker=$('orderWorkerFilter'),field=$('orderWorkerField');
  const scope=JSON.stringify([currentCompanyId,currentUser?.id,currentRole]);
  if(picker.dataset.scope!==scope){
-  $('orderPaymentFilter').value='';
+  $('recurringFilter').value=$('orderPaymentFilter').value='';closeSeriesOverview();
   picker.dataset.scope=scope;picker.options.length=2;picker.value='';
  }
  field.hidden=!['owner','administrator','manager'].includes(currentRole);
- $('orderPaymentField').hidden=field.hidden;
+ $('recurringField').hidden=$('orderPaymentField').hidden=field.hidden;
  if(field.hidden){cloudExecutors=[];return;}
  const data=await apiRequest('/api/orders/assignees?companyId='+encodeURIComponent(currentCompanyId));
  if(requestId!==executorLoadRequest)return;
@@ -2216,7 +2227,7 @@ async function loadCloudExecutors(){
 let orderLoadRequest=0,weekRequest=0,ordersCursor=null;
 const loadedOrderIds=new Set();
 function orderPageUrl(){
- return '/api/orders?companyId='+encodeURIComponent(currentCompanyId)+'&paged=1';
+ return '/api/orders?companyId='+encodeURIComponent(currentCompanyId)+'&paged=1&includeSeries=1';
 }
 async function loadOrderWeek(){
  const requestId=++weekRequest;
@@ -2272,6 +2283,7 @@ async function loadOrderWeek(){
 let orderSearchTimer,orderListFilters='';
 function orderDateAndWorker(){
  const params=new URLSearchParams(),period=$('orderPeriod').value;
+ if(!$('recurringField').hidden&&$('recurringFilter').value)params.set('recurring','1');
  const payment=$('orderPaymentField').hidden?'':$('orderPaymentFilter').value;
  if(payment)params.set('payment',payment);
  const worker=$('orderWorkerField').hidden?'':$('orderWorkerFilter').value;
@@ -2502,6 +2514,7 @@ function openCloudOrders(){
  return entry.ready;
 }
 async function loadCloudOrders(){
+ closeSeriesOverview();
  if($('reminderQueue').open)refreshReminders();
  await Promise.all([loadOrderList(),loadOrderWeek()]);
 }
@@ -3036,6 +3049,71 @@ let calendarWeekStart = null;
 let dispatchDayIndex='';
 function localDayKey(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');}
 function mondayOf(date){const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setDate(d.getDate()-(d.getDay()+6)%7);return d;}
+let overviewVersion=0,overviewTrigger=null;
+function closeSeriesOverview(){
+ overviewVersion++;
+ if(activeVisit&&$('seriesRows').contains(activeVisit))closeVisit(false);
+ $('seriesOverview').hidden=true;
+ $('seriesRows').replaceChildren();
+ $('seriesHeading').textContent=$('seriesTotals').textContent='';
+ overviewTrigger=null;
+}
+$('seriesClose').onclick=()=>{
+ const origin=overviewTrigger;
+ closeSeriesOverview();
+ (origin?.isConnected?origin:$('companyOrdersTitle')).focus();
+};
+async function openSeriesOverview(id,trigger){
+ if(!canPrepareReminders()||!$('orders').classList.contains('active'))return;
+ closeSeriesOverview();
+ closeVisit(false);
+ overviewTrigger=trigger;
+ const company=currentCompanyId,user=currentUser,version=overviewVersion;
+ const current=()=>version===overviewVersion&&company===currentCompanyId&&user===currentUser&&canPrepareReminders();
+ const heading=$('seriesHeading'),summary=$('seriesTotals'),rows=$('seriesRows');
+ heading.textContent='Серия №'+id.slice(0,8);
+ summary.textContent='Загружаем выезды…';
+ $('seriesOverview').hidden=false;
+ heading.focus();
+ try{
+  const visits=[],seen=new Set();
+  let cursor='';
+  do{
+   const data=await readCloudState(orderPageUrl()+'&seriesId='+encodeURIComponent(id)+'&limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+   if(!current())return;
+   if(!Array.isArray(data.orders)||data.orders.some(o=>o.seriesId!==id))throw Error();
+   visits.push(...data.orders);
+   cursor=data.nextCursor;
+   if(cursor&&seen.has(cursor))throw Error();
+   seen.add(cursor);
+  }while(cursor);
+  if(!visits.length){summary.textContent='Выезды не найдены.';return;}
+  if(visits[0].customerName)heading.textContent+=' · '+visits[0].customerName;
+  let due=0,completed=0,cancelled=0;
+  for(const order of visits){
+   const button=document.createElement('button'),date=document.createElement('strong'),meta=document.createElement('span');
+   button.type='button';
+   button.setAttribute('aria-expanded','false');
+   button.setAttribute('aria-controls','visitPanel');
+   date.textContent=order.scheduledAt?formatOrderDateTime(order.scheduledAt)+visitEndLabel(order):'Без даты';
+   const parts=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен'];
+   if(order.status==='cancelled')cancelled++;
+   else{
+    if(order.status==='completed')completed++;
+    due+=Number(order.balanceAmount);
+    parts.push('Остаток '+rub(order.balanceAmount));
+   }
+   meta.textContent=parts.join(' · ');
+   button.append(date,meta);
+   button.onclick=()=>openVisit(order,button);
+   rows.append(button);
+  }
+  summary.textContent='Выездов: '+visits.length+' · Завершено: '+completed+' · Отменено: '+cancelled+' · К оплате без отменённых: '+rub(due);
+ }catch{
+  if(current())summary.textContent='Не удалось загрузить серию. Откройте её ещё раз.';
+ }
+}
+
 let activeVisit=null;
 function closeVisit(restoreFocus=true){
  const trigger=activeVisit;
@@ -3056,6 +3134,7 @@ function openVisit(order,trigger){
  closeVisit(false);
  activeVisit=trigger;
  trigger.setAttribute('aria-expanded','true');
+ $('visitClose').textContent=$('seriesRows').contains(trigger)?'Вернуться к серии':'Вернуться к календарю';
  $('visitDetails').append(buildOrderCard(order));
  $('visitPanel').hidden=false;
  $('visitClose').focus({preventScroll:true});
@@ -3447,11 +3526,11 @@ $('orderFilterStatus').addEventListener('change',()=>refreshOrderSearch());
 function syncOrderPeriod(){
  $('fromField').hidden=$('toField').hidden=$('orderPeriod').value!=='custom';
 }
-for(const id of ['orderPeriod','orderFrom','orderTo','orderWorkerFilter','orderPaymentFilter']){
+for(const id of ['orderPeriod','orderFrom','orderTo','orderWorkerFilter','orderPaymentFilter','recurringFilter']){
  $(id).addEventListener('change',()=>{syncOrderPeriod();refreshOrderSearch();});
 }
 $('resetOrderFilters').addEventListener('click',()=>{
- $('orderFrom').value=$('orderTo').value=$('orderPeriod').value=$('orderWorkerFilter').value=$('orderPaymentFilter').value='';
+ $('recurringFilter').value=$('orderFrom').value=$('orderTo').value=$('orderPeriod').value=$('orderWorkerFilter').value=$('orderPaymentFilter').value='';
  syncOrderPeriod();
  $('orderSearch').value='';$('orderFilterStatus').value='';refreshOrderSearch();
 });
@@ -3737,6 +3816,12 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
    finally{historyButton.disabled=false;historyButton.removeAttribute("aria-disabled");}
   });
   controls.append(historyButton);
+  if(order.seriesId&&canPrepareReminders()&&afterSave===loadCloudOrders){
+   const series=document.createElement('button');
+   series.type='button';series.textContent='Серия №'+order.seriesId.slice(0,8);
+   series.onclick=()=>openSeriesOverview(order.seriesId,series);
+   controls.append(series);
+  }
   if(['owner','administrator','manager'].includes(currentRole)&&order.status!=='cancelled'&&Number(order.balanceAmount)>0){
    const pay=document.createElement('button');
    pay.type='button';pay.textContent='К оплате';
@@ -4005,6 +4090,7 @@ function clearSeriesPlan(){
  $('seriesSave').disabled=false;
  seriesTicket++;
  seriesModel=null;
+ $('savedSeries').hidden=true;
  $('seriesDates').replaceChildren();
  $('seriesAmount').textContent=$('seriesStatus').textContent=$('seriesMessage').value='';
  $('seriesActions').hidden=true;
@@ -4059,7 +4145,7 @@ async function previewSeries(){
  if(addressLoading){status.textContent='Дождитесь загрузки адреса.';return;}
  const dates=seriesDates(first,mode,count);
  if(!dates.length){status.textContent='Выберите другую дату или время. Не все выезды можно запланировать на этот час.';return;}
- const plan=seriesModel={draft,company:currentCompanyId,user:currentUser,source:orderSource,rows:[]};
+ const plan=seriesModel={id:crypto.randomUUID().replaceAll("-",""),draft,company:currentCompanyId,user:currentUser,source:orderSource,rows:[]};
  const url=orderPageUrl()+'&customerId='+encodeURIComponent(orderSource.customerId)+'&scheduledFrom='+(dates[0]-86400)+'&scheduledTo='+(dates.at(-1)+duration*60)+'&limit=100';
  const seen=new Set(),existing=[];
  status.textContent='Проверяем заказы клиента…';
@@ -4081,7 +4167,7 @@ async function previewSeries(){
    input.type='checkbox';input.checked=!blocked;input.disabled=blocked;
    text.textContent=label+(blocked?' · Уже есть заказ':'');
    line.append(input,text);$('seriesDates').append(line);
-   plan.rows.push({time,label,input,text,blocked,key:crypto.randomUUID()});
+   plan.rows.push({time,label,input,text,blocked,key:'s1:'+plan.id+':'+crypto.randomUUID()});
    input.onchange=()=>{seriesSummary(plan);showStaffing(plan);};
   }
   seriesSummary(plan);
@@ -4131,6 +4217,8 @@ async function saveSeries(){
   const done=plan.rows.filter(row=>row.done).length;
   if(seriesCurrent(plan)){
    seriesSummary(plan);
+   $('savedSeries').hidden=!done;
+   $('savedSeries').onclick=()=>openSeriesOverview(plan.id,$('savedSeries'));
    status.textContent='Подтверждено заказов: '+done+'. '+message;
   }
   if(done&&plan.company===currentCompanyId&&plan.user===currentUser){
@@ -5301,6 +5389,7 @@ if(name!=='customers'){
  leadVersion++;leadDigits=leadName='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');
  $('leadRows').replaceChildren();$('leadState').textContent='';$('leadInbox').hidden=true;
 }
+if(name!=='orders')closeSeriesOverview();
 if(name!=='orders'&&activeVisit)closeVisit(false);
 if(name!=='orders'&&orderSource){addressRequest++;orderSource=null;clearSeriesPlan();}
 document.querySelectorAll('.page').forEach(p=>{
