@@ -821,11 +821,11 @@ button:disabled,.btn:disabled{
 #seriesExtension label{display:grid;gap:6px;min-width:0;color:#193e72;font-weight:600}
 #seriesExtension :is(select,button){min-width:0;width:100%;min-height:44px;white-space:normal;height:auto;box-sizing:border-box}
 #seriesExtension select{background:white;border:1px solid #b1c8e6;color:#173c70;border-radius:10px;font-size:16px;padding:8px}
-#seriesUpcoming{display:grid;gap:10px;margin-top:12px;min-width:0}
-#seriesUpcoming :is(button,textarea,details){box-sizing:border-box;width:100%;min-width:0;white-space:normal;height:auto}
-#seriesUpcoming textarea{padding:10px;border:1px solid #b1c8e6;border-radius:10px;font-size:16px;white-space:pre-wrap;color:#173c70;background:white}
-#seriesUpcoming summary{cursor:pointer;padding:12px 0;font-weight:700}
-#seriesUpcoming button{min-height:44px;margin-bottom:6px}
+:is(#seriesUpcoming,#seriesDebt){display:grid;gap:10px;margin-top:12px;min-width:0}
+:is(#seriesUpcoming,#seriesDebt) :is(button,textarea,details){box-sizing:border-box;width:100%;min-width:0;white-space:normal;height:auto}
+:is(#seriesUpcoming,#seriesDebt) textarea{padding:10px;border:1px solid #b1c8e6;border-radius:10px;font-size:16px;white-space:pre-wrap;color:#173c70;background:white}
+:is(#seriesUpcoming,#seriesDebt) summary{cursor:pointer;padding:12px 0;font-weight:700}
+:is(#seriesUpcoming,#seriesDebt) button{min-height:44px;margin-bottom:6px}
 #seriesRows{display:grid;gap:8px;margin-top:12px}
 #seriesRows button{display:grid;gap:5px;width:100%;min-width:0;background:white;color:#193e72;border:1px solid #c7d7f0;border-radius:10px;padding:12px;text-align:left;white-space:normal;height:auto;font-size:14px}
 #seriesRows button[aria-expanded=true]{border-color:#235fcc;background:#e6efff}
@@ -1381,7 +1381,7 @@ button:disabled,.btn:disabled{
 <button class="btn ghost" type="button" id="seriesClose">Закрыть серию</button>
 <button class="btn ghost" type="button" id="seriesReload">Обновить серию</button>
 <h3 id="seriesHeading" tabindex="-1"></h3>
-<div id="seriesTotals" role="status"></div><div id="seriesUpcoming"></div><div id="seriesExtension"></div><div id="seriesRows"></div>
+<div id="seriesTotals" role="status"></div><div id="seriesDebt"></div><div id="seriesUpcoming"></div><div id="seriesExtension"></div><div id="seriesRows"></div>
 </section>
 <section id="visitPanel" aria-label="Заказ из календаря" hidden>
 <button type="button" class="btn secondary" id="visitClose">Вернуться к календарю</button>
@@ -3177,6 +3177,70 @@ function renderUpcomingVisits(visits,current){
  panel.append(label,field,copy,calendar,feedback);box.append(panel);
 }
 
+async function readSeriesVisits(id,current){
+  const visits=[],seen=new Set();
+  let cursor='';
+  do{
+   const data=await readCloudState(orderPageUrl()+'&seriesId='+encodeURIComponent(id)+'&limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+   if(!current())return null;
+   if(!Array.isArray(data.orders)||data.orders.some(o=>o.seriesId!==id))throw Error();
+   visits.push(...data.orders);
+   cursor=data.nextCursor;
+   if(cursor&&seen.has(cursor))throw Error();
+   seen.add(cursor);
+  }while(cursor);
+  if(new Set(visits.map(o=>o.id)).size!==visits.length)throw Error('duplicate_visit');
+  return visits;
+}
+
+function seriesDebt(visits){
+ const customer=visits[0]?.customerId;
+ if(!customer||visits.some(o=>o.customerId!==customer))return null;
+ const completed=visits.filter(o=>o.status==='completed');
+ if(completed.some(o=>!Number.isSafeInteger(o.balanceAmount)||o.balanceAmount<0))return null;
+ return completed.filter(o=>o.balanceAmount>0).map(o=>({
+  id:o.id,date:o.scheduledAt,amount:o.balanceAmount
+ })).sort((a,b)=>a.date-b.date||String(a.id).localeCompare(String(b.id)));
+}
+function renderSeriesDebt(id,visits,current){
+ const box=$('seriesDebt'),items=seriesDebt(visits);
+ if(!items?.length)return;
+ const total=items.reduce((sum,o)=>sum+o.amount,0);
+ const panel=document.createElement('details'),title=document.createElement('summary');
+ title.textContent='Напомнить об оплате · '+rub(total);
+ const field=document.createElement('textarea'),copy=document.createElement('button'),status=document.createElement('div');
+ field.readOnly=true;field.rows=6;field.setAttribute('aria-label','Напоминание об оплате серии');
+ const message=['Здравствуйте! Осталось оплатить выполненные уборки:',
+  ...items.map(o=>'• '+(o.date?formatOrderDateTime(o.date):'Без даты')+' — '+rub(o.amount)),
+  'Всего к оплате: '+rub(total)+'.','Если вы уже внесли оплату, сообщите нам, пожалуйста. Спасибо!'].join('\n');
+ field.value=message;
+ copy.type='button';copy.className='btn';copy.textContent='Проверить и скопировать';
+ status.setAttribute('role','status');
+ status.textContent='В сообщении только завершённые уборки с остатком к оплате.';
+ copy.onclick=async()=>{
+  if(!current()||copy.disabled)return;
+  copy.disabled=true;status.textContent='Проверяем оплаты…';
+  try{
+   const fresh=await readSeriesVisits(id,current);
+   if(!fresh||!current())return;
+   if(fresh[0]?.customerId!==visits[0].customerId||JSON.stringify(seriesDebt(fresh))!==JSON.stringify(items)){
+    field.value='';field.hidden=true;
+    status.textContent='Данные изменились. Обновите серию перед отправкой.';return;
+   }
+  }catch{
+   if(current()){status.textContent='Не удалось проверить оплаты. Попробуйте ещё раз.';copy.disabled=false;}
+   return;
+  }
+  try{
+   await navigator.clipboard.writeText(message);
+   if(current())status.textContent='Напоминание скопировано.';
+  }catch{
+   if(current()){field.focus();field.select();status.textContent='Выберите «Скопировать» для выделенного текста.';}
+  }finally{copy.disabled=false;}
+ };
+ panel.append(title,field,copy,status);box.append(panel);
+}
+
 let overviewVersion=0,overviewTrigger=null;
 function closeSeriesOverview(){
  overviewVersion++;
@@ -3184,6 +3248,7 @@ function closeSeriesOverview(){
  $('seriesOverview').hidden=true;
  $('seriesExtension').replaceChildren();
  $('seriesUpcoming').replaceChildren();
+ $('seriesDebt').replaceChildren();
  $('seriesRows').replaceChildren();
  $('seriesHeading').textContent=$('seriesTotals').textContent='';
  overviewTrigger=null;
@@ -3207,20 +3272,11 @@ async function openSeriesOverview(id,trigger){
  $('seriesOverview').hidden=false;
  heading.focus();
  try{
-  const visits=[],seen=new Set();
-  let cursor='';
-  do{
-   const data=await readCloudState(orderPageUrl()+'&seriesId='+encodeURIComponent(id)+'&limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
-   if(!current())return;
-   if(!Array.isArray(data.orders)||data.orders.some(o=>o.seriesId!==id))throw Error();
-   visits.push(...data.orders);
-   cursor=data.nextCursor;
-   if(cursor&&seen.has(cursor))throw Error();
-   seen.add(cursor);
-  }while(cursor);
+  const visits=await readSeriesVisits(id,current);
+  if(!visits||!current())return;
   if(!visits.length){summary.textContent='Выезды не найдены.';return;}
   if(visits[0].customerName)heading.textContent+=' · '+visits[0].customerName;
-  let due=0,completed=0,cancelled=0;
+  let due=0,completedDue=0,completed=0,cancelled=0;
   for(const order of visits){
    const button=document.createElement('button'),date=document.createElement('strong'),meta=document.createElement('span');
    button.type='button';
@@ -3230,7 +3286,7 @@ async function openSeriesOverview(id,trigger){
    const parts=[orderStatusLabels[order.status]||order.status,order.executorName||'Не назначен'];
    if(order.status==='cancelled')cancelled++;
    else{
-    if(order.status==='completed')completed++;
+    if(order.status==='completed'){completed++;completedDue+=Number(order.balanceAmount);}
     due+=Number(order.balanceAmount);
     parts.push('Остаток '+rub(order.balanceAmount));
    }
@@ -3242,6 +3298,10 @@ async function openSeriesOverview(id,trigger){
   renderExtension(visits,current);
   renderUpcomingVisits(visits,current);
   summary.textContent='Выездов: '+visits.length+' · Завершено: '+completed+' · Отменено: '+cancelled+' · К оплате без отменённых: '+rub(due);
+  const split=document.createElement('div');
+  split.textContent='За выполненные уборки: '+rub(completedDue)+' · За остальные активные: '+rub(due-completedDue);
+  summary.append(split);
+  renderSeriesDebt(id,visits,current);
  }catch{
   if(current())summary.textContent='Не удалось загрузить серию. Откройте её ещё раз.';
  }

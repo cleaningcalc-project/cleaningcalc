@@ -449,7 +449,7 @@ for(const width of [320,390,1440]){
 for(const width of [320,390,1440]){
  for(const staffing of [false,true])test("Plan monthly repeats, skip overlaps and retry only unfinished dates, staffing="+staffing+" at "+width,async({page})=>{
   await page.setViewportSize({width,height:860});
-  let includeFuture=false;
+  let includeFuture=false,settled=false;
   const sent=[];
   page.on("dialog",dialog=>dialog.accept());
   await page.route("**/*",route=>{
@@ -471,7 +471,7 @@ for(const width of [320,390,1440]){
     if(q.has("seriesId")||q.has("recurring")){
      const seriesId=sent[0].idempotencyKey.split(":")[1];
      const base={seriesId,calculationId:"estimate",repeatType:"regular",repeatTotal:4500,repeatArea:50,customerId:"client",customerName:"Анна",priceAmount:4500,durationMinutes:90};
-     json.orders=[{...base,id:"saved-1",scheduledAt:sent[0].scheduledAt,status:"completed",executorName:"Борис",balanceAmount:1500,paidAmount:3000},
+     json.orders=[{...base,id:"saved-1",scheduledAt:sent[0].scheduledAt,status:"completed",executorName:"Борис",balanceAmount:settled?0:1500,paidAmount:settled?4500:3000},
       {...base,id:"saved-3",scheduledAt:sent[1].scheduledAt,status:"cancelled",balanceAmount:4500}];
      if(q.has("recurring")||includeFuture)json.orders.push({...base,id:"future",scheduledAt:sent[1].scheduledAt+86400,status:"assigned",
       executorName:"Дарья",address:"Дом 1",notes:"Код двери",balanceAmount:4500});
@@ -552,6 +552,23 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#seriesUpcoming")).toHaveText("Предстоящих выездов нет.");
   includeFuture=true;
   await page.click("#seriesReload");
+  await expect(page.locator("#seriesTotals")).toContainText(/выполненные уборки: 1\s?500.*активные: 4\s?500/);
+  await page.click("#seriesDebt summary");
+  const debt=page.locator("#seriesDebt textarea");
+  await expect(debt).toHaveValue(/Всего к оплате: 1\s?500/);
+  await expect(debt).not.toHaveValue(/Борис|Дарья|Дом 1|Код двери|Анна|4\s?500|saved-1/);
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copied=text},configurable:true}));
+  await page.click("#seriesDebt button");
+  await expect(page.locator("#seriesDebt")).toContainText("Напоминание скопировано");
+  expect(await page.evaluate(()=>window.copied)).toBe(await debt.inputValue());
+  settled=true;
+  await page.evaluate(()=>window.copied=null);
+  await page.click("#seriesDebt button");
+  await expect(page.locator("#seriesDebt")).toContainText("Данные изменились");
+  await expect(debt).toBeHidden();
+  expect(await page.evaluate(()=>window.copied)).toBeNull();
+  await page.click("#seriesReload");
+  await expect(page.locator("#seriesDebt")).toBeEmpty();
   await page.click("#clientSchedule summary");
   const message=page.locator("#clientSchedule textarea");
   await expect(message).toHaveValue(/1 апреля/);
