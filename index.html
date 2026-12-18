@@ -826,6 +826,9 @@ button:disabled,.btn:disabled{
 :is(#seriesUpcoming,#seriesDebt) textarea{padding:10px;border:1px solid #b1c8e6;border-radius:10px;font-size:16px;white-space:pre-wrap;color:#173c70;background:white}
 :is(#seriesUpcoming,#seriesDebt) summary{cursor:pointer;padding:12px 0;font-weight:700}
 :is(#seriesUpcoming,#seriesDebt) button{min-height:44px;margin-bottom:6px}
+#seriesRows button[hidden],#seriesTools:empty{display:none!important}
+#seriesTools{display:grid;gap:8px;margin-top:12px;min-width:0}
+#seriesTools select{width:100%;min-width:0;max-width:100%;font-size:16px;min-height:44px;background:white;color:#193e72;border:1px solid #b1c8e6;border-radius:10px;padding:8px}
 #seriesRows{display:grid;gap:8px;margin-top:12px}
 #seriesRows button{display:grid;gap:5px;width:100%;min-width:0;background:white;color:#193e72;border:1px solid #c7d7f0;border-radius:10px;padding:12px;text-align:left;white-space:normal;height:auto;font-size:14px}
 #seriesRows button[aria-expanded=true]{border-color:#235fcc;background:#e6efff}
@@ -1381,7 +1384,7 @@ button:disabled,.btn:disabled{
 <button class="btn ghost" type="button" id="seriesClose">Закрыть серию</button>
 <button class="btn ghost" type="button" id="seriesReload">Обновить серию</button>
 <h3 id="seriesHeading" tabindex="-1"></h3>
-<div id="seriesTotals" role="status"></div><div id="seriesDebt"></div><div id="seriesUpcoming"></div><div id="seriesExtension"></div><div id="seriesRows"></div>
+<div id="seriesTotals" role="status"></div><div id="seriesDebt"></div><div id="seriesUpcoming"></div><div id="seriesExtension"></div><div id="seriesTools"></div><div id="seriesRows"></div>
 </section>
 <section id="visitPanel" aria-label="Заказ из календаря" hidden>
 <button type="button" class="btn secondary" id="visitClose">Вернуться к календарю</button>
@@ -2536,12 +2539,25 @@ function resetOrderReceipt(){
 }
 $('paymentBack').addEventListener('click',async()=>{
  if(!paymentReturn||$('recordPayment').disabled)return;
- const {company,user,saved}=paymentReturn;
+ const {company,user,saved,series}=paymentReturn;
  if(company!==currentCompanyId||user!==currentUser||currentRole==='executor')return;
  showPage('orders');
  const heading=$('companyOrdersTitle');
  heading.focus({preventScroll:true});
  heading.scrollIntoView({block:'center',behavior:'instant'});
+ if(series&&(!saved||saved.orderId===series.orderId)){
+  const ticket=receiptVersion;
+  try{await ordersOpening?.ready;}catch{/* The series loads independently. */}
+  if(ticket!==receiptVersion||company!==currentCompanyId||user!==currentUser||!$('seriesOverview').hidden||activeVisit)return;
+  await openSeriesOverview(series.id,heading,series.filter);
+  if(ticket===receiptVersion&&saved&&!$('seriesOverview').hidden&&$('seriesFilter')&&$('seriesReload').dataset.series===series.id){
+   const receipt=document.createElement('div');
+   receipt.setAttribute('role','status');
+   receipt.textContent=(saved.replayed?'Оплата записана ранее':'Оплата записана')+' · '+rub(saved.amount);
+   $('seriesTotals').prepend(receipt);
+  }
+  return;
+ }
  if(!saved)return;
  const version=receiptVersion,box=$('orderReceipt');
  const current=()=>version===receiptVersion&&company===currentCompanyId&&user===currentUser&&currentRole!=='executor';
@@ -3040,7 +3056,12 @@ async function recordPayment(){
   delete pendingPayments[paymentFingerprint];
   if(Object.keys(pendingPayments).length)localStorage.setItem(storageKey,JSON.stringify({keys:pendingPayments}));
   else localStorage.removeItem(storageKey);
-  if(returnContext&&returnContext===paymentReturn)returnContext.saved={orderId:saved.orderId,amount:saved.amount,replayed:result.replayed===true};
+  if(returnContext&&returnContext===paymentReturn){
+   returnContext.saved={orderId:saved.orderId,amount:saved.amount,replayed:result.replayed===true};
+   if(returnContext.series&&returnContext.series.orderId!==saved.orderId){
+    returnContext.series=null;$('paymentBack').textContent='Вернуться к заказам';
+   }
+  }
   $('paymentAmount').value='';$('paymentNote').value='';$('paymentStatus').textContent=result.replayed?'Оплата записана ранее.':'Оплата записана.';
   toast(result.replayed?'Повторная запись не создана':'Оплата зарегистрирована');
   try{await loadFinance();}
@@ -3130,6 +3151,7 @@ function renderUpcomingVisits(visits,current){
  next.onclick=()=>{
   const row=$('seriesRows').children[visits.indexOf(future[0])];
   if(!current()||!row)return;
+  if(row.hidden){$('seriesFilter').value='all';$('seriesFilter').onchange();}
   if(activeVisit!==row)row.click();
   else $('visitClose').focus();
  };
@@ -3250,6 +3272,7 @@ function closeSeriesOverview(){
  $('seriesUpcoming').replaceChildren();
  $('seriesDebt').replaceChildren();
  $('seriesRows').replaceChildren();
+ $('seriesTools').replaceChildren();
  $('seriesHeading').textContent=$('seriesTotals').textContent='';
  overviewTrigger=null;
 }
@@ -3258,12 +3281,49 @@ $('seriesClose').onclick=()=>{
  closeSeriesOverview();
  (origin?.isConnected?origin:$('companyOrdersTitle')).focus();
 };
-async function openSeriesOverview(id,trigger){
+function renderSeriesTools(visits,initial,current){
+ const tools=$('seriesTools'),rows=$('seriesRows');
+ const label=document.createElement('label'),select=document.createElement('select'),info=document.createElement('div');
+ label.htmlFor=select.id='seriesFilter';
+ label.textContent='Выезды в серии';
+ select.setAttribute('aria-controls','seriesRows');
+ info.setAttribute('role','status');
+ const filters={
+  all:['Все выезды',()=>true],
+  due:['Выполнены с долгом',o=>o.status==='completed'&&o.balanceAmount>0],
+  paid:['Выполнены без долга',o=>o.status==='completed'&&o.balanceAmount===0],
+  active:['В работе и в плане',o=>!['completed','cancelled'].includes(o.status)],
+  cancelled:['Отменены',o=>o.status==='cancelled']
+ };
+ for(const [key,[name,match]] of Object.entries(filters)){
+  select.add(new Option(name+' ('+visits.filter(match).length+')',key));
+ }
+ select.value=initial;
+ select.onchange=()=>{
+  if(!current())return;
+  const match=filters[select.value][1];
+  let count=0,due=0;
+  visits.forEach((order,index)=>{
+   const row=rows.children[index];
+   row.hidden=!match(order);
+   if(row.hidden&&activeVisit===row)closeVisit(false);
+   if(row.hidden)return;
+   count++;
+   if(order.status!=='cancelled')due+=order.balanceAmount;
+  });
+  info.textContent=count?'Показано '+count+' из '+visits.length+(select.value==='cancelled'?'':' · Остаток '+rub(due)):
+   select.value==='due'?'Все выполненные уборки без задолженности.':'Нет выездов по этому фильтру.';
+ };
+ tools.append(label,select,info);
+ select.onchange();
+}
+async function openSeriesOverview(id,trigger,filter='all'){
  if(!canPrepareReminders()||!$('orders').classList.contains('active'))return;
  closeSeriesOverview();
  closeVisit(false);
  overviewTrigger=trigger;
- $('seriesReload').onclick=()=>openSeriesOverview(id,trigger);
+ $('seriesReload').dataset.series=id;
+ $('seriesReload').onclick=()=>openSeriesOverview(id,trigger,$('seriesFilter')?.value||filter);
  const company=currentCompanyId,user=currentUser,version=overviewVersion;
  const current=()=>version===overviewVersion&&company===currentCompanyId&&user===currentUser&&canPrepareReminders();
  const heading=$('seriesHeading'),summary=$('seriesTotals'),rows=$('seriesRows');
@@ -3295,6 +3355,7 @@ async function openSeriesOverview(id,trigger){
    button.onclick=()=>openVisit(order,button);
    rows.append(button);
   }
+  renderSeriesTools(visits,filter,current);
   renderExtension(visits,current);
   renderUpcomingVisits(visits,current);
   summary.textContent='Выездов: '+visits.length+' · Завершено: '+completed+' · Отменено: '+cancelled+' · К оплате без отменённых: '+rub(due);
@@ -4020,7 +4081,13 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
    pay.type='button';pay.textContent='К оплате';
    pay.addEventListener('click',()=>{
     if($('recordPayment').disabled){toast('Дождитесь сохранения предыдущей оплаты.');return;}
+    const series=order.seriesId&&$('seriesRows').contains(activeVisit)&&$('visitDetails').contains(pay)
+     ?{id:order.seriesId,filter:$('seriesFilter').value,orderId:order.id}:null;
     showPage('finance',order.id);
+    if(series&&paymentReturn){
+     paymentReturn.series=series;
+     $('paymentBack').textContent='Вернуться к серии';
+    }
    });
    controls.append(pay);
   }
@@ -5587,6 +5654,7 @@ if(name!=='finance'&&reportExportToken)stopReportExport();
 resetOrderReceipt();
 paymentReturn=name==='finance'&&priorityOrderId&&cloudMode&&currentRole!=='executor'?{company:currentCompanyId,user:currentUser}:null;
 $('paymentBack').hidden=!paymentReturn;
+$('paymentBack').textContent='Вернуться к заказам';
 if(name!=='history'&&(unreadOnly()||$('quoteWork').value))setReplyMode(false);
 if(name!=='customers'){
  leadVersion++;leadDigits=leadName='';$('leadPhone').value='';$('leadPhone').setCustomValidity('');

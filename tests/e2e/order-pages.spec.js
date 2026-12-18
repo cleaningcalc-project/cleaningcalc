@@ -450,6 +450,7 @@ for(const width of [320,390,1440]){
  for(const staffing of [false,true])test("Plan monthly repeats, skip overlaps and retry only unfinished dates, staffing="+staffing+" at "+width,async({page})=>{
   await page.setViewportSize({width,height:860});
   let includeFuture=false,settled=false;
+  const receipts=[];
   const sent=[];
   page.on("dialog",dialog=>dialog.accept());
   await page.route("**/*",route=>{
@@ -465,6 +466,14 @@ for(const width of [320,390,1440]){
     sent.push(req.postDataJSON());
     if(sent.length===2)return route.fulfill({status:503,json:{error:"unavailable"}});
     json.order={id:"saved-"+sent.length,status:staffing?"assigned":"new",assignedTo:req.postDataJSON().seriesWorker};
+   }
+   if(url.pathname==="/api/payments"){
+    if(req.method()==="POST"){
+     const {orderId,amount,paymentMethod}=req.postDataJSON();
+     receipts.push({orderId,amount});
+     settled=true;
+     json.payment={id:"receipt",orderId,amount,paymentMethod};
+    }else if(!settled)json.balances=[{orderId:"saved-1",balanceAmount:1500,customerName:"Анна"}];
    }
    if(url.pathname==="/api/orders"&&req.method()==="GET"){
     json.orders=[];
@@ -579,7 +588,10 @@ for(const width of [320,390,1440]){
   expect(file.match(/BEGIN:VEVENT/g)).toHaveLength(1);
   expect(file).not.toMatch(/LOCATION|Дарья|Борис|Код двери|Дом 1|company|future/);
   expect(await page.locator("#seriesOverview").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.selectOption("#seriesFilter","cancelled");
+  await expect(page.locator("#seriesRows button:visible")).toHaveCount(1);
   await page.locator("#seriesUpcoming > button").click();
+  await expect(page.locator("#seriesFilter")).toHaveValue("all");
   await expect(page.locator("#visitDetails")).toContainText("Дарья");
   await page.click("#visitClose");
   await page.click("#seriesClose");
@@ -616,5 +628,26 @@ for(const width of [320,390,1440]){
   expect(sent[3].idempotencyKey.split(":")[1]).toBe(sent[0].idempotencyKey.split(":")[1]);
   expect(sent[3]).toMatchObject({extendFrom:"future",customerId:"client",calculationId:"estimate",notes:"",expectedAmount:4500});
   expect(sent[3].seriesWorker).toBeUndefined();
+  settled=false;
+  await page.click("#savedSeries");
+  await page.selectOption("#seriesFilter","due");
+  const visible=page.locator("#seriesRows button:visible");
+  await expect(visible).toHaveCount(1);
+  await expect(visible).toContainText("Борис");
+  await page.click("#seriesReload");
+  await expect(page.locator("#seriesFilter")).toHaveValue("due");
+  await visible.click();
+  await page.locator("#visitDetails").getByRole("button",{name:"К оплате",exact:true}).click();
+  await expect(page.locator("#paymentAmount")).toHaveValue("1500");
+  await page.click("#recordPayment");
+  await expect(page.locator("#paymentStatus")).toContainText("Оплата записана");
+  await page.click("#paymentBack");
+  await expect(page.locator("#seriesFilter")).toHaveValue("due");
+  await expect(page.locator("#seriesTools")).toContainText("без задолженности");
+  await expect(page.locator("#seriesTotals")).toContainText(/Оплата записана.*1\s?500/);
+  await expect(visible).toHaveCount(0);
+  await page.selectOption("#seriesFilter","paid");
+  await expect(visible).toContainText("Борис");
+  expect(receipts).toEqual([{orderId:"saved-1",amount:1500}]);
  });
 }
