@@ -10,6 +10,8 @@ const STATUSES = new Set(["new", "assigned", "in_progress", "completed", "cancel
 const PAYMENT_STATUS = `CASE WHEN COALESCE(pay.paidAmount, 0) >= o.price_amount THEN 'paid'
                  WHEN COALESCE(pay.paidAmount, 0) > 0 THEN 'partial'
                  ELSE 'unpaid' END`;
+// A shared random prefix groups visits while the suffix keeps each retry unique.
+const SERIES_SQL = "CASE WHEN o.idempotency_key GLOB 's1:" + "[0-9a-f]".repeat(32) + ":*' THEN substr(o.idempotency_key,4,32) END";
 const MAX_ADDRESS = 240;
 const MAX_NOTES = 2000;
 const MAX_SCHEDULE_TIMESTAMP = 4102444800;
@@ -128,13 +130,22 @@ export async function onRequestGet({ request, env }) {
   const scheduledTo = url.searchParams.get("scheduledTo");
   let scheduleFilter = "";
   const queryValues = [executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, executor ? 1 : 0, companyId, companyId, auth.user.id, auth.role, status, status, executor ? 1 : 0, auth.user.id];
+  const seriesId = url.searchParams.get("seriesId");
+  const recurring = url.searchParams.get("recurring");
+  if (seriesId !== null || recurring !== null) {
+    if (executor) return json({error:"forbidden"},403);
+    if (seriesId !== null && !/^[0-9a-f]{32}$/.test(seriesId) || recurring !== null && recurring !== "1")
+      return json({error:"invalid_series"},400);
+    scheduleFilter += seriesId === null ? ` AND (${SERIES_SQL}) IS NOT NULL` : " AND o.idempotency_key GLOB ?";
+    if (seriesId !== null) queryValues.push("s1:"+seriesId+":*");
+  }
   if (scheduledFrom !== null || scheduledTo !== null) {
     const start = scheduledFrom === null ? NaN : Number(scheduledFrom);
     const end = scheduledTo === null ? NaN : Number(scheduledTo);
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
       return json({ error: "invalid_schedule_range" }, 400);
     }
-    scheduleFilter = " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
+    scheduleFilter += " AND o.scheduled_at >= ? AND o.scheduled_at < ?";
     queryValues.push(start, end);
   }
   const payment = url.searchParams.get("payment");
@@ -215,6 +226,7 @@ export async function onRequestGet({ request, env }) {
   const rows = await env.DB.prepare(
     `SELECT ${includeMarks ? "o.reminder_sent_at AS reminderSentAt, o.reminder_revision AS reminderRevision," : ""}
             ${customerId !== null ? "estimate.cleaning_type AS repeatType, estimate.area AS repeatArea, estimate.total_amount AS repeatTotal," : ""}
+            ${!executor && (seriesId !== null || recurring || url.searchParams.get("includeSeries")==="1") ? SERIES_SQL+" AS seriesId," : ""}
             o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt, o.duration_minutes AS durationMinutes,
             o.address, o.notes, CASE WHEN ? = 1 THEN NULL ELSE o.price_amount END AS priceAmount,
@@ -300,6 +312,8 @@ export async function onRequestPost({ request, env }) {
   const priceAmount = lead?lead.amount:Number(calculation.total_amount || 0);
 
   const series = body.seriesVisit === true;
+  if (idempotencyKey.startsWith("s1:") && (!series || !/^s1:[a-f0-9]{32}:[a-f0-9-]{36}$/.test(idempotencyKey)))
+    return json({error:"invalid_series"},400);
   const workerId = body.seriesWorker ?? null;
   const travel = body.seriesTravel ?? 0;
   if (workerId !== null && (!series || !validId(workerId))) return json({error:"invalid_assignee"},400);
