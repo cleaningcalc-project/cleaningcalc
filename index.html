@@ -817,6 +817,10 @@ button:disabled,.btn:disabled{
 #repeatPricing button,#createOrder{white-space:normal;height:auto;min-height:46px}
 #seriesOverview[hidden],#savedSeries[hidden]{display:none!important}
 #seriesOverview{margin:16px 0;padding:14px;background:#f4f8ff;color:#183d74;border:1px solid #c9d9f4;border-radius:14px;overflow-wrap:anywhere}
+#seriesExtension:not(:empty){display:grid;gap:8px;margin:12px 0;padding:12px 0;border-block:1px solid #c7d7f0}
+#seriesExtension label{display:grid;gap:6px;min-width:0;color:#193e72;font-weight:600}
+#seriesExtension :is(select,button){min-width:0;width:100%;min-height:44px;white-space:normal;height:auto;box-sizing:border-box}
+#seriesExtension select{background:white;border:1px solid #b1c8e6;color:#173c70;border-radius:10px;font-size:16px;padding:8px}
 #seriesUpcoming{display:grid;gap:10px;margin-top:12px;min-width:0}
 #seriesUpcoming :is(button,textarea,details){box-sizing:border-box;width:100%;min-width:0;white-space:normal;height:auto}
 #seriesUpcoming textarea{padding:10px;border:1px solid #b1c8e6;border-radius:10px;font-size:16px;white-space:pre-wrap;color:#173c70;background:white}
@@ -1377,7 +1381,7 @@ button:disabled,.btn:disabled{
 <button class="btn ghost" type="button" id="seriesClose">Закрыть серию</button>
 <button class="btn ghost" type="button" id="seriesReload">Обновить серию</button>
 <h3 id="seriesHeading" tabindex="-1"></h3>
-<div id="seriesTotals" role="status"></div><div id="seriesUpcoming"></div><div id="seriesRows"></div>
+<div id="seriesTotals" role="status"></div><div id="seriesUpcoming"></div><div id="seriesExtension"></div><div id="seriesRows"></div>
 </section>
 <section id="visitPanel" aria-label="Заказ из календаря" hidden>
 <button type="button" class="btn secondary" id="visitClose">Вернуться к календарю</button>
@@ -3055,6 +3059,64 @@ let calendarWeekStart = null;
 let dispatchDayIndex='';
 function localDayKey(date){return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');}
 function mondayOf(date){const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setDate(d.getDate()-(d.getDay()+6)%7);return d;}
+function renderExtension(visits,current){
+ const box=$('seriesExtension');
+ const active=visits.filter(o=>o.status!=='cancelled');
+ const last=active.at(-1);
+ if(!last||!last.customerId||visits.some(o=>o.customerId!==last.customerId))return;
+ if(!last.scheduledAt||!last.calculationId||!Number.isSafeInteger(last.repeatTotal)||
+    last.repeatTotal!==last.priceAmount||!Object.hasOwn(labels,last.repeatType)||!(last.repeatArea>0)){
+  box.textContent='Для продления нужны дата последней уборки и действующая смета с той же ценой.';
+  return;
+ }
+ const label=document.createElement('label'),mode=document.createElement('select'),start=document.createElement('button');
+ label.textContent='Интервал продления';
+ mode.id='extendInterval';
+ mode.add(new Option('Выберите интервал',''));
+ for(const item of $('seriesMode').options)if(item.value)mode.add(new Option(item.text,item.value));
+ label.append(mode);
+ start.id='extendSeries';start.type='button';start.className='btn secondary';start.disabled=true;
+ start.textContent='Продлить серию';
+ const hint=document.createElement('div');hint.setAttribute('role','status');
+ hint.textContent='После '+formatOrderDateTime(last.scheduledAt)+' · '+rub(last.repeatTotal)+' за уборку';
+ let next,step;
+ mode.onchange=()=>{
+  start.disabled=true;next=null;
+  if(!mode.value){hint.textContent='Выберите интервал продления.';return;}
+  const anchor=new Date(last.scheduledAt*1000);
+  // Jump close to today, keeping the original day when February is shorter.
+  const now=new Date();
+  const elapsed=mode.value==='month'?(now.getFullYear()-anchor.getFullYear())*12+now.getMonth()-anchor.getMonth():
+   Math.floor((now-anchor)/(Number(mode.value)*86400000));
+  for(let offset=Math.max(1,elapsed-1);offset<=Math.max(3,elapsed+2);offset++){
+   const [time]=seriesDates(anchor,mode.value,1,offset);
+   if(!time)break;
+   if(time*1000>now.getTime()){next=time;step=offset;break;}
+  }
+  start.disabled=!next;
+  hint.textContent=next?'Первый новый выезд: '+formatOrderDateTime(next)+' · '+rub(last.repeatTotal)+' за уборку':
+   'Для этого интервала нет подходящей даты.';
+ };
+ start.onclick=()=>{
+  if(!current()||!next||seriesBusy||$('createOrder').disabled)return;
+  if(next*1000<=Date.now()){mode.onchange();return;}
+  if((orderSource?.extension===last.seriesId||seriesModel?.rows.some(row=>row.input.checked&&!row.done))&&
+    !confirm('Закрыть текущий план и перейти к продлению? Уже созданные заказы сохранятся.'))return;
+  orderSource={id:last.calculationId,repeatId:last.id,customerId:last.customerId,client:last.customerName,
+   phone:last.customerPhone,type:last.repeatType,area:last.repeatArea,total:last.repeatTotal,
+   extension:last.seriesId,after:last.scheduledAt,interval:mode.value,first:next,offset:step};
+  closeSeriesOverview();
+  syncOrderCustomer();
+  writeOrderFields({address:last.address,durationMinutes:last.durationMinutes,scheduledAt:toLocalDateTimeInput(next)});
+  $('seriesMode').value=mode.value;
+  syncSeriesMode();
+  $('orderScheduledAt').focus();
+  $('orderSourceNote').scrollIntoView({block:'center'});
+  previewSeries();
+ };
+ box.append(label,start,hint);
+}
+
 function renderUpcomingVisits(visits,current){
  const box=$('seriesUpcoming'),now=Date.now();
  const future=visits.filter(o=>['new','assigned'].includes(o.status)&&o.scheduledAt*1000>now);
@@ -3120,6 +3182,7 @@ function closeSeriesOverview(){
  overviewVersion++;
  if(activeVisit&&$('seriesRows').contains(activeVisit))closeVisit(false);
  $('seriesOverview').hidden=true;
+ $('seriesExtension').replaceChildren();
  $('seriesUpcoming').replaceChildren();
  $('seriesRows').replaceChildren();
  $('seriesHeading').textContent=$('seriesTotals').textContent='';
@@ -3176,6 +3239,7 @@ async function openSeriesOverview(id,trigger){
    button.onclick=()=>openVisit(order,button);
    rows.append(button);
   }
+  renderExtension(visits,current);
   renderUpcomingVisits(visits,current);
   summary.textContent='Выездов: '+visits.length+' · Завершено: '+completed+' · Отменено: '+cancelled+' · К оплате без отменённых: '+rub(due);
  }catch{
@@ -3979,12 +4043,13 @@ const repeatSelections=new Map();
 let orderSource=null, displayedDraft=null;
 function orderCustomerId(){return orderSource?orderSource.customerId:selectedCustomerId;}
 function orderDraftKey(){
+ if(orderSource?.extension)return 'extend:'+currentCompanyId+':'+orderSource.extension;
  if(orderSource?.repeatId)return 'repeat:'+currentCompanyId+':'+orderSource.repeatId;
  return orderSource?'estimate:'+orderSource.id:selectedCustomerId;}
 let repeatVersion=0,repeatPreview=null;
 function resetRepeatPricing(){
  repeatVersion++;repeatPreview=null;
- $('repeatPricing').hidden=!orderSource?.repeatId;
+ $('repeatPricing').hidden=!orderSource?.repeatId||!!orderSource.extension;
  $('repeatShareStatus').textContent='';
  $('repeatShare').disabled=false;
  if(orderSource?.repeatId)$('repeatShare').textContent='Создать ссылку на смету за '+rub(orderSource.total);
@@ -4167,14 +4232,16 @@ function clearSeriesPlan(){
 function syncSeriesMode(){
  const key=orderSource?.repeatId?orderDraftKey():'';
  if(seriesKey!==key){$('seriesMode').value='';$('seriesCount').value='4';seriesKey=key;}
+ $('seriesMode').options[0].disabled=!!orderSource?.extension;
+ if(orderSource?.extension&&!$('seriesMode').value)$('seriesMode').value=orderSource.interval;
  clearSeriesPlan();
  $('seriesPanel').hidden=!key;
  $('seriesBody').hidden=!key||!$('seriesMode').value;
  $('createOrder').hidden=!$('seriesBody').hidden;
 }
-function seriesDates(first,mode,count){
+function seriesDates(first,mode,count,offset=0){
  const dates=[];
- for(let i=0;i<count;i++){
+ for(let i=offset;i<count+offset;i++){
   const date=new Date(first);
   if(mode==='month'){
    date.setDate(1);
@@ -4212,9 +4279,13 @@ async function previewSeries(){
   status.textContent='Укажите будущую дату, время и длительность от 1 до 1440 минут.';return;
  }
  if(addressLoading){status.textContent='Дождитесь загрузки адреса.';return;}
- const dates=seriesDates(first,mode,count);
+ if(orderSource.extension&&first.getTime()<=orderSource.after*1000){
+  status.textContent='Укажите дату после последней уборки серии.';return;
+ }
+ const anchored=orderSource.extension&&mode===orderSource.interval&&first.getTime()===orderSource.first*1000;
+ const dates=anchored?seriesDates(new Date(orderSource.after*1000),mode,count,orderSource.offset):seriesDates(first,mode,count);
  if(!dates.length){status.textContent='Выберите другую дату или время. Не все выезды можно запланировать на этот час.';return;}
- const plan=seriesModel={id:crypto.randomUUID().replaceAll("-",""),draft,company:currentCompanyId,user:currentUser,source:orderSource,rows:[]};
+ const plan=seriesModel={id:orderSource.extension||crypto.randomUUID().replaceAll("-",""),draft,company:currentCompanyId,user:currentUser,source:orderSource,rows:[]};
  const url=orderPageUrl()+'&customerId='+encodeURIComponent(orderSource.customerId)+'&scheduledFrom='+(dates[0]-86400)+'&scheduledTo='+(dates.at(-1)+duration*60)+'&limit=100';
  const seen=new Set(),existing=[];
  status.textContent='Проверяем заказы клиента…';
@@ -4271,6 +4342,7 @@ async function saveSeries(){
    status.textContent='Создаём заказ: '+row.label;
    const data=await apiRequest('/api/orders',{method:'POST',body:JSON.stringify({
     companyId:plan.company,customerId:plan.source.customerId,calculationId:plan.source.id,
+    ...(plan.source.extension?{extendFrom:plan.source.repeatId}:{}),
     idempotencyKey:row.key,seriesVisit:true,expectedAmount:plan.source.total,
     ...(row.worker?{seriesWorker:row.worker.id,seriesTravel:Number($('seriesTravel').value)}:{}),
     address:plan.draft.address.trim(),notes:plan.draft.notes.trim(),scheduledAt:row.time,durationMinutes:Number(plan.draft.durationMinutes)
@@ -4312,7 +4384,9 @@ function showOrderSource(){
  resetRepeatPricing();
  syncSeriesMode();
  const r=orderSource;
- $('orderSourceNote').textContent=r?.original
+ $('orderSourceNote').textContent=r?.extension
+  ?'Продление серии №'+r.extension.slice(0,8)+' · '+labels[r.type]+' · '+r.area+' м² · '+rub(r.total)+' за уборку. Проверьте даты и выберите исполнителей.'
+  :r?.original
   ?'Повтор заказа от '+r.date+' · '+labels[r.type]+' · '+r.area+' м². Новая смета: '+rub(r.total)+'. Прежняя цена: '+rub(r.original.total)+'.'
   :r?.repeatId
   ?'Повтор заказа от '+r.date+' · '+labels[r.type]+' · '+r.area+' м². Цена по прежней смете: '+rub(r.total)+'. Текущие тарифы не применяются.'
