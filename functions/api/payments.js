@@ -52,6 +52,34 @@ export async function onRequestGet({ request, env }) {
   // Executors receive operational order details, never financial records.
   if (!MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
   const auth = { user, role: member.role };
+  if (url.searchParams.get("customerDebts") === "1") {
+    const page = url.searchParams.get("page") ?? "0";
+    if (!/^\d{1,6}$/.test(page)) return json({error:"invalid_page"},400);
+    const result = await env.DB.prepare(
+      `WITH balances AS (
+         SELECT o.id, c.id AS customerId, c.name AS customerName,
+                o.price_amount - COALESCE(SUM(CASE WHEN r.id IS NULL THEN p.amount ELSE 0 END),0) AS due
+           FROM orders o
+           LEFT JOIN customers c ON c.company_id=o.company_id AND c.id=o.customer_id
+           LEFT JOIN order_payments p ON p.company_id=o.company_id AND p.order_id=o.id
+           LEFT JOIN order_payment_reversals r ON r.company_id=p.company_id AND r.payment_id=p.id
+          WHERE o.company_id = ? AND o.status = 'completed'
+            AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
+          GROUP BY o.company_id, o.id
+         HAVING due > 0
+       )
+       SELECT customerId, customerName, COUNT(*) AS orderCount, SUM(due) AS balance,
+              COUNT(*) OVER () AS groupCount, SUM(COUNT(*)) OVER () AS orderTotal,
+              SUM(SUM(due)) OVER () AS balanceTotal
+         FROM balances GROUP BY customerId, customerName
+        ORDER BY balance DESC, customerId ASC LIMIT 25 OFFSET ?`
+    ).bind(companyId,user.id,Number(page)*25).all();
+    const rows = result.results || [];
+    return json({
+      groups:rows.map(({customerId,customerName,orderCount,balance})=>({customerId,customerName,orderCount,balance})),
+      groupCount:rows[0]?.groupCount ?? 0, orderTotal:rows[0]?.orderTotal ?? 0, balanceTotal:rows[0]?.balanceTotal ?? 0
+    });
+  }
   const reportCursor = url.searchParams.get("reportCursor");
   const position = reportCursor === null ? null : /^(\d{1,12}):([\w-]{1,64})$/.exec(reportCursor);
   if (reportCursor !== null && !position) return json({error:"invalid_report_cursor"},400);
@@ -69,6 +97,7 @@ export async function onRequestGet({ request, env }) {
   async function reportPage() {
     const pattern = reportSearch ? namePattern(reportSearch) : "";
     const restrictions = [], params = [];
+    if (url.searchParams.get("reportUnlinked") === "1") restrictions.push("c.id IS NULL");
     if (reportCustomer) { restrictions.push("o.customer_id = ?"); params.push(reportCustomer); }
     if (reportStatus) { restrictions.push("o.status = ?"); params.push(reportStatus); }
     const having = [];
