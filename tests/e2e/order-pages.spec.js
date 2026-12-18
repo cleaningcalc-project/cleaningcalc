@@ -470,7 +470,7 @@ for(const width of [320,390,1440]){
     json.orders=[];
     if(q.has("seriesId")||q.has("recurring")){
      const seriesId=sent[0].idempotencyKey.split(":")[1];
-     const base={seriesId,customerId:"client",customerName:"Анна",priceAmount:4500,durationMinutes:90};
+     const base={seriesId,calculationId:"estimate",repeatType:"regular",repeatTotal:4500,repeatArea:50,customerId:"client",customerName:"Анна",priceAmount:4500,durationMinutes:90};
      json.orders=[{...base,id:"saved-1",scheduledAt:sent[0].scheduledAt,status:"completed",executorName:"Борис",balanceAmount:1500,paidAmount:3000},
       {...base,id:"saved-3",scheduledAt:sent[1].scheduledAt,status:"cancelled",balanceAmount:4500}];
      if(q.has("recurring")||includeFuture)json.orders.push({...base,id:"future",scheduledAt:sent[1].scheduledAt+86400,status:"assigned",
@@ -575,5 +575,29 @@ for(const width of [320,390,1440]){
   await expect(dates).toBeEmpty();
   await page.selectOption("#seriesMode","");
   await expect(page.locator("#createOrder")).toBeVisible();
+  await page.selectOption("#recurringFilter","1");
+  await page.locator("#ordersList").getByRole("button",{name:/Серия №/}).first().click();
+  await page.selectOption("#extendInterval","7");
+  await page.click("#extendSeries");
+  await expect(page.locator("#orderSourceNote")).toContainText("Продление серии");
+  await expect(page.locator("#orderScheduledAt")).toHaveValue("2032-04-08T10:00");
+  await expect(page.locator("#orderDuration")).toHaveValue("90");
+  await expect(page.locator("#orderAddress")).toHaveValue("Дом 1");
+  await expect(page.locator("#orderNotes")).toHaveValue("");
+  await expect(dates.locator("input").first()).toBeDisabled();
+  expect(sent).toHaveLength(3);
+  await page.fill("#orderScheduledAt","2032-03-10T10:00");
+  await page.click("#seriesPlan");
+  await expect(page.locator("#seriesStatus")).toContainText("после последней уборки");
+  await page.fill("#orderScheduledAt","2032-04-08T10:00");
+  await page.fill("#seriesCount","2");
+  await page.click("#seriesPlan");
+  await expect(dates.locator("input")).toHaveCount(2);
+  await page.click("#seriesSave");
+  await expect(page.locator("#seriesStatus")).toContainText("Подтверждено заказов: 1");
+  expect(sent).toHaveLength(4);
+  expect(sent[3].idempotencyKey.split(":")[1]).toBe(sent[0].idempotencyKey.split(":")[1]);
+  expect(sent[3]).toMatchObject({extendFrom:"future",customerId:"client",calculationId:"estimate",notes:"",expectedAmount:4500});
+  expect(sent[3].seriesWorker).toBeUndefined();
  });
 }
