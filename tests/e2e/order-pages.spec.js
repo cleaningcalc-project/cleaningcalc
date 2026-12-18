@@ -449,6 +449,7 @@ for(const width of [320,390,1440]){
 for(const width of [320,390,1440]){
  for(const staffing of [false,true])test("Plan monthly repeats, skip overlaps and retry only unfinished dates, staffing="+staffing+" at "+width,async({page})=>{
   await page.setViewportSize({width,height:860});
+  let includeFuture=false;
   const sent=[];
   page.on("dialog",dialog=>dialog.accept());
   await page.route("**/*",route=>{
@@ -472,6 +473,8 @@ for(const width of [320,390,1440]){
      const base={seriesId,customerId:"client",customerName:"Анна",priceAmount:4500,durationMinutes:90};
      json.orders=[{...base,id:"saved-1",scheduledAt:sent[0].scheduledAt,status:"completed",executorName:"Борис",balanceAmount:1500,paidAmount:3000},
       {...base,id:"saved-3",scheduledAt:sent[1].scheduledAt,status:"cancelled",balanceAmount:4500}];
+     if(q.has("recurring")||includeFuture)json.orders.push({...base,id:"future",scheduledAt:sent[1].scheduledAt+86400,status:"assigned",
+      executorName:"Дарья",address:"Дом 1",notes:"Код двери",balanceAmount:4500});
     }
     if(q.has("seriesTimes")){
      const times=q.get("seriesTimes").split(",").map(Number);
@@ -546,6 +549,22 @@ for(const width of [320,390,1440]){
   await page.selectOption("#recurringFilter","1");
   await page.locator("#ordersList").getByRole("button",{name:/Серия №/}).first().click();
   await expect(page.locator("#seriesRows button")).toHaveCount(2);
+  await expect(page.locator("#seriesUpcoming")).toHaveText("Предстоящих выездов нет.");
+  includeFuture=true;
+  await page.click("#seriesReload");
+  await page.click("#clientSchedule summary");
+  const message=page.locator("#clientSchedule textarea");
+  await expect(message).toHaveValue(/1 апреля/);
+  await expect(message).not.toHaveValue(/Дом 1|Дарья|Борис|Код двери|марта|февраля|4500/);
+  const download=page.waitForEvent("download");
+  await page.locator("#clientSchedule button").last().click();
+  const file=readFileSync(await (await download).path(),"utf8");
+  expect(file.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  expect(file).not.toMatch(/LOCATION|Дарья|Борис|Код двери|Дом 1|company|future/);
+  expect(await page.locator("#seriesOverview").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.locator("#seriesUpcoming > button").click();
+  await expect(page.locator("#visitDetails")).toContainText("Дарья");
+  await page.click("#visitClose");
   await page.click("#seriesClose");
   await page.click("#resetOrderFilters");
   await expect(page.locator("#recurringFilter")).toHaveValue("");
