@@ -225,7 +225,7 @@ export async function onRequestGet({ request, env }) {
   const includeMarks = !executor && url.searchParams.get("reminders") === "1" && await supportsReminders(env.DB);
   const rows = await env.DB.prepare(
     `SELECT ${includeMarks ? "o.reminder_sent_at AS reminderSentAt, o.reminder_revision AS reminderRevision," : ""}
-            ${customerId !== null ? "estimate.cleaning_type AS repeatType, estimate.area AS repeatArea, estimate.total_amount AS repeatTotal," : ""}
+            ${customerId !== null || seriesId !== null ? "estimate.cleaning_type AS repeatType, estimate.area AS repeatArea, estimate.total_amount AS repeatTotal," : ""}
             ${!executor && (seriesId !== null || recurring || url.searchParams.get("includeSeries")==="1") ? SERIES_SQL+" AS seriesId," : ""}
             o.id, o.customer_id AS customerId, o.calculation_id AS calculationId,
             o.status, o.assigned_to AS assignedTo, o.scheduled_at AS scheduledAt, o.duration_minutes AS durationMinutes,
@@ -238,7 +238,7 @@ export async function onRequestGet({ request, env }) {
             CASE WHEN ? = 1 THEN NULL
                  ELSE ${PAYMENT_STATUS} END AS paymentStatus
        FROM orders o
-       ${customerId !== null ? "LEFT JOIN calculations estimate ON estimate.company_id = o.company_id AND estimate.customer_id = o.customer_id AND estimate.id = o.calculation_id" : ""}
+       ${customerId !== null || seriesId !== null ? "LEFT JOIN calculations estimate ON estimate.company_id = o.company_id AND estimate.customer_id = o.customer_id AND estimate.id = o.calculation_id" : ""}
        LEFT JOIN (
          SELECT p.company_id, p.order_id, SUM(p.amount) AS paidAmount
            FROM order_payments p
@@ -314,6 +314,9 @@ export async function onRequestPost({ request, env }) {
   const series = body.seriesVisit === true;
   if (idempotencyKey.startsWith("s1:") && (!series || !/^s1:[a-f0-9]{32}:[a-f0-9-]{36}$/.test(idempotencyKey)))
     return json({error:"invalid_series"},400);
+  const extendFrom = body.extendFrom ?? null;
+  if (extendFrom !== null && (!validId(extendFrom) || !idempotencyKey.startsWith("s1:")))
+    return json({error:"invalid_series"},400);
   const workerId = body.seriesWorker ?? null;
   const travel = body.seriesTravel ?? 0;
   if (workerId !== null && (!series || !validId(workerId))) return json({error:"invalid_assignee"},400);
@@ -354,6 +357,24 @@ export async function onRequestPost({ request, env }) {
     AND priced.id = ? AND priced.total_amount = ?)` : "";
   const slotBindings = series ? [companyId, customerId, scheduledAt + durationMinutes * 60,
     scheduledAt, companyId, calculationId, priceAmount] : [];
+  // Check the source and customer in the same statement as creation.
+  const prefix = idempotencyKey.startsWith("s1:") ? idempotencyKey.slice(0,36)+"*" : null;
+  const groupGuard = prefix ? `AND NOT EXISTS (
+    SELECT 1 FROM orders sibling WHERE sibling.company_id = ? AND sibling.idempotency_key GLOB ?
+    AND sibling.customer_id IS NOT ?
+  )` : "";
+  const groupArgs = prefix ? [companyId,prefix,customerId] : [];
+  const extensionGuard = extendFrom ? `AND EXISTS (
+    SELECT 1 FROM orders original WHERE original.company_id = ? AND original.id = ?
+      AND original.idempotency_key GLOB ? AND original.customer_id = ?
+      AND original.calculation_id = ? AND original.price_amount = ?
+      AND original.status != 'cancelled' AND original.scheduled_at < ?
+  ) AND NOT EXISTS (
+    SELECT 1 FROM orders later WHERE later.company_id = ? AND later.idempotency_key GLOB ?
+      AND later.status != 'cancelled' AND (later.scheduled_at IS NULL OR later.scheduled_at >= ?)
+  )` : "";
+  const extensionArgs = extendFrom ? [companyId,extendFrom,prefix,customerId,calculationId,priceAmount,scheduledAt,
+    companyId,prefix,scheduledAt] : [];
   const workerGuard = workerId ? `AND EXISTS (
     SELECT 1 FROM company_memberships worker
     CROSS JOIN (SELECT ? AS begins, ? AS ends) slot_time
@@ -410,9 +431,11 @@ export async function onRequestPost({ request, env }) {
         ))
        ${duplicateGuard}
        ${slotGuard}
+       ${groupGuard}
+       ${extensionGuard}
        ${workerGuard}
        ON CONFLICT(company_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
-    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, durationMinutes, ...(workerId ? [workerId] : []), companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : []), ...slotBindings, ...workerArgs),
+    ).bind(id, companyId, customerId, calculationId, auth.user.id, scheduledAt, address, notes, priceAmount, idempotencyKey, durationMinutes, ...(workerId ? [workerId] : []), companyId, companyId, companyId, auth.user.id, companyId, calculationId, customerId, customerId, companyId, customerId, ...(checkDuplicate ? [companyId, calculationId] : []), ...slotBindings, ...groupArgs, ...extensionArgs, ...workerArgs),
     event(env.DB, companyId, id, auth.user.id, "created", null, workerId ? "assigned" : "new"),
     ...(workerId ? [event(env.DB,companyId,id,auth.user.id,"assigned",null,workerId)] : []),
     env.DB.prepare("SELECT id, status, customer_id AS customerId, calculation_id AS calculationId, assigned_to AS assignedTo, created_by AS createdBy, scheduled_at AS scheduledAt, duration_minutes AS durationMinutes, address, notes, price_amount AS priceAmount FROM orders WHERE company_id = ? AND idempotency_key = ? AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = orders.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager')) LIMIT 1")
