@@ -55,6 +55,9 @@ test("saved estimates create one order and one event per intended visit in SQLit
   assert.deepEqual(events.results.map(e=>[e.event_type,e.new_value]),[["created","assigned"],["assigned","worker"]]);
 
   await DB.exec(`
+    ALTER TABLE calculations ADD COLUMN cleaning_type;
+    ALTER TABLE calculations ADD COLUMN area;
+    UPDATE calculations SET cleaning_type='regular',area=55;
     ALTER TABLE orders ADD COLUMN updated_at;
     ALTER TABLE customers ADD COLUMN name;
     ALTER TABLE customers ADD COLUMN phone;
@@ -79,6 +82,20 @@ test("saved estimates create one order and one event per intended visit in SQLit
   assert.ok(rows.every(o=>o.seriesId===seriesId&&o.balanceAmount===8000&&!('idempotencyKey' in o)));
   assert.equal((await get("recurring=1&scheduledFrom=1900150000&scheduledTo=1900250000")).length,1);
   assert.equal((await get("seriesId="+"b".repeat(32))).length,0);
+  assert.equal(rows[1].repeatArea,55);
+  const extend={...fields,idempotencyKey:"s1:"+seriesId+":"+crypto.randomUUID(),extendFrom:rows[1].id,scheduledAt:1900400000};
+  assert.equal((await post(9,false,{...extend,extendFrom:'private'})).status,409);
+  assert.equal((await post(9,false,{...extend,scheduledAt:1900150000})).status,409);
+  assert.equal((await post(9,false,{...extend,idempotencyKey:"s1:"+"c".repeat(32)+":"+crypto.randomUUID()})).status,409);
+  assert.equal((await post(9,false,extend)).status,201);
+  assert.equal((await post(9,false,extend)).status,200);
+  assert.equal((await get("seriesId="+seriesId)).length,3);
+  const more={...extend,idempotencyKey:"s1:"+seriesId+":"+crypto.randomUUID()};
+  assert.equal((await post(10,false,{...more,scheduledAt:1900300000})).status,409);
+  await DB.exec("INSERT INTO customers(id,company_id) VALUES('second','a'); INSERT INTO calculations(id,company_id,customer_id,total_amount) VALUES('other','a','second',8000)");
+  assert.equal((await post(11,false,{...more,extendFrom:null,calculationId:"other",scheduledAt:1900500000})).status,409);
+  await DB.prepare("UPDATE orders SET status='cancelled' WHERE id=?").bind(rows[1].id).run();
+  assert.equal((await post(12,false,{...more,scheduledAt:1900500000})).status,409);
   await DB.exec("UPDATE company_memberships SET role='executor' WHERE user_id='u'");
   for(const query of ["seriesId="+seriesId,"recurring=1"]){
     const res=await onRequestGet({env:{DB},request:new Request("https://example.test/api/orders?companyId=a&"+query,{headers:{cookie:"__Host-ck_session=fixture"}})});
