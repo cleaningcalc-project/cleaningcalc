@@ -183,6 +183,37 @@ const invitationToken = new URLSearchParams(location.search).get("invite") || ""
 const ownerInviteToken = new URLSearchParams(location.hash.slice(1)).get("owner_invite");
 if (ownerInviteToken !== null) history.replaceState({}, "", location.pathname + location.search);
 let invitationHandled = false;
+let ownerSignup = "open";
+let awaitingConfirmation = false;
+function registrationBlocked() {
+  return !invitationToken && (ownerSignup === "closed" ||
+    (ownerSignup === "invite" && !/^[a-zA-Z0-9_-]{43}$/.test(ownerInviteToken || "")));
+}
+function updateRegistration() {
+  const login = !loginForm.classList.contains("hidden");
+  const registering = !registerForm.classList.contains("hidden");
+  if (!login && !registering) return;
+  const blocked = registrationBlocked();
+  const emailOnly = awaitingConfirmation || blocked;
+  for (const name of ["fullName","companyName","city","phone","password"]) {
+    const input = registerForm.elements[name];
+    input.disabled = emailOnly || (name === "companyName" && Boolean(invitationToken));
+    input.closest("label").classList.toggle("hidden", input.disabled);
+  }
+  registerForm.querySelector('button[type="submit"]').classList.toggle("hidden", emailOnly);
+  $("registrationNote").classList.toggle("hidden", !registering || emailOnly);
+  let hint = "Войдите в аккаунт или зарегистрируйте компанию.";
+  if (registering && awaitingConfirmation) hint = "Аккаунт создан. Для входа подтвердите почту по ссылке из письма.";
+  else if (invitationToken) hint = "Используйте почту, на которую пришло приглашение в компанию.";
+  else if (blocked) {
+    hint = ownerSignup === "closed" ? "Регистрация новых компаний приостановлена." :
+      "Регистрация компании доступна по приглашению. Откройте ссылку из письма.";
+    hint += registering ? " Если вы уже зарегистрировались, здесь можно повторно запросить подтверждение почты." : " Если у вас есть аккаунт, войдите.";
+  } else if (ownerInviteToken !== null && registering) {
+    hint = "Вас пригласили зарегистрировать компанию. Укажите почту, на которую пришло приглашение.";
+  }
+  $("authHint").textContent = hint;
+}
 
 function showMessage(text, error = false) {
   message.textContent = text;
@@ -197,12 +228,9 @@ function clearMessage() {
 function showTab(which) {
   $("authControls").classList.remove("hidden");
   const isLogin = which === "login";
-  $("authHint").textContent = invitationToken
-    ? "Используйте почту, на которую пришло приглашение в компанию."
-    : "Войдите в аккаунт или зарегистрируйте компанию.";
-  $("registrationNote").classList.toggle("hidden", isLogin);
   loginForm.classList.toggle("hidden", !isLogin);
   registerForm.classList.toggle("hidden", isLogin);
+  updateRegistration();
   resetRequestForm.classList.add("hidden");
   resetPasswordForm.classList.add("hidden");
   $("loginTab").classList.toggle("active", isLogin);
@@ -333,6 +361,10 @@ loginForm.addEventListener("submit", async (event) => {
 registerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearMessage();
+  if (registrationBlocked() || awaitingConfirmation) {
+    $("resendRegistrationButton").click();
+    return;
+  }
   const values = Object.fromEntries(new FormData(registerForm));
   if (invitationToken) delete values.companyName;
   if (invitationToken) values.invitationToken = invitationToken;
@@ -342,6 +374,9 @@ registerForm.addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     const result = await api("/api/auth/register", values);
+    registerForm.elements.password.value = "";
+    awaitingConfirmation = true;
+    updateRegistration();
     showMessage(result.message || "Проверьте почту для подтверждения регистрации.");
   } catch (error) {
     showMessage(errorText(error.message), true);
@@ -475,7 +510,12 @@ async function readSession() {
     const response = await fetch("/api/auth/me", {
       credentials: "same-origin", cache: "no-store", signal: controller.signal
     });
-    if (response.status === 401) return null;
+    if (response.status === 401) {
+      const mode = (await response.json().catch(() => null))?.ownerSignup;
+      ownerSignup = mode === "invite" || mode === "closed" ? mode : "open";
+      updateRegistration();
+      return null;
+    }
     if (!response.ok) throw new Error("session_unavailable");
     const data = await response.json();
     if (!data?.user || !Array.isArray(data.companies)) throw new Error("session_unavailable");
@@ -568,9 +608,6 @@ const hasVerificationToken = new URLSearchParams(location.search).has("verify_em
 const requestedMode = new URLSearchParams(location.search).get("mode");
 if ((ownerInviteToken!==null || requestedMode === "register") && !invitationToken && !resetToken && !hasVerificationToken) {
   showTab("register");
-  if(ownerInviteToken!==null){
-    $("authHint").textContent="Вас пригласили зарегистрировать компанию. Укажите почту, на которую пришло приглашение.";
-  }
 }
 if (resetToken) {
   $("authControls").classList.remove("hidden");

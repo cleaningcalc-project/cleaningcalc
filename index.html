@@ -4177,6 +4177,7 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
    pay.type='button';pay.textContent='К оплате';
    pay.addEventListener('click',()=>{
     if($('recordPayment').disabled){toast('Дождитесь сохранения предыдущей оплаты.');return;}
+    if(!allowOrderAction('payment'))return;
     const series=order.seriesId&&$('seriesRows').contains(activeVisit)&&$('visitDetails').contains(pay)
      ?{id:order.seriesId,filter:$('seriesFilter').value,orderId:order.id}:null;
     showPage('finance',order.id);
