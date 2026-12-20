@@ -1,3 +1,4 @@
+import { deliverMail, mailConfigured } from "../_lib/mail-delivery.js";
 import { json, sameOrigin, readJson, getSession, randomToken, sha256, rateLimit } from "../_lib/auth.js";
 import { getEmailOrigin } from "../_lib/email.js";
 import { checkSeatCreationEntitlement } from "../_lib/entitlements.js";
@@ -17,7 +18,7 @@ export async function onRequestPost({ request, env }) {
       !(await rateLimit(env.DB, request, "team-invitations-account", 20, 3600, user.email))) {
     return json({ error: "too_many_requests" }, 429);
   }
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+  if (!mailConfigured(env)) {
     return json({ error: "email_service_not_configured" }, 503);
   }
   const origin = getEmailOrigin(request, env);
@@ -151,32 +152,16 @@ export async function onRequestPost({ request, env }) {
   }
 
   const link = `${origin}/auth.html?invite=${encodeURIComponent(rawToken)}`;
-  let sent = false;
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      // Do not leave an invitation request hanging on a slow mail provider.
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        "authorization": `Bearer ${env.RESEND_API_KEY}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: [email],
-        subject: `Приглашение в компанию «${company.name}» — КлинингКальк`,
-        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172b27">
-          <h2>Вас пригласили в КлинингКальк</h2>
-          <p>Компания «${escapeHtml(company.name)}» приглашает вас присоединиться с ролью «${role}».</p>
-          <p><a href="${link}">Принять приглашение и создать аккаунт</a></p>
-          <p>Приглашение действует 7 дней.</p>
-        </div>`,
-      }),
-    });
-    sent = response.ok;
-  } catch {
-    sent = false;
-  }
+  const sent = await deliverMail(env, {
+    to: [email],
+    subject: `Приглашение в компанию «${company.name}» — КлинингКальк`,
+    html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172b27">
+      <h2>Вас пригласили в КлинингКальк</h2>
+      <p>Компания «${escapeHtml(company.name)}» приглашает вас присоединиться с ролью «${role}».</p>
+      <p><a href="${link}">Принять приглашение и создать аккаунт</a></p>
+      <p>Приглашение действует 7 дней.</p>
+    </div>`,
+  });
 
   if (!sent) {
     await env.DB.prepare("DELETE FROM invitations WHERE id = ?").bind(id).run();
