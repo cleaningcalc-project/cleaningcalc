@@ -150,6 +150,9 @@ try {
   command("tar",["-xzf",archive,"--no-same-owner"],code);
   chmodSync(code,0o700);
   write(config,Object.entries(env).map(([k,v])=>k+"="+v+"\n").join(""));
+  const proxy=readFileSync(join(code,"deploy/nginx/cleaningcalc.conf.example"),"utf8")
+    .replaceAll("app.example.ru",new URL(origin).hostname);
+  write(join(target,"cleaningcalc.nginx.conf"),proxy);
   writeUnits();
   command(node,["scripts/pilot-db.mjs","init"],code,dbEnv);
   command(node,["scripts/check-sqlite-backup-health.mjs"],code,dbEnv);
