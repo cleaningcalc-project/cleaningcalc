@@ -1,6 +1,6 @@
 # SaaS Subscription and Billing Architecture — КлинингКальк 2.0
 
-**Status:** SaaS subscription schema, server-side order/seat entitlements, read-only subscription and active-plan APIs, and an owner-facing billing overview/catalog are implemented on the integration branch. The plan catalog remains empty by default; no prices are approved, no subscription is assigned automatically, and no payment-provider credentials, checkout flow, signed webhook handler or recurring charges have been implemented.
+**Status:** SaaS subscription schema, server-side order/seat entitlements, read-only subscription and active-plan APIs, and an owner-facing billing overview/catalog are implemented on the integration branch. The plan catalog remains empty by default; no prices are approved, automatic trials are disabled by default, and no payment-provider credentials, checkout flow, signed webhook handler or recurring charges have been implemented.
 
 ## Product segments and tariff hypothesis
 
@@ -136,3 +136,11 @@ Keep SaaS billing out of the Production release until the commercial terms and p
 ## Subscription event history
 
 `GET /api/subscription/events` returns the latest 50 normalized subscription event types and processing states for the authenticated company owner or administrator. Provider customer/subscription identifiers and payload hashes are intentionally excluded. This is an audit view of webhook events, not an invoice or payment ledger.
+
+## Optional trial for a newly registered owner
+
+Apply migration `20261223_signup_trials.sql` before configuration. Select an approved active plan in the server catalog and set both `SIGNUP_TRIAL_PLAN` (its code) and `SIGNUP_TRIAL_DAYS` (an integer string from 1 through 365). No duration or price is seeded. An incomplete configuration blocks new company registration with HTTP 503. With both variables absent the existing unrestricted signup behavior remains. Verify these settings before opening registration commercially.
+
+Registration reserves the plan ID and duration in the same transaction as the company. The first email verification starts the clock in UTC. Resending a link does not change the reservation. Existing subscriptions take precedence. Invitations create no trials. Deactivating a plan stops new work under that plan. At expiry new orders and seats are blocked while saved information remains readable. No checkout or charge is initiated.
+
+To stop offering new trials remove both variables together only in an environment where unrestricted signup is intended. Keep the migration in place for pending verifications. Exercise registration, resend, repeated verification, staff enrollment and expiration with `node --test tests/signup-trials.test.js`.
