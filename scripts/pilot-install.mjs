@@ -27,7 +27,7 @@ const code=join(target,"app"),state=join(target,"state"),backups=join(target,"ba
 const config=join(target,"pilot.env"),units=join(target,"units"),archive=join(target,"release.tar.gz");
 const node=process.execPath;
 const dbEnv={SQLITE_PATH:join(state,"cleaningcalc.sqlite"),SQLITE_BACKUP_DIR:backups};
-const env={NODE_ENV:"production",HOST:"127.0.0.1",PORT:"3000",PUBLIC_ORIGIN:origin,APP_ORIGIN:origin,MAIL_PROVIDER:"off",...dbEnv};
+const env={NODE_ENV:"production",HOST:"127.0.0.1",PORT:"3000",PUBLIC_ORIGIN:origin,APP_ORIGIN:origin,MAIL_PROVIDER:"off",OWNER_SIGNUP:"invite",...dbEnv};
 const names=["cleaningcalc-pilot.service","cleaningcalc-pilot-backup.service","cleaningcalc-pilot-backup.timer"];
 const userUnits=join(process.env.XDG_CONFIG_HOME||join(homedir(),".config"),"systemd/user");
 
