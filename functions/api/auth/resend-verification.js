@@ -1,10 +1,11 @@
+import { deliverMail, mailConfigured } from "../_lib/mail-delivery.js";
 import { json, sameOrigin, readJson, randomToken, sha256, rateLimit } from "../_lib/auth.js";
 import { getEmailOrigin } from "../_lib/email.js";
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+  if (!mailConfigured(env)) {
     return json({ error: "email_service_not_configured" }, 503);
   }
   const origin = getEmailOrigin(request, env);
@@ -96,57 +97,12 @@ export async function onRequestPost({ request, env }) {
       }
 
       const link = `${origin}/auth.html?verify_email=${encodeURIComponent(rawToken)}`;
-      try {
-        const response = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-      // Bound provider latency; failed/aborted delivery invalidates the one-time token.
-      signal: AbortSignal.timeout(10000),
-          headers: {
-            "authorization": `Bearer ${env.RESEND_API_KEY}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            from: env.EMAIL_FROM,
-            to: [user.email],
-            subject: "Подтвердите адрес электронной почты — КлинингКальк",
-            html: `<p>Для подтверждения адреса электронной почты перейдите по ссылке:</p><p><a href="${link}">Подтвердить почту</a></p><p>Ссылка действует 30 минут.</p>`,
-          }),
-        });
-        if (!response.ok) {
-          let providerError = null;
-          try {
-            const payload = await response.clone().json();
-            providerError = {
-              name: typeof payload.name === "string" ? payload.name.slice(0, 100) : null,
-              message: typeof payload.message === "string" ? payload.message.slice(0, 300) : null,
-            };
-          } catch {
-            providerError = { message: "Provider returned a non-JSON error response" };
-          }
-          console.error("[api/auth/resend-verification] Email provider rejected message", {
-            status: response.status,
-            providerError,
-          });
-          await env.DB.prepare(
-            "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
-          ).bind(tokenHash).run();
-        } else {
-          let providerId = null;
-          try {
-            const payload = await response.clone().json();
-            providerId = typeof payload.id === "string" ? payload.id : null;
-          } catch {}
-          console.log("[api/auth/resend-verification] Email accepted by provider", {
-            status: response.status,
-            providerId,
-          });
-        }
-      } catch (error) {
-        console.error("[api/auth/resend-verification] Email request failed", {
-          name: error?.name || "Error",
-          message: error?.message || String(error),
-        });
-        // Invalidate a token whose email could not be sent; keep the response generic.
+      const accepted = await deliverMail(env, {
+        to: [user.email],
+        subject: "Подтвердите адрес электронной почты — КлинингКальк",
+        html: `<p>Для подтверждения адреса электронной почты перейдите по ссылке:</p><p><a href="${link}">Подтвердить почту</a></p><p>Ссылка действует 30 минут.</p>`,
+      });
+      if (!accepted) {
         await env.DB.prepare(
           "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
         ).bind(tokenHash).run();
