@@ -96,3 +96,40 @@ for(const preview of [true,false]){
   await expect(box.getByText("Рассчитать за месяц")).toHaveCount(0);
  });
 }
+
+for(const width of [320,1440]){
+ test("Sandbox owner verifies returned payment without a second checkout at "+width,async({page})=>{
+  const origin="https://example.test",id="ad572775-4015-46ac-b28b-13644f2dc271";
+  const actions=[];
+  await page.setViewportSize({width,height:820});
+  await page.route("**/*",route=>{
+   const req=route.request(),path=new URL(req.url()).pathname;
+   if(req.resourceType()==="document")return route.fulfill({contentType:"text/html; charset=utf-8",body:html});
+   const json={ok:true};
+   if(path==="/api/auth/me")Object.assign(json,{user:{fullName:"Tester"},companies:[{companyId:"company",role:"owner",companyName:"Demo"}]});
+   if(path==="/api/settings")Object.assign(json,{company:{name:"Demo"},settings:{
+    rates:{regular:90,general:160,after:220},extras:{windows:350,fridge:700,oven:800,balcony:900,ironing:600,supplies:400},validDays:7
+   }});
+   const quote={planName:"Демо",planCode:"demo",interval:"monthly",amountRub:100};
+   if(path==="/api/subscription/plans")Object.assign(json,{testCheckout:true,plans:[{code:"demo",displayName:"Демо",priceMonthlyRub:100}]});
+   if(path==="/api/subscription/quote")json.quote=quote;
+   if(path==="/api/subscription/test-checkout"){
+    const input=req.postDataJSON();
+    actions.push(input.action);
+    json.checkout=input.action==="latest"?null:{...quote,id,state:input.action==="status"&&input.id===id?"succeeded":"pending",confirmationUrl:"https://yoomoney.ru/demo"};
+   }
+   if(path==="/api/subscription")Object.assign(json,{legacy:true,usage:{activeSeats:1,pendingInvitations:0,seatsReserved:1}});
+   return route.fulfill({json});
+  });
+  const catalog=page.locator("#billingCatalog");
+  await page.goto(origin+"/?page=cabinet");
+  await expect(catalog).toContainText("Тестовый магазин");
+  await catalog.getByText("Рассчитать за месяц").click();
+  await catalog.getByText("Создать тестовый платёж").click();
+  await expect(catalog.getByRole("link")).toHaveAttribute("href","https://yoomoney.ru/demo");
+  await page.goto(origin+"/?page=cabinet&companyId=company&testCheckout="+id);
+  await expect(catalog).toContainText("Тестовый платёж подтверждён");
+  await expect(catalog.getByRole("link")).toHaveCount(0);
+  expect(actions).toEqual(["latest","start","status"]);
+ });
+}
