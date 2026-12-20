@@ -137,12 +137,12 @@ Create `/etc/cleaningcalc/cleaningcalc.env` outside the repository and restrict 
 ```ini
 NODE_ENV=production
 SQLITE_PATH=/var/lib/cleaningcalc/cleaningcalc.sqlite
+SQLITE_BACKUP_DIR=/var/backups/cleaningcalc
 HOST=127.0.0.1
 PORT=3000
 PUBLIC_ORIGIN=https://app.example.ru
 APP_ORIGIN=https://app.example.ru
-EMAIL_FROM=КлинингКальк <noreply@example.ru>
-RESEND_API_KEY=replace-with-secret
+# Leave email credentials unset for the offline rehearsal.
 ```
 
 The example values are placeholders. Never commit secrets, paste them into the frontend, or use a real API key in test logs. Email sending must remain disabled until a controlled mailbox test and sender-domain verification are approved. The current Node runtime passes process environment variables to the existing handlers; no separate mail adapter or provider has been introduced.
@@ -153,7 +153,7 @@ The example values are placeholders. Never commit secrets, paste them into the f
 2. Install a supported Node.js 22 release and Nginx/Caddy; create a dedicated `cleaningcalc` system user with no interactive login.
 3. Deploy a reviewed release-candidate build into `/opt/cleaningcalc`; create `/var/lib/cleaningcalc` owned by the service user with mode 0700.
 4. Create the environment file outside the repository; set the canonical HTTPS origin and local-only bind address.
-5. Apply migrations using the service account, create an initial backup, and verify it before starting the service.
+5. Prepare the database as the service user following the pilot database lifecycle below.
 6. Install the adapted systemd unit and reverse-proxy configuration; validate configuration syntax before enabling either service.
 7. Restrict inbound firewall access to SSH and HTTPS; do not expose port 3000 publicly.
 8. Verify health, auth routing, email delivery to a controlled mailbox, log redaction, backup retention and an isolated restore rehearsal using synthetic data.
@@ -162,3 +162,21 @@ The example values are placeholders. Never commit secrets, paste them into the f
 Before enabling the backup timer, create `/var/backups/cleaningcalc` and grant it to the service account (for example `install -d -o cleaningcalc -g cleaningcalc -m 0700 /var/backups/cleaningcalc`). The timer uses the host's local system timezone; configure the host timezone deliberately or change `OnCalendar` to an explicit UTC schedule. Install/enable the unit files only after reviewing paths, Node/npm location, permissions and retention policy. The 14-file policy is a starting point, not a compliance retention schedule; ensure a separate off-host copy exists before pruning local backups.
 
 The template deliberately binds Node to `127.0.0.1`; Nginx is expected to proxy to it on the same host. Do not change this to `0.0.0.0` unless a separately reviewed network design requires it.
+
+## Pilot database lifecycle
+
+For an offline rehearsal, run `npm run pilot:rehearse` from the release checkout with Node 22.19+ on Linux. It uses temporary databases, loopback HTTP and simulated email. It does not read application credentials or change the configured database. The test exercises a live SQLite backup, restore to a fresh file, login to both accounts and separation of orders.
+
+For an isolated host, provision separate service-owned directories with mode 0700. Use the same absolute paths in the service environment and backup unit. The backup process has no need for mail or billing credentials. Run these commands as the service user from the release checkout, with both paths exported:
+
+```sh
+export SQLITE_PATH=/var/lib/cleaningcalc/cleaningcalc.sqlite
+export SQLITE_BACKUP_DIR=/var/backups/cleaningcalc
+```
+
+- **New installation** — run `npm run pilot:init` once. The database is published only after creating and restoring a verified backup. Existing files are never replaced.
+- **Upgrade** — stop the service and backup timer, keep the old release available and run `npm run pilot:upgrade`. Allow space for the backup, restored copy and SQLite journals. The command checks migration history and schema, holds a writer reservation, verifies the backup, rehearses the upgrade on the restored file and then applies pending migrations together in a transaction. An up-to-date database requires no changes.
+- **Start** — run `npm run pilot:check`, start the service and check `/api/health` through loopback. Confirm the backup timer is active after a successful upgrade. The service validates the database and configured trial plan before opening a listener. An empty trial configuration still permits unrestricted signup. Keep the pilot private.
+- **Recovery** — stop writes. Use the previous matching release and `node scripts/restore-sqlite.mjs BACKUP_PATH NEW_PATH` with a fresh private destination. Point `SQLITE_PATH` at that file, run `npm run pilot:check` and update both the service and backup paths together after review. Preserve the old database and sidecars. Keep the pre-upgrade snapshot separately before normal retention resumes.
+
+The Nginx template omits access logging for URLs that may contain authentication tokens. Review upstream and error logging separately. This procedure does not provision hosting, validate data location, deliver real mail or establish an off-host backup.
