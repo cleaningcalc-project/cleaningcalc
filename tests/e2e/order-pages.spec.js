@@ -89,7 +89,11 @@ for(const width of [320,390,1440]){
   const search=page.locator("#orderSearch"),more=page.locator("#ordersMore");
   const duration=page.locator("#ordersList .visitDuration").first();
   // A refresh may observe a changed field before its input event reaches the card.
-  if(width===390)await duration.evaluate(input=>{input.value="95";});
+  if(width===390){
+   await expect(duration).toBeVisible();
+   // Locate and edit in the same browser task, even if a refresh replaced the card.
+   await page.evaluate(()=>{document.querySelector("#ordersList .visitDuration").value="95";});
+  }
   else await duration.fill("95");
   await expect(duration).toHaveValue("95");
   await search.fill("нет");
@@ -147,6 +151,15 @@ for(const width of [320,390,1440]){
   await page.selectOption("#orderPaymentFilter","outstanding");
   await expect(page.locator("#ordersList")).toContainText("Остаток по заказу");
   expect(await page.locator("#orderFilters").evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await duration.fill("75");
+  let warning="";
+  page.once("dialog",async dialog=>{warning=dialog.message();await dialog.dismiss();});
+  await page.locator("#ordersList").getByRole("button",{name:"К оплате",exact:true}).click();
+  expect(warning).toContain("длительность выезда");
+  await expect(duration).toBeVisible();
+  await expect(duration).toHaveValue("75");
+  expect(writes).toBe(0);
+  await duration.fill("");
   await page.locator("#ordersList").getByRole("button",{name:"К оплате",exact:true}).click();
   await expect(page.locator("#paymentOrder")).toHaveValue("due");
   await expect(page.locator("#paymentAmount")).toHaveValue("4500");
