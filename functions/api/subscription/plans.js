@@ -1,3 +1,4 @@
+import {sandbox} from "../_lib/test-checkout.js";
 import { json, getSession } from "../_lib/auth.js";
 
 const BILLING_ROLES = new Set(["owner", "administrator"]);
@@ -39,5 +40,5 @@ export async function onRequestGet({ request, env }) {
     const { featuresJson, ...safePlan } = row;
     plans.push({ ...safePlan, features });
   }
-  return json({ plans });
+  return json({ plans, ...(member.role==="owner" && sandbox(env,companyId) ? {testCheckout:true} : {}) });
 }
