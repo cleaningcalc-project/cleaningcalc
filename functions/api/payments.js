@@ -52,9 +52,19 @@ export async function onRequestGet({ request, env }) {
   // Executors receive operational order details, never financial records.
   if (!MANAGERS.has(member.role)) return json({ error: "forbidden" }, 403);
   const auth = { user, role: member.role };
+  let reportSearch;
+  try { reportSearch = decodeURIComponent(request.headers.get("X-Report-Search") || "").trim(); }
+  catch { return json({error:"invalid_search"},400); }
+  if (reportSearch.length > 100 || reportSearch.includes("\0")) return json({error:"invalid_search"},400);
   if (url.searchParams.get("customerDebts") === "1") {
     const page = url.searchParams.get("page") ?? "0";
     if (!/^\d{1,6}$/.test(page)) return json({error:"invalid_page"},400);
+    const minimum = url.searchParams.get("minimum") ?? "0";
+    const sort = url.searchParams.get("debtSort") ?? "balance";
+    if (!/^\d{1,12}$/.test(minimum) || !["balance","orders"].includes(sort))
+      return json({error:"invalid_debt_filter"},400);
+    const params = [companyId,user.id];
+    if (reportSearch) params.push(namePattern(reportSearch));
     const result = await env.DB.prepare(
       `WITH balances AS (
          SELECT o.id, c.id AS customerId, c.name AS customerName,
@@ -65,6 +75,7 @@ export async function onRequestGet({ request, env }) {
            LEFT JOIN order_payment_reversals r ON r.company_id=p.company_id AND r.payment_id=p.id
           WHERE o.company_id = ? AND o.status = 'completed'
             AND EXISTS (SELECT 1 FROM company_memberships actor_m WHERE actor_m.company_id = o.company_id AND actor_m.user_id = ? AND actor_m.is_active = 1 AND actor_m.role IN ('owner', 'administrator', 'manager'))
+            ${reportSearch ? "AND c.name GLOB ?" : ""}
           GROUP BY o.company_id, o.id
          HAVING due > 0
        )
@@ -72,8 +83,9 @@ export async function onRequestGet({ request, env }) {
               COUNT(*) OVER () AS groupCount, SUM(COUNT(*)) OVER () AS orderTotal,
               SUM(SUM(due)) OVER () AS balanceTotal
          FROM balances GROUP BY customerId, customerName
-        ORDER BY balance DESC, customerId ASC LIMIT 25 OFFSET ?`
-    ).bind(companyId,user.id,Number(page)*25).all();
+       HAVING SUM(due) >= ?
+        ORDER BY ${sort === "orders" ? "orderCount DESC," : ""} balance DESC, customerId ASC LIMIT 25 OFFSET ?`
+    ).bind(...params,Number(minimum),Number(page)*25).all();
     const rows = result.results || [];
     return json({
       groups:rows.map(({customerId,customerName,orderCount,balance})=>({customerId,customerName,orderCount,balance})),
@@ -90,10 +102,6 @@ export async function onRequestGet({ request, env }) {
   if (reportCustomer && !validId(reportCustomer)) return json({error:"invalid_customer_id"},400);
   if (!["","new","assigned","in_progress","completed"].includes(reportStatus) ||
       !["","partial","unpaid","paid"].includes(reportPayment)) return json({error:"invalid_report_filter"},400);
-  let reportSearch;
-  try { reportSearch = decodeURIComponent(request.headers.get("X-Report-Search") || "").trim(); }
-  catch { return json({error:"invalid_search"},400); }
-  if (reportSearch.length > 100 || reportSearch.includes("\0")) return json({error:"invalid_search"},400);
   async function reportPage() {
     const pattern = reportSearch ? namePattern(reportSearch) : "";
     const restrictions = [], params = [];
