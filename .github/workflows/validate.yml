@@ -1,0 +1,197 @@
+name: Validate SaaS foundation
+
+on:
+  push:
+    branches:
+      - main
+      - feature/saas-foundation
+      - fix/saas-order-calendar-integrity
+      - integration/saas-order-hardening-v2
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check JavaScript syntax
+        run: npm run check:js
+      - name: Apply migrations and test tenant isolation
+        run: npm run check:schema
+      - name: Verify Cloudflare Preview and Production D1 isolation
+        run: python scripts/check_cloudflare_config.py
+      - name: Test API role authorization
+        run: npm test
+
+  migrate-preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/saas-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+      CLOUDFLARE_D1_DATABASE_ID: "96778c5f-91bb-42ef-ba82-c03cb024cf5a"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - name: Require the D1-only Preview token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is required to migrate the isolated Preview D1 schema."
+            exit 1
+          fi
+      - name: Inspect Preview D1 recovery metadata before additive migrations
+        run: |
+          npm install --no-save --no-package-lock wrangler@4.173.1
+          npx wrangler d1 time-travel info cleaningcalc-v2-preview --env preview
+      - name: Apply and verify additive Preview migrations 0008–0016
+        run: node scripts/apply_preview_integrated_migrations.mjs
+
+  browser-e2e:
+    if: always() && needs.validate.result == 'success' && (needs.migrate-preview.result == 'success' || needs.migrate-preview.result == 'skipped')
+    needs: [validate, migrate-preview]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PREVIEW_URL: https://integration-saas-release-can.cleaningcalc.pages.dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - name: Install browser test runner
+        run: npm install --no-save @playwright/test
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Wait for this release candidate Preview
+        run: |
+          for attempt in $(seq 1 60); do
+            code=$(curl --silent --show-error --max-time 10 --output /tmp/health.json --write-out '%{http_code}' "$PREVIEW_URL/api/health" || true)
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' && printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
+              echo "Release candidate Preview is healthy: $body"
+              exit 0
+            fi
+            echo "Waiting for release candidate Preview ($attempt/60): HTTP $code"
+            sleep 10
+          done
+          echo "Release candidate Preview did not become healthy."
+          exit 1
+      - name: Run calculator and public quote browser tests
+        run: npx playwright test tests/e2e
+
+
+  d1-backup-restore-rehearsal:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/saas-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate, migrate-preview]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - name: Require the D1-only Cloudflare token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is required for the isolated D1 backup/restore rehearsal."
+            exit 1
+          fi
+      - name: Install pinned Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4.173.1
+      - name: Export synthetic D1 data and restore into a separate temporary database
+        run: node scripts/check_d1_backup_restore.mjs
+
+  live-preview-auth-lifecycle:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/saas-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate, browser-e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PREVIEW_URL: https://integration-saas-release-can.cleaningcalc.pages.dev
+      CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - name: Require the D1-only Cloudflare token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is required for the isolated Preview D1 auth lifecycle test."
+            exit 1
+          fi
+      - name: Install pinned Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4.173.1
+      - name: Inspect Preview D1 Time Travel recovery metadata (read-only)
+        run: |
+          npx wrangler d1 info cleaningcalc-v2-preview --env preview
+          npx wrangler d1 time-travel info cleaningcalc-v2-preview --env preview
+      - name: Wait for the release-candidate Preview
+        run: |
+          for attempt in $(seq 1 12); do
+            code=$(curl --silent --show-error --max-time 10 --output /tmp/health.json --write-out '%{http_code}' "$PREVIEW_URL/api/health" || true)
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' && printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
+              echo "Release-candidate Preview is ready."
+              exit 0
+            fi
+            echo "Waiting for Preview ($attempt/12): HTTP $code"
+            sleep 5
+          done
+          echo "Release-candidate Preview did not become healthy."
+          exit 1
+      - name: Test live D1 authentication, reset, logout and tenant isolation
+        run: node scripts/check_preview_auth_lifecycle.mjs
+
+  live-preview-quote-lifecycle:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'integration/saas-release-candidate' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate, browser-e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PREVIEW_URL: https://integration-saas-release-can.cleaningcalc.pages.dev
+      CLOUDFLARE_ACCOUNT_ID: "81ba1de7120a8a8d7fd3fd1f31d42110"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - name: Require the D1-only Cloudflare token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is required for the isolated Preview D1 quote lifecycle test."
+            exit 1
+          fi
+      - name: Install pinned Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4.173.1
+      - name: Wait for the release-candidate Preview
+        run: |
+          for attempt in $(seq 1 12); do
+            code=$(curl --silent --show-error --max-time 10 --output /tmp/health.json --write-out '%{http_code}' "$PREVIEW_URL/api/health" || true)
+            body=$(cat /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && printf '%s' "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' && printf '%s' "$body" | grep -Eq '"database"[[:space:]]*:[[:space:]]*"connected"'; then
+              echo "Release-candidate Preview is ready."
+              exit 0
+            fi
+            echo "Waiting for Preview ($attempt/12): HTTP $code"
+            sleep 5
+          done
+          echo "Release-candidate Preview did not become healthy."
+          exit 1
+      - name: Test live D1 quote creation, public retrieval, expiry and revocation
+        run: node scripts/check_preview_quote_lifecycle.mjs

@@ -1,0 +1,21 @@
+[Unit]
+Description=КлинингКальк SQLite backup and retention
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cleaningcalc
+Group=cleaningcalc
+WorkingDirectory=/opt/cleaningcalc
+Environment=SQLITE_PATH=/var/lib/cleaningcalc/cleaningcalc.sqlite
+Environment=SQLITE_BACKUP_DIR=/var/backups/cleaningcalc
+ExecStart=/usr/bin/node scripts/backup-sqlite.mjs
+ExecStartPost=/usr/bin/node scripts/check-sqlite-backup-health.mjs
+ExecStartPost=/usr/bin/node scripts/prune-sqlite-backups.mjs --apply --keep 14
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cleaningcalc /var/backups/cleaningcalc

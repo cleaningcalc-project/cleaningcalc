@@ -1,0 +1,32 @@
+[Unit]
+Description=КлинингКальк Node.js pilot runtime
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=cleaningcalc
+Group=cleaningcalc
+WorkingDirectory=/opt/cleaningcalc
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/cleaningcalc/cleaningcalc.env
+ExecStart=/usr/bin/node server/http-server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=30
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cleaningcalc
+StateDirectory=cleaningcalc
+StateDirectoryMode=0700
+LockPersonality=true
+MemoryDenyWriteExecute=false
+
+[Install]
+WantedBy=multi-user.target

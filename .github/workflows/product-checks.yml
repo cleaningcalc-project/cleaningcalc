@@ -1,0 +1,28 @@
+name: Product checks
+
+on:
+  push:
+    branches:
+      - feature/public-quote-links
+  pull_request:
+    branches:
+      - integration/saas-order-hardening-v2
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check JavaScript, HTML and database schema
+        run: npm run check

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily КлинингКальк SQLite backup schedule
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+Persistent=true
+RandomizedDelaySec=5m
+Unit=cleaningcalc-backup.service
+
+[Install]
+WantedBy=timers.target
