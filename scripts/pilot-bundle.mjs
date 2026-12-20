@@ -15,7 +15,7 @@ const files=[
   "deploy/systemd/cleaningcalc-backup.service.example","deploy/systemd/cleaningcalc-backup.timer.example",
   "server/http-server.js","server/d1-adapter.js","server/pilot-db.js",
   "tests/pilot-release.test.js","tests/http-server.test.js","tests/postbox.test.js","tests/owner-invites.test.js",
-  ...["start","pilot-install","pilot-ready","pilot-invite","mail-check","pilot-db","migrate-sqlite","backup-sqlite","restore-sqlite","verify-sqlite-backup",
+  ...["start","pilot-install","pilot-ready","pilot-update","pilot-invite","mail-check","pilot-db","migrate-sqlite","backup-sqlite","restore-sqlite","verify-sqlite-backup",
       "check-sqlite-backup-health","prune-sqlite-backups","import-d1-sqlite","pilot-bundle"].map(name=>"scripts/"+name+".mjs")
 ];
 
