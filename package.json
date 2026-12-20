@@ -11,6 +11,7 @@
     "check": "npm run check:js && npm run check:schema && npm test",
     "test": "node --test tests/*.test.js",
     "start": "node scripts/start.mjs",
+    "pilot:install": "node scripts/pilot-install.mjs",
     "pilot:init": "node scripts/pilot-db.mjs init",
     "pilot:upgrade": "node scripts/pilot-db.mjs upgrade",
     "pilot:check": "node scripts/pilot-db.mjs check",
