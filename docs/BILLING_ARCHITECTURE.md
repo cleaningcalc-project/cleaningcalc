@@ -1,6 +1,6 @@
 # SaaS Subscription and Billing Architecture — КлинингКальк 2.0
 
-**Status:** SaaS subscription schema, server-side order/seat entitlements, read-only subscription and active-plan APIs, and an owner-facing billing overview/catalog are implemented on the integration branch. The plan catalog remains empty by default; no prices are approved, automatic trials are disabled by default, and no payment-provider credentials, checkout flow, signed webhook handler or recurring charges have been implemented.
+**Status:** SaaS subscription schema, server-side order/seat entitlements, read-only subscription and active-plan APIs, and an owner-facing billing overview/catalog are implemented on the integration branch. The plan catalog remains empty by default; no prices are approved, automatic trials are disabled by default, and only an isolated Node test checkout is implemented. No live merchant, recurring charges or paid access activation are enabled.
 
 ## Product segments and tariff hypothesis
 
@@ -23,7 +23,7 @@ Do not advertise features that are not implemented. In particular, branch manage
 
 ## Important distinction: operational payments vs SaaS billing
 
-The current payments API and ledger record money a cleaning company receives from its own customers for cleaning orders. They are not subscription payments to КлинингКальк. SaaS subscriptions use separate tables and must remain a separate ledger. The repository has no provider checkout, recurring-payment integration or signed provider webhook yet; these remain commercial release gaps.
+The current payments API and ledger record money a cleaning company receives from its own customers for cleaning orders. They are not subscription payments to КлинингКальк. SaaS subscriptions use separate tables and must remain a separate ledger. The repository has no live checkout, recurring-payment integration or live provider webhook yet; these remain commercial release gaps.
 
 ## Proposed data model
 
@@ -144,3 +144,13 @@ Apply migration `20261223_signup_trials.sql` before configuration. Select an app
 Registration reserves the plan ID and duration in the same transaction as the company. The first email verification starts the clock in UTC. Resending a link does not change the reservation. Existing subscriptions take precedence. Invitations create no trials. Deactivating a plan stops new work under that plan. At expiry new orders and seats are blocked while saved information remains readable. No checkout or charge is initiated.
 
 To stop offering new trials remove both variables together only in an environment where unrestricted signup is intended. Keep the migration in place for pending verifications. Exercise registration, resend, repeated verification, staff enrollment and expiration with `node --test tests/signup-trials.test.js`.
+
+## Isolated YooKassa checkout rehearsal
+
+Only the Node test runtime supports this checkout. Use a disposable SQLite database with migrations through `20261224_test_checkout.sql`, an active priced test plan and one synthetic owner. Configure `NODE_ENV=test`, identical canonical HTTPS `PUBLIC_ORIGIN` and `APP_ORIGIN`, and `TEST_CHECKOUT_COMPANY` for that company. Supply `YOOKASSA_TEST_SHOP` and `YOOKASSA_TEST_SECRET` from the test merchant through the deployment secret store. Never supply production keys. The Node adapter supplies its own runtime marker. Cloudflare Preview does not need the sandbox table.
+
+In the test shop subscribe to payment.succeeded and payment.canceled at /api/subscription/test-notification. The server verifies the shop test flag before creation and retrieves the payment independently of notifications and browser redirects. Test receipts stay in test_checkouts. They do not update entitlements or the cleaning company's payment ledger. No recurring payment method is saved.
+
+Use the owner cabinet to request a monthly or annual quote, create a test payment and follow the test link. After returning, check the status in the cabinet. A creation timeout can be retried using the original attempt for one hour. Reconcile pending payments before switching test companies or owners. Remove the test configuration to disable this flow.
+
+Local tests use a simulated provider. A test merchant rehearsal is still required. Live acquiring, fiscal receipts, refunds and activation of paid subscriptions are outside this sandbox.
