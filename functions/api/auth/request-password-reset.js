@@ -1,10 +1,11 @@
+import { deliverMail, mailConfigured } from "../_lib/mail-delivery.js";
 import { json, sameOrigin, readJson, randomToken, sha256, rateLimit } from "../_lib/auth.js";
 import { getEmailOrigin } from "../_lib/email.js";
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+  if (!mailConfigured(env)) {
     return json({ error: "email_service_not_configured" }, 503);
   }
   const origin = getEmailOrigin(request, env);
@@ -39,28 +40,12 @@ export async function onRequestPost({ request, env }) {
     ]);
 
     const link = `${origin}/auth.html?reset_password=${encodeURIComponent(rawToken)}`;
-    try {
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-      // Bound provider latency; failed/aborted delivery invalidates the one-time token.
-      signal: AbortSignal.timeout(10000),
-        headers: {
-          "authorization": `Bearer ${env.RESEND_API_KEY}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          from: env.EMAIL_FROM,
-          to: [user.email],
-          subject: "Восстановление пароля — КлинингКальк",
-          html: `<p>Для смены пароля перейдите по ссылке:</p><p><a href="${link}">Создать новый пароль</a></p><p>Ссылка действует 30 минут. Если вы не запрашивали восстановление, проигнорируйте письмо.</p>`,
-        }),
-      });
-      if (!response.ok) {
-        await env.DB.prepare(
-          "UPDATE password_reset_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
-        ).bind(tokenHash).run();
-      }
-    } catch {
+    const accepted = await deliverMail(env, {
+      to: [user.email],
+      subject: "Восстановление пароля — КлинингКальк",
+      html: `<p>Для смены пароля перейдите по ссылке:</p><p><a href="${link}">Создать новый пароль</a></p><p>Ссылка действует 30 минут. Если вы не запрашивали восстановление, проигнорируйте письмо.</p>`,
+    });
+    if (!accepted) {
       await env.DB.prepare(
         "UPDATE password_reset_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
       ).bind(tokenHash).run();
