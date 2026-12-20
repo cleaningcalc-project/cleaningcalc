@@ -50,6 +50,8 @@ export const API_ROUTES = new Map([
   ["/api/subscription/events", "../functions/api/subscription/events.js"],
   ["/api/subscription/plans", "../functions/api/subscription/plans.js"],
   ["/api/subscription/quote", "../functions/api/subscription/quote.js"],
+  ["/api/subscription/test-checkout", "../functions/api/subscription/test-checkout.js"],
+  ["/api/subscription/test-notification", "../functions/api/subscription/test-notification.js"],
   ["/api/team/accept", "../functions/api/team/accept.js"],
   ["/api/team/invitations", "../functions/api/team/invitations.js"],
   ["/api/team/manage", "../functions/api/team/manage.js"],
