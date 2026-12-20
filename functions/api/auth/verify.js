@@ -33,6 +33,11 @@ export async function onRequestPost({ request, env }) {
       `UPDATE users
           SET email_verified_at = unixepoch(), updated_at = unixepoch()
         WHERE id = ? AND email_verified_at IS NULL
+          AND EXISTS (
+            SELECT 1 FROM email_verification_tokens v
+             WHERE v.user_id = users.id AND v.token_hash = ? AND v.invitation_id IS ?
+               AND v.used_at IS NULL AND v.expires_at > unixepoch()
+          )
           AND (
             ? IS NULL OR EXISTS (
               SELECT 1
@@ -43,7 +48,7 @@ export async function onRequestPost({ request, env }) {
                  AND i.expires_at > unixepoch() AND m.is_active = 0
             )
           )`
-    ).bind(record.user_id, record.invitation_id, record.invitation_id),
+    ).bind(record.user_id, tokenHash, record.invitation_id, record.invitation_id, record.invitation_id),
   ];
 
   if (record.invitation_id) {
@@ -79,13 +84,17 @@ export async function onRequestPost({ request, env }) {
             )`
       ).bind(tokenHash, record.invitation_id),
       env.DB.prepare(
-        "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
+        `UPDATE email_verification_tokens SET used_at = unixepoch()
+          WHERE user_id = ? AND used_at IS NULL
+            AND EXISTS (SELECT 1 FROM users WHERE id=email_verification_tokens.user_id AND email_verified_at IS NOT NULL)`
       ).bind(record.user_id)
     );
   } else {
     statements.push(
       env.DB.prepare(
-        "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL"
+        `UPDATE email_verification_tokens SET used_at = unixepoch()
+          WHERE user_id = ? AND used_at IS NULL
+            AND EXISTS (SELECT 1 FROM users WHERE id=email_verification_tokens.user_id AND email_verified_at IS NOT NULL)`
       ).bind(record.user_id)
     );
   }
