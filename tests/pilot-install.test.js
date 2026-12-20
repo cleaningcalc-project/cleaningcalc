@@ -75,3 +75,50 @@ esac
   assert.deepEqual(readdirSync(join(home,"config/systemd/user")),[]);
   assert.match(readFileSync(join(home,"commands"),"utf8"),/enable\ndisable\ndaemon-reload/);
 });
+
+test("pilot update rehearses, preserves the database and settings, then rolls back code only",{skip,timeout:120000},async t=>{
+  const {target,run}=fixture(t);
+  const installed=run(origin,target);
+  assert.equal(installed.status,0,installed.stderr);
+  const app=join(target,"app"),config=join(target,"pilot.env");
+  const marker=join(app,"index.html");
+  const original=readFileSync(marker,"utf8");
+  writeFileSync(marker,original+"<!-- prior release -->");
+  const settings=readFileSync(config,"utf8");
+  const {SQLITE_PATH}=parseEnv(settings);
+  const {DatabaseSync}=await import("node:sqlite");
+  function record(name){
+    const db=new DatabaseSync(SQLITE_PATH);
+    try {db.prepare("INSERT INTO companies(id,name) VALUES(?,?)").run(name,name);}
+    finally{db.close();}
+  }
+  record("before");
+  const update=(...args)=>spawnSync(process.execPath,["scripts/pilot-update.mjs",target,...args],
+    {encoding:"utf8",timeout:60000});
+  const check=update();
+  assert.equal(check.status,0,check.stderr);
+  assert.equal(JSON.parse(check.stdout).rehearsal,"passed");
+  assert.match(readFileSync(marker,"utf8"),/prior release/);
+  assert.notEqual(update("--rollback-stopped","../app").status,0);
+  const {createServer}=await import("node:net");
+  const busy=createServer();
+  await new Promise((ok,fail)=>busy.once("error",fail).listen(3000,"127.0.0.1",ok));
+  try{
+    assert.notEqual(update("--apply-stopped").status,0);
+    assert.match(readFileSync(marker,"utf8"),/prior release/);
+  }finally{await new Promise(done=>busy.close(done));}
+  const applied=update("--apply-stopped");
+  assert.equal(applied.status,0,applied.stderr);
+  assert.equal(readFileSync(marker,"utf8"),original);
+  const {previous,backup}=JSON.parse(applied.stdout);
+  assert.ok(existsSync(join(target,"backups",backup)));
+  record("after");
+  const restored=update("--rollback-stopped",previous);
+  assert.equal(restored.status,0,restored.stderr);
+  assert.match(readFileSync(marker,"utf8"),/prior release/);
+  assert.equal(readFileSync(config,"utf8"),settings);
+  const db=new DatabaseSync(SQLITE_PATH,{readOnly:true});
+  try {assert.equal(db.prepare("SELECT count(*) n FROM companies").get().n,2);}
+  finally{db.close();}
+  assert.ok(!existsSync(join(target,".update-lock")));
+});
