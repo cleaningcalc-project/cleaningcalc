@@ -9,8 +9,9 @@ Type=simple
 User=cleaningcalc
 Group=cleaningcalc
 WorkingDirectory=/opt/cleaningcalc
+Environment=NODE_ENV=production
 EnvironmentFile=/etc/cleaningcalc/cleaningcalc.env
-ExecStart=/usr/bin/npm start
+ExecStart=/usr/bin/node server/http-server.js
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=30
