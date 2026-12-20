@@ -87,6 +87,24 @@ async function registerRequest({ request, env }) {
     return json({ error: "invalid_company" }, 400);
   }
 
+  // Staff must pass the invitation check above. Only owner registrations use this gate.
+  let ownerHash=null;
+  if (!invitation) {
+    const mode=env.OWNER_SIGNUP ?? "open";
+    if (mode!=="open" && mode!=="invite") return json({error:"owner_signup_closed"},403);
+    if (mode==="invite" || body.ownerInviteToken!=null) {
+      if (mode!=="invite" || env.NODE_RUNTIME!=="1" ||
+          typeof body.ownerInviteToken!=="string" || !/^[a-zA-Z0-9_-]{43}$/.test(body.ownerInviteToken))
+        return json({error:"owner_invite_required"},403);
+      ownerHash=await sha256(body.ownerInviteToken);
+      const valid=await env.DB.prepare(
+        `SELECT 1 FROM owner_invitations WHERE email=? AND token_hash=?
+          AND revoked_at IS NULL AND used_at IS NULL AND expires_at>unixepoch()`
+      ).bind(email,ownerHash).first();
+      if (!valid) return json({error:"owner_invite_required"},403);
+    }
+  }
+
   // A partial configuration must never silently issue unrestricted access.
   let trial = null;
   if (!invitation && (env.SIGNUP_TRIAL_PLAN != null || env.SIGNUP_TRIAL_DAYS != null)) {
@@ -117,6 +135,19 @@ async function registerRequest({ request, env }) {
         "INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, ?, ?)"
       ).bind(userId, email, passwordHash, fullName),
     ];
+
+    if (ownerHash) {
+      // The email NOT NULL constraint aborts the whole batch if the link was
+      // revoked, replaced or expired while the password was being processed.
+      statements[0]=env.DB.prepare(
+        `INSERT INTO users (id,email,password_hash,full_name)
+         VALUES (?,(SELECT email FROM owner_invitations WHERE email=? AND token_hash=?
+           AND used_at IS NULL AND revoked_at IS NULL AND expires_at>unixepoch()),?,?)`
+      ).bind(userId,email,ownerHash,passwordHash,fullName);
+      statements.push(env.DB.prepare(
+        "UPDATE owner_invitations SET used_at=unixepoch() WHERE email=? AND token_hash=?"
+      ).bind(email,ownerHash));
+    }
 
     if (invitation) {
       // Re-check the invitation inside the write batch. It may have been
