@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const databaseId = process.env.CLOUDFLARE_D1_DATABASE_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -251,6 +252,9 @@ for (const name of ["address", "notes"]) {
   }
 }
 
+const trialMigration = readFileSync(new URL("../migrations/20261223_signup_trials.sql", import.meta.url), "utf8");
+for (const statement of trialMigration.split("-- next statement")) await query(statement.trim());
+
 const calculationColumns = new Set(
   (await query("PRAGMA table_info(calculations)")).map((column) => column.name),
 );
@@ -319,6 +323,7 @@ const requiredCalculationColumns = [
 const requiredPaymentColumns = ["idempotency_key"];
 const requiredOrderColumns = ["idempotency_key", "duration_minutes", "reminder_sent_at", "reminder_revision"];
 const requiredTriggers = [
+  "activate_verified_signup_trial",
   "reset_visit_reminder",
   "prevent_order_payment_update",
   "prevent_order_payment_delete",
