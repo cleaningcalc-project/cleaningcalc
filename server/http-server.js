@@ -1,3 +1,4 @@
+import { verifyPilot } from "./pilot-db.js";
 import { createServer } from "node:http";
 import { isIP } from "node:net";
 import { readFile } from "node:fs/promises";
@@ -231,7 +232,11 @@ export function createAppServer({ db, env = process.env, publicOrigin } = {}) {
 export function startServer(options = {}) {
   const env = options.env || process.env;
   const host = options.host || env.HOST || "127.0.0.1";
-  if (env.NODE_ENV === "production") validateProductionOrigins(env);
+  if (env.NODE_ENV === "production") {
+    validateProductionOrigins(env);
+    if (host !== "127.0.0.1" && host !== "::1") throw Error("Production requires a loopback HOST");
+    verifyPilot(env);
+  }
   const port = Number(options.port || env.PORT || 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be between 1 and 65535");
   const server = createAppServer({ ...options, env });
@@ -239,6 +244,14 @@ export function startServer(options = {}) {
   return server;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  startServer();
+export function runService() {
+  const server=startServer();
+  const shutdown=()=>{
+    server.close();
+    setTimeout(()=>server.closeAllConnections(),20000).unref();
+  };
+  process.once("SIGTERM",shutdown);
+  process.once("SIGINT",shutdown);
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) runService();
