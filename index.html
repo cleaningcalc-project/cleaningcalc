@@ -2344,7 +2344,9 @@ const orderEdits=new Map();
 function rememberOrderEdits(){
  for(const card of $('ordersList').children){
   const info=orderFilterIndex.get(card);
-  if(info?.editing)orderEdits.set(info.id,card);
+  if(info && (info.editing || info.hasDraft() || card.querySelector('input:focus,select:focus'))){
+   orderEdits.set(info.id,card);
+  }
  }
 }
 async function loadOrderList(append=false){
@@ -2524,7 +2526,7 @@ async function refreshReminders(){
 }
 $('reminderQueue').ontoggle=refreshReminders;
 $('reloadReminders').onclick=refreshReminders;
-let ordersOpening=null;
+let ordersOpening=null,openedOrdersFor=null;
 function openCloudOrders(){
  const company=currentCompanyId,user=currentUser,role=currentRole;
  const current=()=>company===currentCompanyId&&user===currentUser&&role===currentRole;
@@ -2539,7 +2541,10 @@ function openCloudOrders(){
     cloudExecutors=[];
     toast('Не удалось обновить список исполнителей: '+error.message);
    }
-   if(current())await loadCloudOrders();
+   if(current()){
+    await loadCloudOrders();
+    if(current())openedOrdersFor=user;
+   }
   }finally{if(ordersOpening===entry)ordersOpening=null;}
  })();
  return entry.ready;
@@ -4248,6 +4253,7 @@ function buildOrderCard(order,afterSave=loadCloudOrders){
   card.addEventListener('input',()=>{orderFilterIndex.get(card).editing=true;});
   orderFilterIndex.set(card,{
    id:order.id,user:currentUser,key:orderCardKey(order),editing:false,
+   hasDraft:()=>scheduleChanged()||assignmentChanged(),
    status:order.status,
    text:normalizeOrderText([order.customerName,order.customerPhone,order.address,order.executorName].join(' ')),
    phone:String(order.customerPhone||'').replace(/\D/g,'')
@@ -5269,7 +5275,8 @@ if(currentRole==='executor'){
  try{await loadCloudHistory();}catch(error){history=[];renderHistory();}
  try{await loadCloudCustomers();}catch(error){$('customerList').innerHTML='<div class="empty">Не удалось загрузить клиентскую базу.</div>';}
 }
-try{await openCloudOrders();}catch(error){$('orderMatchCount').textContent='';$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
+// The orders tab can finish loading while session initialization awaits customers.
+try{if(openedOrdersFor!==currentUser)await openCloudOrders();}catch(error){$('orderMatchCount').textContent='';$('ordersList').innerHTML='<div class="empty">Не удалось загрузить заказы.</div>';}
 applyRolePermissions();
 if(currentRole!=='executor'&&!companySettingsLoaded){
  const calculatorTab=document.querySelector('button.tab[data-page="calculator"]');
