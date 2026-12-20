@@ -180,6 +180,8 @@ const message = $("message");
 const account = $("account");
 let lastEmail = "";
 const invitationToken = new URLSearchParams(location.search).get("invite") || "";
+const ownerInviteToken = new URLSearchParams(location.hash.slice(1)).get("owner_invite");
+if (ownerInviteToken !== null) history.replaceState({}, "", location.pathname + location.search);
 let invitationHandled = false;
 
 function showMessage(text, error = false) {
@@ -218,6 +220,8 @@ function errorText(code) {
     email_not_verified: "Сначала подтвердите электронную почту. Можно отправить письмо повторно.",
     too_many_requests: "Слишком много попыток. Попробуйте позже.",
     email_service_not_configured: "Отправка писем ещё не настроена. Администратору нужно подключить почтовый сервис.",
+    owner_signup_closed: "Регистрация новых компаний приостановлена. Действующие пользователи могут войти.",
+    owner_invite_required: "Нужна действующая ссылка владельца и почта из приглашения. Если вы уже зарегистрировались, запросите письмо подтверждения повторно.",
     signup_trial_unavailable: "Регистрация новых компаний временно недоступна. Попробуйте позже.",
     registration_could_not_be_completed: "Не удалось создать аккаунт. Возможно, эта почта уже зарегистрирована.",
     account_already_exists: "Аккаунт с этой почтой уже существует. Войдите в него — приглашение можно будет принять после входа.",
@@ -332,6 +336,7 @@ registerForm.addEventListener("submit", async (event) => {
   const values = Object.fromEntries(new FormData(registerForm));
   if (invitationToken) delete values.companyName;
   if (invitationToken) values.invitationToken = invitationToken;
+  else if (ownerInviteToken!==null) values.ownerInviteToken=ownerInviteToken;
   lastEmail = values.email;
   const button = registerForm.querySelector('button[type="submit"]');
   button.disabled = true;
@@ -561,8 +566,11 @@ if (resetToken) {
 }
 const hasVerificationToken = new URLSearchParams(location.search).has("verify_email");
 const requestedMode = new URLSearchParams(location.search).get("mode");
-if (requestedMode === "register" && !invitationToken && !resetToken && !hasVerificationToken) {
+if ((ownerInviteToken!==null || requestedMode === "register") && !invitationToken && !resetToken && !hasVerificationToken) {
   showTab("register");
+  if(ownerInviteToken!==null){
+    $("authHint").textContent="Вас пригласили зарегистрировать компанию. Укажите почту, на которую пришло приглашение.";
+  }
 }
 if (resetToken) {
   $("authControls").classList.remove("hidden");

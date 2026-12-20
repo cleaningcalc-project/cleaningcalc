@@ -35,6 +35,7 @@ test("unprivileged pilot installs a private verified release without starting se
   assert.equal(cfg.APP_ORIGIN,origin);
   assert.equal(cfg.HOST,"127.0.0.1");
   assert.equal(cfg.MAIL_PROVIDER,"off");
+  assert.equal(cfg.OWNER_SIGNUP,"invite");
   assert.equal(statSync(cfg.SQLITE_PATH).mode&0o777,0o600);
   assert.equal(readdirSync(cfg.SQLITE_BACKUP_DIR).length,1);
   const backup=readFileSync(join(target,"units/cleaningcalc-pilot-backup.service"),"utf8");
