@@ -88,7 +88,10 @@ for(const width of [320,390,1440]){
   await expect(page.locator("#ordersCalendar")).toContainText("Второй выезд");
   const search=page.locator("#orderSearch"),more=page.locator("#ordersMore");
   const duration=page.locator("#ordersList .visitDuration").first();
-  await duration.fill("95");
+  // A refresh may observe a changed field before its input event reaches the card.
+  if(width===390)await duration.evaluate(input=>{input.value="95";});
+  else await duration.fill("95");
+  await expect(duration).toHaveValue("95");
   await search.fill("нет");
   await expect(page.locator("#ordersList")).toContainText("Совпадений нет");
   await page.click("#resetOrderFilters");

@@ -123,6 +123,23 @@ async function registerRequest({ request, env }) {
     return json({ error: "invalid_company" }, 400);
   }
 
+  // A partial configuration must never silently issue unrestricted access.
+  let trial = null;
+  if (!invitation && (env.SIGNUP_TRIAL_PLAN != null || env.SIGNUP_TRIAL_DAYS != null)) {
+    const code = env.SIGNUP_TRIAL_PLAN;
+    const days = env.SIGNUP_TRIAL_DAYS;
+    if (typeof code !== "string" || !/^[a-z0-9][a-z0-9_-]{1,39}$/i.test(code) ||
+        typeof days !== "string" || !/^[1-9]\d{0,2}$/.test(days) || Number(days) > 365) {
+      return json({ error: "signup_trial_unavailable" }, 503);
+    }
+    const plan = await env.DB.prepare(
+      `SELECT id FROM subscription_plans WHERE code = ? AND is_active = 1
+        AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='activate_verified_signup_trial')`
+    ).bind(code).first();
+    if (!plan) return json({ error: "signup_trial_unavailable" }, 503);
+    trial = { id: plan.id, code, days: Number(days) };
+  }
+
   const userId = crypto.randomUUID();
   const companyId = crypto.randomUUID();
   const rawToken = randomToken();
@@ -202,6 +219,13 @@ async function registerRequest({ request, env }) {
       );
     }
 
+    if (trial) {
+      // A missing plan yields NULL and aborts the entire registration batch.
+      statements.push(env.DB.prepare(
+        `INSERT INTO pending_signup_trials (company_id,user_id,plan_id,days)
+         VALUES (?, ?, (SELECT id FROM subscription_plans WHERE id=? AND code=? AND is_active=1), ?)`
+      ).bind(companyId,userId,trial.id,trial.code,trial.days));
+    }
     if (!invitation) {
       statements.push(
         env.DB.prepare(
@@ -295,9 +319,10 @@ async function registerRequest({ request, env }) {
   return json({
     ok: true,
     verificationEmailSent: emailSent,
-    message: emailSent
+    message: (emailSent
       ? "Проверьте почту и подтвердите адрес, чтобы активировать аккаунт."
-      : "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.",
+      : "Аккаунт создан. Не удалось отправить письмо; запросите повторную отправку подтверждения.") +
+      (trial ? ` Пробный период начнётся после подтверждения почты и продлится ${trial.days} дн. Автоматических списаний нет.` : ""),
   }, 202);
 }
 
