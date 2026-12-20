@@ -8,11 +8,11 @@ Type=oneshot
 User=cleaningcalc
 Group=cleaningcalc
 WorkingDirectory=/opt/cleaningcalc
-EnvironmentFile=/etc/cleaningcalc/cleaningcalc.env
+Environment=SQLITE_PATH=/var/lib/cleaningcalc/cleaningcalc.sqlite
 Environment=SQLITE_BACKUP_DIR=/var/backups/cleaningcalc
-ExecStart=/usr/bin/npm run db:backup
-ExecStartPost=/usr/bin/npm run db:check-backup-health
-ExecStartPost=/usr/bin/npm run db:prune-backups -- --apply --keep 14
+ExecStart=/usr/bin/node scripts/backup-sqlite.mjs
+ExecStartPost=/usr/bin/node scripts/check-sqlite-backup-health.mjs
+ExecStartPost=/usr/bin/node scripts/prune-sqlite-backups.mjs --apply --keep 14
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
