@@ -266,6 +266,9 @@ for(const width of [320,390,1440]){
    }});
    if(url.pathname==="/api/customers")json.customers=[{id:"exact",name:"Анна"},{id:"another",name:"Анна"}];
    if(url.pathname==="/api/payments"){
+    if(q.has("customerDebts")&&q.get("minimum")==="3500"&&q.get("debtSort")==="orders"&&
+       decodeURIComponent(req.headers()["x-report-search"]||"")==="Анна"&&!decodeURIComponent(req.url()).includes("Анна"))
+      return route.fulfill({json:{groups:[{customerId:"exact",customerName:"Анна",orderCount:2,balance:4000}],orderTotal:2,groupCount:1,balanceTotal:4000}});
     if(q.has("customerDebts"))return route.fulfill({json:{groups:[
      {customerId:"exact",customerName:"Анна",orderCount:2,balance:4000},
      {customerId:"another",customerName:"Анна",orderCount:1,balance:700},
@@ -317,6 +320,15 @@ for(const width of [320,390,1440]){
   await debts.locator("summary").click();
   await expect(debts).toContainText(/К получению: 5\s?000/);
   await expect(debts.getByRole("button",{name:/Анна/})).toHaveCount(2);
+  await page.fill("#debtName","Анна");
+  await page.fill("#debtMinimum","3500");
+  await page.selectOption("#debtSort","orders");
+  await expect(page.locator("#debtGroups button")).toHaveCount(1);
+  await expect(page.locator("#debtSummary")).toContainText(/К получению: 4\s?000/);
+  await page.fill("#debtMinimum","-1");
+  await expect(page.locator("#debtSummary")).toContainText("целую сумму");
+  await page.click("#resetDebts");
+  await expect(page.locator("#debtGroups button")).toHaveCount(3);
   expect(await debts.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await debts.getByRole("button",{name:/Анна.*4\s?000/}).click();
   await expect(page.locator("#reportStatus")).toHaveValue("completed");
