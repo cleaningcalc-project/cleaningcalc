@@ -4996,6 +4996,72 @@ function renderPlanExamples(box){
  }
  updatePlanComparison();
 }
+function setupTestCheckout(box,company,isCurrent){
+ const panel=document.createElement('div');
+ panel.className='notice';panel.setAttribute('role','status');
+ panel.style.cssText='display:grid;gap:10px;overflow-wrap:anywhere;min-width:0';
+ box.append(panel);
+ let busy=false;
+ const current=()=>isCurrent()&&currentRole==='owner'&&panel.isConnected;
+ const button=(label,fn)=>{
+  const el=document.createElement('button');el.type='button';el.className='btn secondary';
+  el.style.cssText='height:auto;min-height:44px;white-space:normal;max-width:100%';
+  el.textContent=label;el.onclick=fn;panel.append(el);
+ };
+ async function run(action,details={}){
+  if(!current()||busy)return;
+  busy=true;
+  panel.textContent=action==='start'?'Готовим тестовый платёж…':'Проверяем тестовый платёж…';
+  try{
+   const {checkout}=await apiRequest('/api/subscription/test-checkout',{
+    method:'POST',body:JSON.stringify({...details,companyId:company,action}),signal:AbortSignal.timeout(22000)
+   });
+   if(!current())return;
+   if(!checkout){panel.textContent='Тестовый магазин ЮKassa. Деньги не списываются, тариф компании не изменится.';return;}
+   const {state,id,planCode,interval,amountRub,confirmationUrl}=checkout;
+   const labels={creating:'Создание не завершено',pending:'Ожидает подтверждения',succeeded:'Тестовый платёж подтверждён',canceled:'Тестовый платёж отменён',expired:'Срок попытки истёк'};
+   panel.textContent=labels[state]+' · '+planCode+' · '+rub(amountRub)+' / '+(interval==='monthly'?'месяц':'год')+'. Реальных списаний нет. Тариф не изменён.';
+   if(state==='creating')button('Продолжить создание',()=>run('start',{id,planCode,interval,amountRub}));
+   if(state==='pending'){
+    if(confirmationUrl){
+     const link=document.createElement('a');link.href=confirmationUrl;
+     if(link.protocol==='https:'&&['yoomoney.ru','yookassa.ru'].includes(link.host)){
+      link.rel='noreferrer';link.textContent='Перейти в тестовый магазин ЮKassa';panel.append(link);
+     }
+    }
+    button('Проверить статус',()=>run('status',{id}));
+   }
+  }catch(error){
+   if(!current())return;
+   if(error.status===409){
+    panel.textContent='Цена изменилась или уже есть незавершённый платёж. Проверьте последнюю попытку и обновите расчёт.';
+    button('Последняя попытка',()=>run('latest'));
+   }else{
+    panel.textContent='Не удалось подтвердить результат. Повторите проверку.';
+    button('Повторить',()=>run(action,details));
+   }
+  }finally{busy=false;}
+ }
+ const params=new URLSearchParams(location.search);
+ const id=params.get('testCheckout');
+ const returning=params.get('companyId')===company&&/^[a-f0-9-]{36}$/.test(id||'');
+ run(returning?'status':'latest',returning?{id}:{});
+ if(returning)requestAnimationFrame(()=>{if(current())panel.scrollIntoView({block:'center'});});
+ return (target,quote)=>{
+  const start=document.createElement('button');
+  start.type='button';start.className='btn secondary';
+  start.style.cssText='display:block;margin-top:8px;white-space:normal;height:auto;min-height:44px;max-width:100%';
+  start.textContent='Создать тестовый платёж';
+  start.onclick=async()=>{
+   if(!current()||busy||!start.isConnected)return;
+   start.disabled=true;
+   panel.scrollIntoView({block:'center'});
+   await run('start',{id:crypto.randomUUID(),planCode:quote.planCode,interval:quote.interval,amountRub:quote.amountRub});
+   start.disabled=false;
+  };
+  target.append(start);
+ };
+}
 async function loadCloudPlanCatalog(){
  const box=$('billingCatalog');
  if(!box||!cloudMode||!['owner','administrator'].includes(currentRole))return;
@@ -5007,6 +5073,7 @@ async function loadCloudPlanCatalog(){
   if(!isCurrent())return;
   const heading=document.createElement('h3');heading.textContent='Доступные тарифы';heading.style.margin='18px 0 4px';
   box.append(heading);
+  const testPay=data.testCheckout===true&&currentRole==='owner'?setupTestCheckout(box,company,isCurrent):null;
   if(!data.plans?.length){
    const empty=document.createElement('div');empty.className='empty';
    empty.textContent='Тарифные планы пока не опубликованы. Действующий доступ компании не меняется.';
@@ -5055,7 +5122,8 @@ async function loadCloudPlanCatalog(){
      const result=await apiRequest('/api/subscription/quote',{method:'POST',body:JSON.stringify({companyId:currentCompanyId,planCode:plan.code,interval})});
      if(token!==quoteRevision||!isCurrent())return;
      const quote=result.quote;
-     quoteResult.textContent=quote.planName+': '+Number(quote.amountRub).toLocaleString('ru-RU')+' ₽ / '+(quote.interval==='monthly'?'месяц':'год')+'. Это информационный расчёт; подключение и оплата пока недоступны.';
+     quoteResult.textContent=quote.planName+': '+Number(quote.amountRub).toLocaleString('ru-RU')+' ₽ / '+(quote.interval==='monthly'?'месяц':'год')+(testPay?'. Тест без списания денег.':'. Это информационный расчёт. Подключение и оплата пока недоступны.');
+     if(testPay&&quote.amountRub>0)testPay(quoteResult,quote);
     }catch(error){if(token!==quoteRevision||!isCurrent())return;quoteResult.textContent='Не удалось рассчитать стоимость: '+error.message;}
     finally{button.disabled=false;}
    };
@@ -5071,7 +5139,7 @@ async function loadCloudPlanCatalog(){
   });
   updatePlanComparison();
   const note=document.createElement('div');note.className='notice';
-  note.textContent='Каталог тарифов доступен для ознакомления. Подключение тарифа и онлайн-оплата будут добавлены после интеграции платёжного провайдера.';
+  note.textContent=testPay?'Тестовый режим. Оплата не подключает подписку.':'Каталог тарифов доступен для ознакомления. Подключение тарифа и онлайн-оплата будут добавлены после интеграции платёжного провайдера.';
   box.append(note);
  }catch(error){
   if(!isCurrent())return;
