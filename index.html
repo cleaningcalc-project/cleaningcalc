@@ -804,11 +804,11 @@ button:disabled,.btn:disabled{
 #history [hidden]{display:none!important}
 #calcCount{color:#294369;font-size:14px}
 #historyList .record>div{min-width:0;overflow-wrap:anywhere}
-:is(#orderFilters,#ledgerFilters,#reportFields){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
-:is(#orderFilters,#ledgerFilters,#reportFields) [hidden]{display:none!important}
-:is(#orderFilters,#ledgerFilters,#reportFields) label{display:grid;gap:6px;min-width:0;margin:0;color:#294369;font-weight:700;font-size:14px}
-:is(#orderFilters,#ledgerFilters,#reportFields) :is(select,input,button){box-sizing:border-box;min-width:0;width:100%;margin:0;min-height:46px;font-size:16px}
-:is(#orderFilters,#ledgerFilters,#reportFields) :is(select,input){border:1px solid #b1c8e6;border-radius:11px;background-color:#f6f9ff;color:#173c73;padding:10px}
+:is(#orderFilters,#ledgerFilters,#reportFields,#debtFilters){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:end;gap:12px}
+:is(#orderFilters,#ledgerFilters,#reportFields,#debtFilters) [hidden]{display:none!important}
+:is(#orderFilters,#ledgerFilters,#reportFields,#debtFilters) label{display:grid;gap:6px;min-width:0;margin:0;color:#294369;font-weight:700;font-size:14px}
+:is(#orderFilters,#ledgerFilters,#reportFields,#debtFilters) :is(select,input,button){box-sizing:border-box;min-width:0;width:100%;margin:0;min-height:46px;font-size:16px}
+:is(#orderFilters,#ledgerFilters,#reportFields,#debtFilters) :is(select,input){border:1px solid #b1c8e6;border-radius:11px;background-color:#f6f9ff;color:#173c73;padding:10px}
 #replyTasks{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #replyTasks[hidden],#replyTasks button[hidden]{display:none!important}
 #replyTasks button{flex:1 1 200px;min-width:0;height:auto;min-height:44px;white-space:normal;font-size:15px}
@@ -879,7 +879,7 @@ button:disabled,.btn:disabled{
 #ordersCalendar .visit.dispatchOverlap{box-shadow:inset 0 0 0 2px #c46b16}
 #ordersCalendar .visit .dispatchFlag{display:block;color:#763e07;background:#fff2db;border-radius:6px;padding:4px;overflow-wrap:anywhere}
 #reportClientLabel:not(:empty){padding:12px;background:#eef4ff;border-radius:12px;color:#173c73;font-weight:700;overflow-wrap:anywhere}
-#reportFields{margin-bottom:12px}
+#reportFields,#debtFilters{margin-bottom:12px}
 #customerDebts{margin:12px 0;padding:12px;border:1px solid #c9d9f4;border-radius:14px;background:#f4f8ff;color:#183d74;overflow-wrap:anywhere}
 #customerDebts summary{cursor:pointer;font-weight:700;padding:10px 0}
 #customerDebts button{min-height:44px;max-width:100%;height:auto;white-space:normal}
@@ -1454,7 +1454,13 @@ button:disabled,.btn:disabled{
 <div class="card"><h2 id="financeOrdersTitle" tabindex="-1">Оплаты и задолженность по заказам</h2>
 <details id="customerDebts">
 <summary>Долги по клиентам</summary>
-<p>Только завершённые уборки за все месяцы, от большей суммы к меньшей. Выберите строку, чтобы увидеть заказы ниже.</p>
+<p>Только завершённые уборки за все месяцы. Выберите строку, чтобы увидеть заказы ниже.</p>
+<div id="debtFilters">
+<label>Имя клиента<input type="search" id="debtName" maxlength="100" autocomplete="off" placeholder="Все клиенты"></label>
+<label>Долг от, ₽<input id="debtMinimum" type="text" inputmode="numeric" maxlength="12" placeholder="0"></label>
+<label>Сначала<select id="debtSort"><option value="balance">Больше долг</option><option value="orders">Больше заказов</option></select></label>
+<button type="button" class="btn secondary" id="resetDebts">Сбросить фильтры</button>
+</div>
 <div id="debtSummary" role="status" tabindex="-1"></div>
 <div id="debtGroups"></div><div id="debtPages"></div>
 </details>
@@ -2748,8 +2754,20 @@ function clearLedger(){
 $('ledgerQuery').addEventListener('input',()=>refreshLedger(250));
 for(const id of ['ledgerMethod','ledgerState'])$(id).addEventListener('change',()=>refreshLedger());
 $('resetLedger').onclick=()=>{clearLedger();refreshLedger();};
-let debtVersion=0;
+let debtVersion=0,debtTimer;
+function resetDebtFilters(){
+ $('debtName').value=$('debtMinimum').value='';
+ $('debtSort').value='balance';
+}
+function scheduleDebtSearch(){
+ clearCustomerDebts();
+ debtTimer=setTimeout(()=>loadCustomerDebts(),300);
+}
+$('debtName').oninput=$('debtMinimum').oninput=scheduleDebtSearch;
+$('debtSort').onchange=()=>loadCustomerDebts();
+$('resetDebts').onclick=()=>{resetDebtFilters();loadCustomerDebts();};
 function clearCustomerDebts(){
+ clearTimeout(debtTimer);
  ++debtVersion;
  $('debtSummary').textContent='';
  $('debtGroups').replaceChildren();$('debtPages').replaceChildren();
@@ -2761,6 +2779,11 @@ async function loadCustomerDebts(page=0,focus=false){
   ['owner','administrator','manager'].includes(currentRole)&&$('finance').classList.contains('active')&&$('customerDebts').open;
  if(!current())return;
  const summary=$('debtSummary'),groups=$('debtGroups'),pages=$('debtPages');
+ const term=$('debtName').value.trim(),minimum=$('debtMinimum').value.trim()||'0';
+ if(!/^\d{1,12}$/.test(minimum)){
+  summary.textContent='Введите целую сумму в рублях без пробелов и знаков.';
+  return;
+ }
  summary.textContent='Считаем остатки…';
  if(focus)summary.focus();
  function nav(text,target){
@@ -2770,12 +2793,13 @@ async function loadCustomerDebts(page=0,focus=false){
   pages.append(button);
  }
  try{
-  const data=await readCloudState('/api/payments?customerDebts=1&companyId='+encodeURIComponent(company)+'&page='+page);
+  const query=new URLSearchParams({customerDebts:'1',companyId:company,page,minimum,debtSort:$('debtSort').value});
+  const data=await readCloudState('/api/payments?'+query,term?{'X-Report-Search':encodeURIComponent(term)}:{});
   if(!current())return;
   if(!Array.isArray(data.groups)||![data.groupCount,data.orderTotal,data.balanceTotal].every(Number.isSafeInteger))throw Error();
   if(page&&!data.groups.length)return loadCustomerDebts(0,true);
   summary.textContent=data.groups.length?'Заказов с долгом: '+data.orderTotal+' · К получению: '+rub(data.balanceTotal)+
-    (data.groupCount>25?' · Страница '+(page+1)+' из '+Math.ceil(data.groupCount/25):''):'Нет долгов за выполненные уборки.';
+    (data.groupCount>25?' · Страница '+(page+1)+' из '+Math.ceil(data.groupCount/25):''):(term||Number(minimum))?'По этим фильтрам долгов нет.':'Нет долгов за выполненные уборки.';
   for(const item of data.groups){
    const name=item.customerId?(item.customerName||'Без имени'):'Без привязки к клиенту';
    const row=document.createElement('button'),title=document.createElement('strong'),meta=document.createElement('span');
@@ -5716,7 +5740,7 @@ async function loadLeads(more=false){
 $('refreshLeads').onclick=$('handledLeads').onchange=()=>loadLeads();
 $('moreLeads').onclick=()=>loadLeads(true);
 function showPage(name,priorityOrderId=''){
-if(name!=='finance'){$('customerDebts').open=false;clearCustomerDebts();}
+if(name!=='finance'){resetDebtFilters();$('customerDebts').open=false;clearCustomerDebts();}
 if(name!=='finance'&&ledgerExport)stopLedgerExport();
 if(name!=='finance'&&reportExportToken)stopReportExport();
 resetOrderReceipt();
