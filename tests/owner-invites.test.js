@@ -144,3 +144,14 @@ test("operator send keeps links out of logs and invalidates unconfirmed deliveri
   assert.equal(send(503),1);
   assert.equal(status(),"revoked");
 });
+
+test("unauthenticated session exposes only the applicable registration policy",async t=>{
+  const {onRequestGet}=await import("../functions/api/auth/me.js");
+  const {env}=setup(t);
+  const request=new Request(origin+"/api/auth/me");
+  for(const [setting,expected] of [["invite","invite"],["closed","closed"],["typo","closed"],["open",null],[undefined,null]]){
+    const response=await onRequestGet({env:{...env,OWNER_SIGNUP:setting},request});
+    assert.equal(response.status,401);
+    assert.deepEqual(await response.json(),expected ? {authenticated:false,ownerSignup:expected} : {authenticated:false});
+  }
+});
