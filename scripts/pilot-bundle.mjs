@@ -14,8 +14,8 @@ const files=[
   "deploy/nginx/cleaningcalc.conf.example","deploy/systemd/cleaningcalc.service.example",
   "deploy/systemd/cleaningcalc-backup.service.example","deploy/systemd/cleaningcalc-backup.timer.example",
   "server/http-server.js","server/d1-adapter.js","server/pilot-db.js",
-  "tests/pilot-release.test.js","tests/http-server.test.js","tests/postbox.test.js",
-  ...["start","pilot-install","mail-check","pilot-db","migrate-sqlite","backup-sqlite","restore-sqlite","verify-sqlite-backup",
+  "tests/pilot-release.test.js","tests/http-server.test.js","tests/postbox.test.js","tests/owner-invites.test.js",
+  ...["start","pilot-install","pilot-invite","mail-check","pilot-db","migrate-sqlite","backup-sqlite","restore-sqlite","verify-sqlite-backup",
       "check-sqlite-backup-health","prune-sqlite-backups","import-d1-sqlite","pilot-bundle"].map(name=>"scripts/"+name+".mjs")
 ];
 
@@ -40,7 +40,7 @@ try {
   run("tar",["--owner=0","--group=0","--mtime=@0","--mode=u=rw,go=r","-czf",archive,"--",...files.sort()],root);
   chmodSync(archive,0o600);
   run("tar",["-xzf",archive,"--no-same-owner"],unpacked);
-  run(process.execPath,["--test","tests/pilot-release.test.js","tests/http-server.test.js","tests/postbox.test.js"],unpacked);
+  run(process.execPath,["--test","tests/pilot-release.test.js","tests/http-server.test.js","tests/postbox.test.js","tests/owner-invites.test.js"],unpacked);
   const sha256=createHash("sha256").update(readFileSync(archive)).digest("hex");
   linkSync(archive,output);
   console.log(JSON.stringify({output,sha256,files:files.length,rehearsal:"passed"}));
