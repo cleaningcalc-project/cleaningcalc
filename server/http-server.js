@@ -1,3 +1,4 @@
+import { mailConfigured } from "../functions/api/_lib/mail-delivery.js";
 import { verifyPilot } from "./pilot-db.js";
 import { createServer } from "node:http";
 import { isIP } from "node:net";
@@ -235,6 +236,9 @@ export function startServer(options = {}) {
   if (env.NODE_ENV === "production") {
     validateProductionOrigins(env);
     if (host !== "127.0.0.1" && host !== "::1") throw Error("Production requires a loopback HOST");
+    if (env.MAIL_PROVIDER!=null && env.MAIL_PROVIDER!=="off" && !mailConfigured({...env,NODE_RUNTIME:"1"})) {
+      throw Error("Invalid mail provider configuration");
+    }
     verifyPilot(env);
   }
   const port = Number(options.port || env.PORT || 3000);

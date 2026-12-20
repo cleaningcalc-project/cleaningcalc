@@ -1,3 +1,4 @@
+import { deliverMail, mailConfigured } from "../_lib/mail-delivery.js";
 import {
   json, sameOrigin, readJson, hashPassword, configuredPasswordIterations, randomToken, sha256, rateLimit
 } from "../_lib/auth.js";
@@ -20,60 +21,23 @@ async function sendVerification(env, email, companyName, token, origin, isInvita
   const intro = isInvitation
     ? `Вас пригласили присоединиться к компании «${escapeHtml(companyName)}» в КлинингКальк.`
     : `Вы зарегистрировали компанию «${escapeHtml(companyName)}».`;
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-      // Bound provider latency; failed/aborted delivery invalidates the one-time token.
-      signal: AbortSignal.timeout(10000),
-    headers: {
-      "authorization": `Bearer ${env.RESEND_API_KEY}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      from: env.EMAIL_FROM,
-      to: [email],
-      subject: "Подтвердите адрес электронной почты — КлинингКальк",
-      html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172b27">
-        <h2>КлинингКальк</h2>
-        <p>${intro}</p>
-        <p>Чтобы подтвердить адрес электронной почты, перейдите по ссылке:</p>
-        <p><a href="${link}">Подтвердить электронную почту</a></p>
-        <p>Ссылка действует 30 минут. Если вы не регистрировались, просто проигнорируйте письмо.</p>
-      </div>`,
-    }),
+  return deliverMail(env, {
+    to: [email],
+    subject: "Подтвердите адрес электронной почты — КлинингКальк",
+    html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172b27">
+      <h2>КлинингКальк</h2>
+      <p>${intro}</p>
+      <p>Чтобы подтвердить адрес электронной почты, перейдите по ссылке:</p>
+      <p><a href="${link}">Подтвердить электронную почту</a></p>
+      <p>Ссылка действует 30 минут. Если вы не регистрировались, просто проигнорируйте письмо.</p>
+    </div>`,
   });
-  if (!response.ok) {
-    let providerError = null;
-    try {
-      const payload = await response.clone().json();
-      providerError = {
-        name: typeof payload.name === "string" ? payload.name.slice(0, 100) : null,
-        message: typeof payload.message === "string" ? payload.message.slice(0, 300) : null,
-      };
-    } catch {
-      providerError = { message: "Provider returned a non-JSON error response" };
-    }
-    console.error("[api/auth/register] Verification email provider rejected message", {
-      status: response.status,
-      providerError,
-    });
-  } else {
-    let providerId = null;
-    try {
-      const payload = await response.clone().json();
-      providerId = typeof payload.id === "string" ? payload.id : null;
-    } catch {}
-    console.log("[api/auth/register] Verification email accepted by provider", {
-      status: response.status,
-      providerId,
-    });
-  }
-  return response.ok;
 }
 
 async function registerRequest({ request, env }) {
   if (!env.DB) return json({ error: "service_unavailable" }, 503);
   if (!sameOrigin(request)) return json({ error: "invalid_origin" }, 403);
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+  if (!mailConfigured(env)) {
     return json({ error: "email_service_not_configured" }, 503);
   }
   const origin = getEmailOrigin(request, env);
@@ -283,23 +247,9 @@ async function registerRequest({ request, env }) {
     return json({ error: "registration_could_not_be_completed" }, 409);
   }
 
-  let emailSent = false;
-  try {
-    emailSent = await sendVerification(
-      env,
-      email,
-      invitation ? invitedCompanyName : companyName,
-      rawToken,
-      origin,
-      Boolean(invitation)
-    );
-  } catch (error) {
-    console.error("[api/auth/register] Verification email request failed", {
-      name: error?.name || "Error",
-      message: error?.message || String(error),
-    });
-    emailSent = false;
-  }
+  const emailSent = await sendVerification(
+    env, email, invitation ? invitedCompanyName : companyName, rawToken, origin, Boolean(invitation)
+  );
 
   // A token whose delivery was rejected or failed must not remain usable.
   // The account stays recoverable through the explicit resend-verification flow.
@@ -308,11 +258,8 @@ async function registerRequest({ request, env }) {
       await env.DB.prepare(
         "UPDATE email_verification_tokens SET used_at = unixepoch() WHERE token_hash = ? AND used_at IS NULL"
       ).bind(tokenHash).run();
-    } catch (error) {
-      console.error("[api/auth/register] Failed to invalidate undelivered verification token", {
-        name: error?.name || "Error",
-        message: error?.message || String(error),
-      });
+    } catch {
+      console.error("[api/auth/register] Failed to invalidate undelivered verification token");
     }
   }
 
@@ -332,12 +279,8 @@ async function registerRequest({ request, env }) {
 export async function onRequestPost(context) {
   try {
     return await registerRequest(context);
-  } catch (error) {
-    console.error("[api/auth/register] Unhandled registration error", {
-      name: error?.name || "Error",
-      message: error?.message || String(error),
-      stack: error?.stack || null,
-    });
+  } catch {
+    console.error("[api/auth/register] Registration failed");
     return json({ error: "internal_server_error" }, 500);
   }
 }
