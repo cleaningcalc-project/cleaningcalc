@@ -4570,7 +4570,7 @@ async function saveSeries(){
   }
  }catch(error){
   message=error.message==='series_slot_unavailable'||error.message==='series_price_changed'?'Расписание, назначение или цена изменились. Проверьте даты и повторите подбор.':
-   error.message==='order_limit_reached'?'Достигнут лимит заказов по тарифу.':'Не удалось подтвердить все заказы. Повторите создание оставшихся дат.';
+   subscriptionIssue(error.message)||'Не удалось подтвердить все заказы. Повторите создание оставшихся дат.';
  }finally{
   lockSeries(false,plan);
   const done=plan.rows.filter(row=>row.done).length;
@@ -4756,9 +4756,17 @@ async function createCloudOrder(){
   catch(refreshError){if(displayedDraft===draftKey)$('orderCreateStatus').textContent='Заказ создан. Не удалось обновить список: '+refreshError.message;}
  }catch(error){
   if(!source?.leadId&&error?.status>=400&&error.status<500)localStorage.removeItem(keyStorage);
-  if(displayedDraft===draftKey)$('orderCreateStatus').textContent='Не удалось создать заказ: '+error.message;
+  if(displayedDraft===draftKey)$('orderCreateStatus').textContent=subscriptionIssue(error.message)||'Не удалось создать заказ: '+error.message;
  }
  finally{button.disabled=false;syncAddressButton();}
+}
+function subscriptionIssue(code){
+ return ({
+  order_limit_reached:'Достигнут лимит заказов по тарифу.',
+  seat_limit_reached:'Все места заняты. Проверьте список сотрудников и приглашений.',
+  subscription_expired:'Срок доступа истёк. Владельцу компании нужно проверить подписку в настройках.',
+  plan_unavailable:'Тариф недоступен. Обратитесь к владельцу компании.'
+ })[code];
 }
 function roleLabel(role){
  return ({owner:'Владелец',administrator:'Администратор',manager:'Менеджер',executor:'Исполнитель'})[role]||role;
@@ -4922,7 +4930,13 @@ async function loadCloudSubscription(){
   const seatLimit=plan.maxActiveSeats==null?'Без лимита':String(plan.maxActiveSeats);
   const orderLimit=plan.maxOrdersPerPeriod==null?'Без лимита':String(plan.maxOrdersPerPeriod);
   addMetric('Тариф',plan.planName||plan.planCode,'Код тарифа: '+plan.planCode);
-  addMetric('Статус подписки',subscriptionStatusLabel(plan.status),'Период до '+subscriptionDate(plan.status==='trialing'?plan.trialEndsAt:plan.periodEndsAt));
+  const trialEnded=plan.status==='trialing'&&Number(plan.trialEndsAt)*1000<=Date.now();
+  addMetric('Статус подписки',trialEnded?'Пробный период завершён':subscriptionStatusLabel(plan.status),'Период до '+subscriptionDate(plan.status==='trialing'?plan.trialEndsAt:plan.periodEndsAt));
+  if(plan.status==='trialing'){
+   const info=document.createElement('div');info.className='notice';
+   info.textContent=trialEnded?'Создание заказов и приглашений приостановлено. Сохранённые данные доступны.':'После пробного периода новые заказы и приглашения потребуют действующей подписки. Автоматических списаний нет.';
+   box.append(info);
+  }
   addMetric('Сотрудники',usage.seatsReserved+' / '+seatLimit,'Занято мест: '+usage.activeSeats+' активных, '+usage.pendingInvitations+' приглашений');
   addUsageMeter(box,usage.seatsReserved,plan.maxActiveSeats,'seats');
   addMetric('Заказы',usage.ordersInPeriod+' / '+orderLimit,'Заказы за расчётный период');
@@ -5884,7 +5898,7 @@ invitation_email_failed:'Не удалось отправить письмо. П
 forbidden:'Недостаточно прав для приглашения сотрудников.',
 too_many_requests:'Слишком много приглашений. Попробуйте позже.'
 };
-$('inviteStatus').textContent=messages[error.message]||'Ошибка: '+error.message;
+$('inviteStatus').textContent=subscriptionIssue(error.message)||messages[error.message]||'Ошибка: '+error.message;
 }finally{$('sendInvite').disabled=false;}
 });
 
