@@ -144,3 +144,33 @@ test("disk-backed pilot restores two companies, verifies login, isolation, saved
     assert.equal((await api("orders?companyId="+companyId)).orders.length,1);
   }finally{ await stop(); }
 });
+
+test("pilot checks are offline by default, redact settings and require both invite-only endpoints",async t=>{
+  const {inspectPilot}=await import("../scripts/pilot-ready.mjs");
+  const {env,ok}=fixture(t);
+  ok("pilot-db","init");
+  Object.assign(env,{HOST:"127.0.0.1",PORT:"3000",OWNER_SIGNUP:"invite",MAIL_PROVIDER:"postbox",
+    EMAIL_FROM:"sender@example.test",POSTBOX_AUTH:"vm",SQLITE_MIN_FREE_GB:"0"});
+  const calls=[];
+  let policy="invite";
+  const request=async(url,options)=>{
+    calls.push([url,options.redirect]);
+    return url.endsWith("/me")?Response.json({authenticated:false,ownerSignup:policy},{status:401}):
+      Response.json({ok:true,database:"connected"});
+  };
+  const offline=await inspectPilot(env,false,request);
+  assert.equal(offline.length,6);
+  assert.ok(offline.every(c=>c.ok),JSON.stringify(offline));
+  assert.equal(calls.length,0);
+  assert.ok((await inspectPilot(env,true,request)).every(c=>c.ok));
+  assert.deepEqual(calls,["http://127.0.0.1:3000",origin].flatMap(base=>
+    ["/api/health","/api/auth/me"].map(path=>[base+path,"error"])));
+  policy="open";
+  assert.equal((await inspectPilot(env,true,request)).filter(c=>!c.ok).length,2);
+  calls.length=0;
+  const bad=await inspectPilot({...env,APP_ORIGIN:"http://bad",HOST:"0.0.0.0",MAIL_PROVIDER:"off",
+    OWNER_SIGNUP:"open",RESEND_API_KEY:"secret-test",SQLITE_BACKUP_DIR:"relative"},true,request);
+  assert.equal(bad.filter(c=>!c.ok).length,7);
+  assert.equal(calls.length,0);
+  assert.doesNotMatch(JSON.stringify(bad),/secret-test|sender@|app.sqlite/);
+});
