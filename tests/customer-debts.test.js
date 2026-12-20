@@ -27,11 +27,23 @@ test("completed balances group by customer within a company and exclude reversed
     INSERT INTO order_payment_reversals VALUES('r','a','q'),('z','b','p');
   `);
   await DB.prepare("INSERT INTO sessions VALUES('u',?,unixepoch()+600,NULL)").bind(await sha256("fixture")).run();
-  const get=(query="customerDebts=1")=>onRequestGet({env:{DB},request:new Request("https://example.test/api/payments?companyId=a&"+query,{headers:{cookie:"__Host-ck_session=fixture"}})});
+  const get=(query="customerDebts=1",search="")=>onRequestGet({env:{DB},request:new Request("https://example.test/api/payments?companyId=a&"+query,{headers:{"X-Report-Search":search,cookie:"__Host-ck_session=fixture"}})});
   const data=await (await get()).json();
   assert.equal(data.balanceTotal,900);
   assert.equal(data.orderTotal,4);
   assert.deepEqual(data.groups.map(g=>[g.customerId,g.balance,g.orderCount]),[["x",400,2],["y",300,1],[null,200,1]]);
+  const filtered=await (await get("customerDebts=1&minimum=400",encodeURIComponent("аНН"))).json();
+  assert.deepEqual(filtered,{groups:[data.groups[0]],groupCount:1,orderTotal:2,balanceTotal:400});
+  for(const term of ["*","?","[","Other"]){
+    assert.equal((await (await get("customerDebts=1",term)).json()).balanceTotal,0);
+  }
+  for(const query of ["minimum=-1","minimum=1.5","debtSort=random"])
+    assert.equal((await get("customerDebts=1&"+query)).status,400);
+  assert.equal((await get("customerDebts=1","%ZZ")).status,400);
+  await DB.exec("UPDATE orders SET price_amount=600 WHERE id='three'");
+  const sorted=await (await get("customerDebts=1&debtSort=orders")).json();
+  assert.deepEqual(sorted.groups.map(g=>g.balance),[400,600,200]);
+  await DB.exec("UPDATE orders SET price_amount=300 WHERE id='three'");
   const report=await (await get("reportOnly=1&reportUnlinked=1&onlyDue=1&reportStatus=completed")).json();
   assert.deepEqual(report.orderReport.map(o=>o.orderId),["four"]);
   assert.equal((await get("customerDebts=1&page=-1")).status,400);
@@ -44,6 +56,9 @@ test("completed balances group by customer within a company and exclude reversed
   const second=await (await get("customerDebts=1&page=1")).json();
   assert.equal(second.groups.length,3);
   assert.equal(second.balanceTotal,1150);
+  const matches=await (await get("customerDebts=1&page=1&minimum=10",encodeURIComponent("АННА"))).json();
+  assert.equal(matches.groups.length,2);
+  assert.equal(matches.balanceTotal,950);
   await DB.exec("UPDATE company_memberships SET role='executor'");
   assert.equal((await get()).status,403);
 });
